@@ -37,6 +37,7 @@ using Ygo.Harness;
 //       [--snapshot-test [--row N,...] [--duels N] [--mutant leak|stale|drop|mismatch|nosave|query|pumpfault] [--verbose]] (JAK-122/JAK-131: duel snapshots, rows 1-16; must come first)
 //       [--reveal-test [--mutant planbytes|nodrop|shortrun|selectfirst|earlytray|nofates|quiet|sharedlog|plainzone|selbytes|anyselection|probeagain|codematch|noendquiet|leakorigin] [--replays folder] [--verbose]] (JAK-119: tray, summon form and plan, lookahead, log lines, zone title; rows R1-R10; must come first)
 //       [--circuit-study ... --ngplus [--nolimits]] [--wall-study ... --ngplus [--nolimits]] (the champion lap's decks; see below)
+//       [--seat-decks-test [--break kind,...]] (every seat the campaign data writes plays a deck on its character's decks: line, or one allowed by design: JAK-208)
 //       [--full-strength-test]       (every CPU seat at full strength, the --profile-skill switch, the Unity source guard: JAK-186; also in --campaign-test)
 //       [--profile-skill]            (with any study: CPU seats at the profiles' and the alley tables' own skill: lines, the game before
 //                                     JAK-186; without it every CPU seat plays at full strength, as the game does: Personality.AtFullStrength)
@@ -157,6 +158,7 @@ for (int i = 0; i < args.Length; i++)
         case "--pilot-test": return AudioPilotTest.Run(args.Skip(i + 1).ToArray());
         case "--score-test": return ScoreTest.Run();
         case "--characters": return CharacterSheet.Run(FindProjectRoot(), args[++i]);
+        case "--seat-decks-test": return SeatDecksTest.Run(FindProjectRoot(), args); // every seat's deck is on its character's decks: line (JAK-208)
         case "--ladder-test": return LadderTest.Run(FindProjectRoot()); // the Champion's Ladder (docs/dev/CHAMPIONS-LADDER-SPEC-2026-11-06.md section 9)
         // The Borrowed Road (docs/dev/ROAD-BUILD-SPEC-2026-11-30.md section 3, part C). Each reads its own flags from the whole command line:
         //   --road-test [--break <rule,...>]: the engine's rules, each line failing when its rule breaks (--break feeds one a wrong state to show it);
