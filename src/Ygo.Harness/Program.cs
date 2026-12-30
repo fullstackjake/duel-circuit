@@ -35,7 +35,7 @@ using Ygo.Harness;
 //       [--board-words-test [--mutant oldlog|zonenumbers|six|leak] [--replays folder]] (the duel log's card names, zone words, owner tags: docs/dev/BOARD-STAGE1-SPEC-2026-12-17.md item 3; must come first)
 //       [--reveal-probe [code]]       (JAK-119: every core message and prompt of staged Cyber Jar resolutions, or of one card by code (Morphing Jar #2, Pot of Duality, Soul Charge, any Flip monster or Spell); read only)
 //       [--snapshot-test [--row N,...] [--duels N] [--mutant leak|stale|drop|mismatch|nosave|query|pumpfault] [--verbose]] (JAK-122/JAK-131: duel snapshots, rows 1-16; must come first)
-//       [--reveal-test [--mutant planbytes|nodrop|shortrun|selectfirst|earlytray|nofates|quiet|sharedlog|plainzone|selbytes|anyselection|probeagain|codematch|noendquiet|leakorigin] [--replays folder] [--verbose]] (JAK-119: tray, summon form and plan, lookahead, log lines, zone title; rows R1-R10; must come first)
+//       [--reveal-test [--mutant planbytes|nodrop|shortrun|selectfirst|earlytray|nofates|quiet|sharedlog|plainzone|selbytes|anyselection|probeagain|codematch|noendquiet|leakorigin|anycreated|notokens|tokentoss] [--replays folder] [--verbose]] (JAK-119: tray, summon form and plan, lookahead, log lines, zone title; rows R1-R17; must come first)
 //       [--circuit-study ... --ngplus [--nolimits]] [--wall-study ... --ngplus [--nolimits]] (the champion lap's decks; see below)
 //       [--full-strength-test]       (every CPU seat at full strength, the --profile-skill switch, the Unity source guard: JAK-186; also in --campaign-test)
 //       [--profile-skill]            (with any study: CPU seats at the profiles' and the alley tables' own skill: lines, the game before
@@ -164,7 +164,7 @@ for (int i = 0; i < args.Length; i++)
         //   --road-sim --rr N --runs K [--seed S] [--threads T] [--out file]: real duels at skill 1.0 with the greedy pilot of road.py (run it from a copy).
         case "--road-test": return RoadTest.Run(FindProjectRoot(), args);
         case "--board-words-test": return BoardWordsTest.Run(FindProjectRoot(), args); // JAK-94 stage 1 rows W1 to W5 (BoardWordsTest)
-        case "--reveal-test": // JAK-119 rows R1 to R15 (RevealTest)
+        case "--reveal-test": // JAK-119 rows R1 to R17 (RevealTest)
         {
             var revealRoot = FindProjectRoot();
             return RevealTest.Run(SqliteCardDatabase.LoadFolder(Path.Combine(revealRoot, "vendor", "BabelCDB")),

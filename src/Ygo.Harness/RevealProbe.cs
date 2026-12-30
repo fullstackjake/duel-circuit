@@ -23,6 +23,7 @@ public static class RevealProbe
 {
     // ---------------------------------------------------------------- cards
     internal const uint CyberJar = 34124316, MorphingJar2 = 79106360, PotOfDuality = 98645731, SoulCharge = 54447022;
+    internal const uint Scapegoat = 73915051, PhantasmalMartyrs = 93224848, Hamon = 32491822, Chewbone = 7392745;
     internal const uint Elf = 15025844, Celtic = 91152256, Beaver = 32452818, Gemini = 69140098, Alexandrite = 43096270, Vorse = 14898066;
     internal const uint BattleOx = 5053103, DarkMagician = 46986414, Skull = 70781052, BlueEyes = 89631139;
     internal const uint PotOfGreed = 55144522, DarkHole = 53129443, Reborn = 83764718;
@@ -80,15 +81,22 @@ public static class RevealProbe
         public Func<int, int>? Position0;
         /// <summary>When set, seat 1 answers its position prompts with this position itself (everything else stays the CPU's).</summary>
         public uint Position1;
+        /// <summary>Test scripts by card code, in place of the card's own (checks only).</summary>
+        public Dictionary<uint, string> Scripts = new();
         public string Policy = "first choice for every prompt (card selections: as many as allowed, in order)";
     }
 
     internal sealed class Overrides : IScriptProvider
     {
         private readonly IScriptProvider _inner;
-        public Overrides(IScriptProvider inner) { _inner = inner; }
-        public byte[]? Load(string name) =>
-            name.EndsWith($"c{Wall}.lua", StringComparison.Ordinal) ? Encoding.UTF8.GetBytes(WallScript) : _inner.Load(name);
+        private readonly Dictionary<string, byte[]> _own;
+        public Overrides(IScriptProvider inner, Dictionary<uint, string> scripts)
+        {
+            _inner = inner;
+            _own = scripts.ToDictionary(kv => $"c{kv.Key}.lua", kv => Encoding.UTF8.GetBytes(kv.Value));
+            _own[$"c{Wall}.lua"] = Encoding.UTF8.GetBytes(WallScript);
+        }
+        public byte[]? Load(string name) => _own.TryGetValue(Path.GetFileName(name), out var own) ? own : _inner.Load(name);
     }
 
     // ---------------------------------------------------------------- the trace
@@ -247,6 +255,10 @@ public static class RevealProbe
         $"ChoiceSet Title=\"{s.Title}\" Detail=\"{s.Detail}\" Mode={s.Mode} Min={s.Min} Max={s.Max} CanCancel={s.CanCancel} CanFinish={s.CanFinish} choices: "
         + string.Join(" | ", s.Choices.Select((c, i) => $"[{i}] {c.Label}"));
 
+    internal static string DescribeForm(SummonForm f) =>
+        $"{f.Summon} of {f.Entries.Count}, free zones [{string.Join(",", f.FreeZones)}]: "
+        + string.Join("; ", f.Entries.Select(e => $"{N(e.Code)} {(e.Positions != 0 ? $"positions 0x{e.Positions:x}" : e.LandsIn != 0 ? $"lands in {Pos(e.LandsIn)}" : "card decides")}"));
+
     // ---------------------------------------------------------------- the seats
 
     /// <summary>Seat 0: the game's HumanDuelist (AskForZones = true), answered by a script.</summary>
@@ -298,6 +310,7 @@ public static class RevealProbe
                 _t.Add("ASK", $"seat 0 (human) {DescribePrompt(prompt)}{(attempt > 0 ? $" attempt={attempt}" : "")}");
                 try { _t.Note("presenter: " + DescribeSet(set ?? _look.Present(prompt))); } catch (Exception e) { _t.Note($"presenter: cannot present ({e.Message})"); }
                 _t.Note($"AutoAnswer: {(auto ? "yes (answered without asking)" : "no (the player is asked)")}; response {Convert.ToHexString(answer)}");
+                if (set?.Form is { } form) _t.Note("form (offered here; this probe clicks prompt by prompt): " + DescribeForm(form));
             }
             Answers.Add(answer);
             return answer;
@@ -427,7 +440,7 @@ public static class RevealProbe
     {
         var settings = new DuelSettings { Flags = DuelFlags.ModeMR5, Seed = 119, StartingHand = 0 };
         settings.FirstPlayer = c.TurnPlayer;
-        var recipe = new DuelRecipe { Cards = cards, Scripts = new Overrides(scripts), Settings = settings, Deck0 = new Deck { Name = "probe0" }, Deck1 = new Deck { Name = "probe1" } };
+        var recipe = new DuelRecipe { Cards = cards, Scripts = new Overrides(scripts, c.Scripts), Settings = settings, Deck0 = new Deck { Name = "probe0" }, Deck1 = new Deck { Name = "probe1" } };
         for (byte seat = 0; seat < 2; seat++)
         {
             foreach (var code in c.Below[seat]) recipe.Setup.Add(new PlacedCard(seat, code, Location.Deck, 0, Position.FaceDownDefense));
@@ -450,6 +463,15 @@ public static class RevealProbe
         IDuelist p0 = feed0 != null ? new Feeder(feed0) : seat0;
         var log = new ResponseLog();
         var runner = new DuelRunner(duel, p0, seat1, log);
+        // The summon form the game would offer: only printed, the answers stay the script's.
+        var tracker = new RevealTracker();
+        seat0.Human.Reveals = tracker;
+        seat0.Human.Lookahead = seat =>
+        {
+            var answers = new ResponseLog();
+            answers.Responses.AddRange(log.Responses);
+            return SummonLookahead.Probe(recipe, answers, seat);
+        };
         // The replay run prints nothing; tracing is on from the start so its end (MSG_CHAIN_END) is found the same way.
         if (feed0 != null) t.On = true;
 
@@ -470,6 +492,7 @@ public static class RevealProbe
         var shuffleNotes = new List<string>();
 
         runner.MessageReceived += ctx.Observe;
+        runner.MessageReceived += tracker.Observe;
         runner.MessageReceived += m =>
         {
             if (m[0] == Msg.Move)
@@ -661,6 +684,12 @@ public static class RevealProbe
                 c.Placed.AddRange(new[] { new PlacedCard(0, Elf, Location.Grave), new PlacedCard(0, DarkMagician, Location.Grave), new PlacedCard(0, Celtic, Location.Grave) });
                 c.Position0 = n => n == 1 ? 1 : 0;
                 c.Policy = "card selections: as many as allowed, in order; positions: Attack, Defense, Attack; zones first choice";
+                return c;
+            case PhantasmalMartyrs:
+                c.Title = "Phantasmal Martyrs (3 tokens in face-up Attack): needs Uria or Hamon on the field and 2 other cards in the hand";
+                c.How = How.Hand;
+                c.Placed.Add(new PlacedCard(0, code, Location.Hand, 0, Position.FaceDownDefense));
+                c.Placed.AddRange(new[] { new PlacedCard(0, PotOfGreed, Location.Hand, 1, Position.FaceDownDefense), new PlacedCard(0, DarkHole, Location.Hand, 2, Position.FaceDownDefense), FaceUp(0, Hamon, 0) });
                 return c;
         }
         bool flip = (info.Type & 0x200000) != 0, spell = (info.Type & CardType.Spell) != 0;

@@ -14,9 +14,11 @@ namespace Ygo.Harness;
 /// <summary>
 /// `--reveal-test [--mutant name] [--replays folder] [--verbose]` (JAK-119, docs/dev/CYBER-JAR-TRAY-SPEC-2026-12-17.md part
 /// E): the reveal tray, the summon form and its plan, the lookahead, the narrator lines and the zone title, staged on the real
-/// core with `--reveal-probe`'s staging. Rows R1 to R15; a mutant turns one rule off to show its row fails: planbytes R1,
-/// nodrop R2, shortrun R3, selectfirst R4, earlytray R5, nofates R6, quiet R7, sharedlog R9, plainzone R10. Exits non-zero
-/// when a row fails (so a mutant run exits non-zero; its last line says whether exactly the named rows failed).
+/// core with `--reveal-probe`'s staging. Rows R1 to R17 (R16 and R17: tokens, JAK-129); a mutant turns one rule off to show
+/// that the rows which hold it fail: planbytes R1 R16, selbytes R1, nodrop R2 R12, shortrun R3 R16, selectfirst R4,
+/// earlytray R5, nofates R6, quiet R7, sharedlog R9 R16, plainzone R10, anyselection R11, probeagain R12, codematch R13,
+/// noendquiet R14, leakorigin R15, anycreated R15, notokens R15 R16 R17, tokentoss R17. Exits non-zero when a row fails (so a
+/// mutant run exits non-zero; its last line says whether exactly the named rows failed).
 /// </summary>
 public static class RevealTest
 {
@@ -34,12 +36,14 @@ public static class RevealTest
         ("scientist-turtle seed 3", "F37E444888417902"),
     };
 
-    private static readonly Dictionary<string, string> MutantRows = new()
+    /// <summary>Each mutant and every row it must fail, in row order.</summary>
+    private static readonly Dictionary<string, string[]> MutantRows = new()
     {
-        ["planbytes"] = "R1", ["nodrop"] = "R2", ["shortrun"] = "R3", ["selectfirst"] = "R4", ["earlytray"] = "R5",
-        ["nofates"] = "R6", ["quiet"] = "R7", ["sharedlog"] = "R9", ["plainzone"] = "R10",
-        ["selbytes"] = "R1", ["anyselection"] = "R11", ["probeagain"] = "R12", ["codematch"] = "R13", ["noendquiet"] = "R14",
-        ["leakorigin"] = "R15",
+        ["planbytes"] = new[] { "R1", "R16" }, ["selbytes"] = new[] { "R1" }, ["nodrop"] = new[] { "R2", "R12" }, ["shortrun"] = new[] { "R3", "R16" },
+        ["selectfirst"] = new[] { "R4" }, ["earlytray"] = new[] { "R5" }, ["nofates"] = new[] { "R6" }, ["quiet"] = new[] { "R7" },
+        ["sharedlog"] = new[] { "R9", "R16" }, ["plainzone"] = new[] { "R10" }, ["anyselection"] = new[] { "R11" }, ["probeagain"] = new[] { "R12" },
+        ["codematch"] = new[] { "R13" }, ["noendquiet"] = new[] { "R14" }, ["leakorigin"] = new[] { "R15" }, ["anycreated"] = new[] { "R15" },
+        ["notokens"] = new[] { "R15", "R16", "R17" }, ["tokentoss"] = new[] { "R17" },
     };
 
     private static bool _verbose;
@@ -58,7 +62,7 @@ public static class RevealTest
         _data = cards;
         _scripts = scripts;
         RevealProbe._cards = cards;
-        if (mutant.Length > 0) Console.WriteLine($"reveal test: mutant {mutant}: row {MutantRows[mutant]} must fail");
+        if (mutant.Length > 0) Console.WriteLine($"reveal test: mutant {mutant}: {Rows(MutantRows[mutant])} must fail");
         HumanDuelist.DebugRevealMutant = mutant;
         var failed = new List<string>();
         try
@@ -86,6 +90,8 @@ public static class RevealTest
             Row("R13", "tracker and narrator go by place: a copy that was not revealed is never claimed or named; DRAW; after a shuffle", R13);
             Row("R14", "a plan whose link ends with steps never asked closes quietly (PlansEndedEarly), no drop line", R14);
             Row("R15", "a form only names monsters the player can already see (PublicOrigin)", R15);
+            Row("R16", "tokens get the form: as many entries as tokens, LandsIn, the plan's bytes equal the clicks', both probe paths agree", R16);
+            Row("R17", "a toss between a token run's prompts gives no form; before the first or after the last it does", R17);
         }
         finally
         {
@@ -94,13 +100,16 @@ public static class RevealTest
         }
         if (mutant.Length > 0)
         {
-            bool exact = failed.Count == 1 && failed[0] == MutantRows[mutant];
-            Console.WriteLine($"reveal test: mutant {mutant}: failed [{string.Join(", ", failed)}], {(exact ? "exactly the row named" : "NOT exactly the row named (" + MutantRows[mutant] + ")")}");
+            var named = MutantRows[mutant];
+            string what = named.Length == 1 ? "row" : "rows";
+            Console.WriteLine($"reveal test: mutant {mutant}: failed [{string.Join(", ", failed)}], {(failed.SequenceEqual(named) ? $"exactly the {what} named" : $"NOT exactly the {what} named ({string.Join(", ", named)})")}");
             return failed.Count > 0 ? 1 : 0;
         }
         Console.WriteLine(failed.Count == 0 ? "reveal test: all passed" : $"reveal test: {failed.Count} row(s) failed: {string.Join(", ", failed)}");
         return failed.Count == 0 ? 0 : 1;
     }
+
+    private static string Rows(string[] ids) => (ids.Length == 1 ? "row " : "rows ") + string.Join(" and ", ids);
 
     private static string? ArgAfter(string[] args, string flag)
     {
@@ -186,6 +195,8 @@ public static class RevealTest
         public string ClosedEarly = "";
         public List<string> Problems = new();
         public List<(uint code, uint pos)> Field0 = new();
+        /// <summary>The same monsters with their zone, for the rows that check where a card went.</summary>
+        public List<(int zone, uint code, uint pos)> Zones0 = new();
         public List<uint> Grave0 = new(), Hand0 = new();
         /// <summary>Every card of each seat at the end, with the fate its place means (for R6's truth).</summary>
         public Dictionary<int, List<(uint code, RevealFate fate)>> FinalBySeat = new();
@@ -394,6 +405,7 @@ public static class RevealTest
         run.State = State(duel);
         run.Hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(run.State)))[..16];
         foreach (var f in duel.QueryLocation(0, Location.MZone)) if (f != null) run.Field0.Add((f.Code, f.Position));
+        run.Zones0.AddRange(duel.QueryLocation(0, Location.MZone).Select((f, i) => (i, f)).Where(x => x.f != null).Select(x => (x.i, x.f!.Code, x.f!.Position)));
         run.Grave0.AddRange(duel.QueryLocation(0, Location.Grave).Where(f => f != null).Select(f => f!.Code));
         run.Hand0.AddRange(duel.QueryLocation(0, Location.Hand).Where(f => f != null).Select(f => f!.Code));
         for (byte seat = 0; seat < 2; seat++)
@@ -879,7 +891,7 @@ public static class RevealTest
         return b.ToArray();
     }
 
-    // ---------------------------------------------------------------- R11 to R15 (the fix round)
+    // ---------------------------------------------------------------- R11 to R15 (the fix round), R16 and R17 (tokens)
 
     internal const uint UnexpectedDai = 911883;
 
@@ -1062,6 +1074,7 @@ public static class RevealTest
     {
         var bad = new List<string>();
         CardRef At(byte con, uint loc, uint pos) => new CardRef(1, con, loc, 0, pos);
+        const uint nowhere = 0;
         var cases = new (string name, CardRef from, bool tray, bool want)[]
         {
             ("own Deck, revealed in the open tray", At(0, Location.Deck, Position.FaceDownDefense), true, true),
@@ -1079,8 +1092,139 @@ public static class RevealTest
             ("an Xyz material", At(1, Location.MZone | 0x80, 0), false, true),
         };
         foreach (var (name, from, tray, want) in cases)
-            if (SummonLookahead.PublicOrigin(from, 0, tray) != want) bad.Add($"{name}: {!want}");
-        return (bad.Count == 0, bad.Count == 0 ? $"{cases.Length} origins as expected; every form in R1/R4 passed the guard" : string.Join("; ", bad));
+            if (SummonLookahead.PublicOrigin(from, 0, tray, isToken: false) != want) bad.Add($"{name}: {!want}");
+        // JAK-129: from nowhere, only a token is known; being a token opens no hidden place.
+        var created = new (string name, CardRef from, bool token, bool want)[]
+        {
+            ("a token made by an effect", At(0, nowhere, 0), true, true), ("another card made by an effect", At(0, nowhere, 0), false, false),
+            ("a token in the opponent's hand", At(1, Location.Hand, 0), true, false),
+        };
+        foreach (var (name, from, token, want) in created)
+            if (SummonLookahead.PublicOrigin(from, 0, false, token) != want) bad.Add($"{name}: {!want}");
+        // On the core: an effect that makes two real cards out of nothing gives no form.
+        var real = Play(TokenMaker($"put({Elf},POS_FACEUP) put({Celtic},POS_FACEUP)"), new Options { UseForm = true });
+        bad.AddRange(real.Problems.Select(p => $"two real cards made by an effect: {p}"));
+        if (real.FormsSeen != 0 || real.Human.ProbesRun == 0 || !real.Field0.Any(f => f.code == Elf) || !real.Field0.Any(f => f.code == Celtic))
+            bad.Add($"two real cards made by an effect: {real.FormsSeen} form(s), {real.Human.ProbesRun} probe(s), field [{string.Join(", ", real.Field0.Select(f => Name(f.code)))}]");
+        return (bad.Count == 0, bad.Count == 0 ? $"{cases.Length + created.Length} origins as expected; two real cards made by an effect: no form; every form in R1/R4 passed the guard" : string.Join("; ", bad));
+    }
+
+    /// <summary>Scapegoat's staging with a test script that runs <paramref name="body"/> when it resolves: put(code, positions) makes a
+    /// card and Special Summons it to its player's field.</summary>
+    private static Case TokenMaker(string body)
+    {
+        var c = Survey(Scapegoat);
+        c.Scripts[Scapegoat] = "local s,id=GetID()\nfunction s.initial_effect(c)\n\tlocal e1=Effect.CreateEffect(c)\n\te1:SetType(EFFECT_TYPE_ACTIVATE)\n"
+            + "\te1:SetCode(EVENT_FREE_CHAIN)\n\te1:SetOperation(s.activate)\n\tc:RegisterEffect(e1)\nend\n"
+            + "function s.activate(e,tp)\n\tlocal function put(code,pos) Duel.SpecialSummonStep(Duel.CreateToken(tp,code),0,tp,tp,false,false,pos) end\n"
+            + "\tlocal function revive(code) Duel.SpecialSummonStep(Duel.GetFirstMatchingCard(Card.IsCode,tp,LOCATION_GRAVE,0,nil,code),0,tp,tp,false,false,POS_FACEUP) end\n"
+            + $"\t{body}\n\tDuel.SpecialSummonComplete()\nend\n";
+        return c;
+    }
+
+    private const uint Sheep = Scapegoat + 1; // the first of the four Sheep Tokens (73915052 to 73915055)
+
+    private static (bool, string) R16()
+    {
+        const uint attack = Position.FaceUpAttack, defense = Position.FaceUpDefense, faceUp = attack | defense;
+        var bad = new List<string>();
+        var notes = new List<string>();
+        var cases = new (string name, Case c, (uint code, uint positions, uint landsIn)[] want, int[] free)[]
+        {
+            ("Scapegoat", Survey(Scapegoat), Enumerable.Range(0, 4).Select(i => (Sheep + (uint)i, 0u, defense)).ToArray(), new[] { 1, 2, 3, 4 }),
+            ("Phantasmal Martyrs", Survey(PhantasmalMartyrs), Enumerable.Repeat((PhantasmalMartyrs + 1, 0u, attack), 3).ToArray(), new[] { 1, 2, 3, 4 }),
+            // A token that is asked its position, and a card that is no token, name no LandsIn.
+            ("a mix (test script)", TokenMaker($"put({Sheep},POS_FACEUP_ATTACK) put({Sheep + 1},POS_FACEUP_DEFENSE) revive({Elf}) put({Sheep + 2},POS_FACEUP)"),
+                new[] { (Sheep, 0u, attack), (Sheep + 1, 0u, defense), (Elf, faceUp, 0u), (Sheep + 2, faceUp, 0u) }, new[] { 1, 2, 3, 4 }),
+        };
+        foreach (var (name, c, want, free) in cases)
+        {
+            // The form with other zones and positions than the defaults, and the same wishes clicked prompt by prompt.
+            var wishes = new Choices();
+            string got = "", zones = "";
+            long fast = SummonLookahead.FastProbes, slow = SummonLookahead.ReplayProbes, fell = SummonLookahead.ProbeFallbacks, differ = SummonLookahead.ProbeDisagreements;
+            var (useScratch, verify) = (TurnPlanner.UseScratch, TurnPlanner.VerifyScratch);
+            TurnPlanner.UseScratch = TurnPlanner.VerifyScratch = true;
+            StagedRun form;
+            try
+            {
+                form = Play(c, new Options
+                {
+                    UseForm = true,
+                    Shape = (f, w) =>
+                    {
+                        got = Listed(f.Entries.Select(e => (e.Code, e.Positions, e.LandsIn)));
+                        zones = string.Join(",", f.FreeZones);
+                        Reshape(f, w);
+                        foreach (var e in f.Entries) wishes.Add(e.Code, e.Zone, e.Position);
+                    },
+                });
+            }
+            finally { (TurnPlanner.UseScratch, TurnPlanner.VerifyScratch) = (useScratch, verify); }
+            if (form.FormsSeen != 1) { bad.Add($"{name}: {form.FormsSeen} forms"); continue; }
+            if (got != Listed(want)) bad.Add($"{name}: entries [{got}], want [{Listed(want)}]");
+            if (zones != string.Join(",", free)) bad.Add($"{name}: free zones [{zones}], want [{string.Join(",", free)}]");
+            (fast, slow, fell, differ) = (SummonLookahead.FastProbes - fast, SummonLookahead.ReplayProbes - slow, SummonLookahead.ProbeFallbacks - fell, SummonLookahead.ProbeDisagreements - differ);
+            if (fast != 1 || slow != 1 || fell != 0 || differ != 0) bad.Add($"{name}: {fast} probe(s) on a scratch lane, {slow} on the replay path, {fell} fallback(s), {differ} disagreement(s) (want 1, 1, 0, 0)");
+            if (form.Human.PlansCompleted != 1 || form.Human.PlansDropped != 0) bad.Add($"{name}: plans completed {form.Human.PlansCompleted}, dropped {form.Human.PlansDropped} ({form.Human.LastPlanDrop})");
+            if (form.PresentedAfterForm != 0) bad.Add($"{name}: {form.PresentedAfterForm} prompt(s) shown after Confirm");
+            foreach (var (entry, wish) in want.Zip(wishes.ByCode.Where(kv => kv.Value.Count > 0).SelectMany(kv => kv.Value.Select(v => (kv.Key, v.zone, v.pos)))))
+                if (!form.Zones0.Contains((wish.zone, wish.Key, entry.positions != 0 ? wish.pos : entry.landsIn))) bad.Add($"{name}: {Name(wish.Key)} is not in zone {wish.zone} in the position expected");
+            var clicks = Play(c, new Options { Clicks = wishes, Lookahead = false });
+            bad.AddRange(form.Problems.Concat(clicks.Problems).Select(p => $"{name}: {p}"));
+            if (form.Log.Responses.Count != clicks.Log.Responses.Count || !form.Log.Responses.Zip(clicks.Log.Responses).All(p => p.First.SequenceEqual(p.Second)))
+                bad.Add($"{name}: ResponseLogs differ{FirstDiff(form.Log, clicks.Log)}");
+            if (form.Hash != clicks.Hash) bad.Add($"{name}: final states differ");
+            notes.Add($"{name}: [{got}], zones [{zones}], log {LogHash(form.Log.Responses)} = clicks");
+        }
+        // Tokens for the opponent's field are not in the form's zones: prompt by prompt, as before.
+        {
+            var run = Play(Survey(Chewbone), new Options { UseForm = true });
+            bad.AddRange(run.Problems.Select(p => $"Chewbone: {p}"));
+            int asked = run.Presented.Count(t => t.StartsWith("Choose a zone"));
+            if (run.FormsSeen != 0 || asked == 0) bad.Add($"Chewbone (tokens for the opponent's field): {run.FormsSeen} form(s), {asked} zone prompt(s)");
+            else notes.Add($"Chewbone (tokens for the opponent's field): no form, {asked} zone prompts");
+        }
+        // Copy() and the fingerprint hold every field of an entry (a new one is easily forgotten).
+        foreach (var field in typeof(SummonEntry).GetFields(System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic))
+        {
+            var e = new SummonEntry();
+            field.SetValue(e, Convert.ChangeType(77, field.FieldType));
+            if (!Equals(field.GetValue(e.Copy()), field.GetValue(e))) bad.Add($"SummonEntry.Copy() loses {field.Name}");
+            if (SummonLookahead.Fingerprint(new SummonRun { Entries = new[] { e } }) == SummonLookahead.Fingerprint(new SummonRun { Entries = new[] { new SummonEntry() } }))
+                bad.Add($"the fingerprint does not hold {field.Name}");
+        }
+        return (bad.Count == 0, bad.Count == 0 ? string.Join("; ", notes) : string.Join("; ", bad));
+    }
+
+    private static string Listed(IEnumerable<(uint code, uint positions, uint landsIn)> entries) =>
+        string.Join(", ", entries.Select(e => $"{e.code}{(e.positions != 0 ? $" positions 0x{e.positions:x}" : "")}{(e.landsIn != 0 ? $" lands in 0x{e.landsIn:x}" : "")}"));
+
+    private static (bool, string) R17()
+    {
+        var bad = new List<string>();
+        string first = $"put({Sheep},POS_FACEUP_DEFENSE)", second = $"put({Sheep + 1},POS_FACEUP_DEFENSE)";
+        const string coin = "Duel.TossCoin(tp,1)";
+        var cases = new (string name, string body, int forms)[]
+        {
+            ("a coin between two tokens", $"{first} {coin} {second}", 0),
+            ("a die between two tokens", $"{first} Duel.TossDice(tp,1) {second}", 0),
+            ("a card picked at random between two tokens", $"{first} Duel.GetFieldGroup(tp,LOCATION_DECK,0):RandomSelect(tp,1) {second}", 0),
+            ("the Deck shuffled between two tokens", $"{first} Duel.ShuffleDeck(tp) {second}", 0),
+            ("a coin between a token and a monster from the GY", $"{first} {coin} revive({Elf})", 0),
+            ("a coin before the first token", $"{coin} {first} {second}", 1),
+            ("a coin after the last token", $"{first} {second} {coin}", 1),
+            ("a coin between two monsters from the GY", $"revive({Elf}) {coin} revive({Gemini})", 1),
+        };
+        foreach (var (name, body, forms) in cases)
+        {
+            var run = Play(TokenMaker(body), new Options { UseForm = true });
+            bad.AddRange(run.Problems.Select(p => $"{name}: {p}"));
+            if (run.Human.ProbesRun == 0 || run.FormsSeen != forms) bad.Add($"{name}: {run.FormsSeen} form(s) (want {forms}), {run.Human.ProbesRun} probe(s)");
+            if (run.Human.PlansCompleted != forms || run.Human.PlansDropped != 0) bad.Add($"{name}: plans completed {run.Human.PlansCompleted}, dropped {run.Human.PlansDropped}");
+            if (run.Field0.Count != 3) bad.Add($"{name}: {run.Field0.Count} monsters on the field, want the Battle Ox and two more");
+        }
+        return (bad.Count == 0, bad.Count == 0 ? string.Join("; ", cases.Select(c => $"{c.name}: {(c.forms == 0 ? "no form" : "a form")}")) : string.Join("; ", bad));
     }
 
     // ---------------------------------------------------------------- R8
