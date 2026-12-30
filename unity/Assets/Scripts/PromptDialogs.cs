@@ -364,15 +364,22 @@ namespace YgoCampaign.Game
             }
         }
 
+        /// <summary>The zone banner's room beside its words, both sides together.</summary>
+        public const float ZoneBannerPad = 56;
+
         /// <summary>The plain zone prompt (no form): a banner with its title, "Choose a zone for X" (JAK-119, decision 6).</summary>
         private void DrawZoneBanner(ChoiceSet set)
         {
-            var banner = Ui.Placed("ZoneBanner", _field, new Vector2(-150, 440), new Vector2(800, 70));
+            // As wide as its words (at most the other banners' 800, whose left end stays clear of the opponent's plate).
+            var words = Highlight(set.Title);
+            float width = Mathf.Clamp(Ui.LineWidth(words, Typography.Font(Typography.FaceOf(TextRole.Subhead)), UiTheme.Size(TextRole.Subhead)) + ZoneBannerPad, 240, 800);
+            if (BoardView.DebugRevealMutant == "widebanner") width = 800; // (mutant: one width for every title)
+            var banner = Ui.Placed("ZoneBanner", _field, new Vector2(-150, 440), new Vector2(width, 70));
             _zoneBanner = banner;
             ZoneBannerGroup = banner.gameObject.AddComponent<CanvasGroup>(); // hidden with Check Field (BoardView.TickTrays)
             var fill = Ui.Image(banner, Panel).Paint(t => t.Compare, t => t.DialogAlpha).Edge(t => t.PaneEdge);
             fill.raycastTarget = false;
-            var title = Ui.Text(Ui.Placed("Title", banner, Vector2.zero, new Vector2(780, 60)), Highlight(set.Title), TextRole.Subhead, B.Text).Paint(t => t.Text);
+            var title = Ui.Text(Ui.Placed("Title", banner, Vector2.zero, new Vector2(width - 20, 60)), words, TextRole.Subhead, B.Text).Paint(t => t.Text);
             title.supportRichText = true;
             title.resizeTextForBestFit = true;
             title.resizeTextMinSize = 14;

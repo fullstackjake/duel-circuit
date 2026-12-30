@@ -21,7 +21,14 @@ namespace YgoCampaign.Game
         /// <summary>The term showing (for checks), or null.</summary>
         public static string? Shown => _root != null && _root.gameObject.activeSelf ? _title.text : null;
 
-        public static void Show(Component near, string title, string body, Vector2 screen, Camera? cam)
+        /// <summary>For checks: the tooltip's panel in screen pixels (empty: none shows).</summary>
+        public static Rect DebugRect => Shown != null ? BoardView.ScreenRect(_root!) : default;
+
+        /// <summary>
+        /// Shows the tip right below the pointer. With <paramref name="clear"/>, it never covers that panel: it goes above it,
+        /// centred on the pointer (below it when there's no room above).
+        /// </summary>
+        public static void Show(Component near, string title, string body, Vector2 screen, Camera? cam, RectTransform? clear = null)
         {
             var canvas = near.GetComponentInParent<Canvas>()?.rootCanvas;
             if (canvas == null) return;
@@ -57,6 +64,14 @@ namespace YgoCampaign.Game
                 x = panelLeft - 12 - size.x >= -half.x + 8 ? panelLeft - 12 - size.x : local.x - 18 - size.x;
             }
             if (y - size.y < -half.y + 8) y = local.y + 18 + size.y;
+            if (clear != null)
+            {
+                var corners = new Vector3[4];
+                clear.GetWorldCorners(corners);
+                float bottom = canvasRt.InverseTransformPoint(corners[0]).y, top = canvasRt.InverseTransformPoint(corners[2]).y;
+                x = Mathf.Min(local.x - size.x / 2, half.x - 8 - size.x);
+                y = top + 8 + size.y <= half.y - 8 ? top + 8 + size.y : bottom - 8;
+            }
             root.anchoredPosition = new Vector2(Mathf.Max(-half.x + 8, x), Mathf.Min(half.y - 8, y));
         }
 
@@ -139,7 +154,9 @@ namespace YgoCampaign.Game
     public sealed class TipOnHover : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler
     {
         public string Title = "", Body = "";
-        public void OnPointerEnter(PointerEventData e) => TermTooltip.Show(this, Title, Body, e.position, e.enterEventCamera);
+        /// <summary>A panel the tip must not cover (the summon form's: its next columns are read and clicked beside the tip); null: none.</summary>
+        public RectTransform? Clear;
+        public void OnPointerEnter(PointerEventData e) => TermTooltip.Show(this, Title, Body, e.position, e.enterEventCamera, Clear);
         public void OnPointerExit(PointerEventData e) => TermTooltip.Hide();
         private void OnDisable() { if (TermTooltip.Shown == Title) TermTooltip.Hide(); }
     }

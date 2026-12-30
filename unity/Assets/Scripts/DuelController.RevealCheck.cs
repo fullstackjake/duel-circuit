@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.UI;
 using Ygo.Engine;
 using Ygo.Engine.Interactive;
@@ -369,10 +370,12 @@ namespace YgoCampaign.Game
 namespace YgoCampaign.Game
 {
     /// <summary>
-    /// `-revealcheck &lt;folder&gt; [-revealmutant &lt;name&gt;] [-revealrows tray|form|pace|watch]` (JAK-119 Part U rows T1-T4,
-    /// F1-F9, C1-C2; docs/dev/CYBER-JAR-TRAY-SPEC-2026-12-17.md "Verify"). Staged duels through `_checkSetup`; the window,
-    /// Reduced motion and the speed are put back on every exit path; nothing is saved. Parts: tray (T1-T4, Normal speed),
-    /// form (F1-F9, fast), pace (C1-C2, Normal speed and Reduced motion). No part named: all three.
+    /// `-revealcheck &lt;folder&gt; [-revealmutant &lt;name&gt;] [-revealrows tray|form|look|use|pace|watch]` (JAK-119 Part U rows T1-T4,
+    /// F1-F9, C1-C2; docs/dev/CYBER-JAR-TRAY-SPEC-2026-12-17.md "Verify"; JAK-129 and JAK-130 rows T5, T6, F10-F19;
+    /// docs/dev/DUEL-BOARD-LEFTOVERS-SPEC-2026-12-30.md part B). Staged duels through `_checkSetup`; the window, Reduced motion
+    /// and the speed are put back on every exit path; nothing is saved. Parts: tray (T1-T5, Normal speed), form (F1-F9, fast),
+    /// look (F10-F14, fast: tokens, names, Swap, tooltips, the zone banner), use (F15-F19 and T6: a resize, two Confirms, clicks
+    /// during the fan, the menu, Settings, a 20-card tray), pace (C1-C2, Normal speed and Reduced motion). None named: all five.
     /// </summary>
     public sealed partial class DuelController
     {
@@ -380,18 +383,24 @@ namespace YgoCampaign.Game
         {
             // Every row each mutant fails, as run with its own part (-revealrows): the run says "exactly the rows named" or not.
             // notray hides your tray, so its tags (T3) and its going (T4) can't be seen either; earlytray's fake tray is a second
-            // tray of theirs that never empties (T3); with no form there is nothing to confirm, drop, count or leave (F1-F8);
+            // tray of theirs that never empties (T3); with no form there is nothing to confirm, drop, count or leave (F1-F8, and
+            // F10-F13, F15-F19 when the parts look and use run too: as listed, its own part is form);
             // ignoreform's defaults also differ from the clicked board (F7); quiet silences the shuffle line too (C1).
-            ["notray"] = new[] { "T1", "T3", "T4" }, ["earlytray"] = new[] { "T2", "T3" }, ["notags"] = new[] { "T3" }, ["staytray"] = new[] { "T4" },
+            ["notray"] = new[] { "T1", "T3", "T4", "T5" }, ["earlytray"] = new[] { "T2", "T3" }, ["notags"] = new[] { "T3", "T5" }, ["staytray"] = new[] { "T4" },
             ["noform"] = new[] { "F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8" }, ["ignoreform"] = new[] { "F2", "F7" }, ["nocount"] = new[] { "F4" },
             ["gytag"] = new[] { "F4" }, ["nodrop"] = new[] { "F5" }, ["bannerstays"] = new[] { "F5" }, ["keepform"] = new[] { "F8" }, ["nocap"] = new[] { "F9" },
             ["noshuffle"] = new[] { "C1" }, ["quiet"] = new[] { "C1", "C2" },
+            // JAK-129, JAK-130 (parts tray and look).
+            ["earlytags"] = new[] { "T5" }, ["notokens"] = new[] { "F10" }, ["uprighttokens"] = new[] { "F10" }, ["cutnames"] = new[] { "F11" },
+            ["lowswap"] = new[] { "F12" }, ["tipover"] = new[] { "F13" }, ["widebanner"] = new[] { "F14" },
+            ["movetip"] = new[] { "F13" }, ["deadtip"] = new[] { "F10", "F13" },
+            ["menustays"] = new[] { "F17" }, ["twoconfirms"] = new[] { "F16" }, // (part use)
         };
 
         private const uint RMysticalElf = 15025844, RDarkMagician = 46986414, RCeltic = 91152256, RPotOfGreed = 55144522, RBeaver = 32452818,
             RGemini = 69140098, RSkull = 70781052, RAlexandrite = 43096270, RDarkHole = 53129443, RVorse = 14898066, RBlueEyes = 89631139,
             RBattleOx = 5053103, RLaJinn = 97590747, RReborn = 83764718, RRitual = 55761792, RLuster = 11091375, RVapor = 10920352,
-            RGiantSoldier = 13039848, RMorphing2 = 79106360, RSoulCharge = 54447022, RLabWall = 67284908;
+            RGiantSoldier = 13039848, RMorphing2 = 79106360, RSoulCharge = 54447022, RLabWall = 67284908, RScapegoat = 73915051;
         private static readonly uint[] RYourTop = { RGemini, RSkull, RVorse, RReborn, RLaJinn }, RTheirTop = { RBattleOx, RRitual, RAlexandrite, RDarkMagician, RLuster };
         private static readonly (int w, int h)[] RSizes = { (1280, 720), (1280, 800), (1920, 1080) };
 
@@ -442,18 +451,18 @@ namespace YgoCampaign.Game
                 if (Screen.width != width0 || Screen.height != height0) Screen.SetResolution(width0, height0, mode0);
             }
             StartCoroutine(RWatchdog(() => over, Restore));
-            BoardView.DebugRevealMutant = mutant is "nodrop" or "quiet" ? "" : mutant; // (those two are the engine's: set in their rows)
-            HumanDuelist.DebugRevealMutant = mutant == "quiet" ? "quiet" : "";
+            BoardView.DebugRevealMutant = mutant is "nodrop" or "quiet" or "notokens" ? "" : mutant; // (the engine's)
+            HumanDuelist.DebugRevealMutant = REngineMutant(mutant);
             if (mutant.Length > 0) foreach (var id in RevealMutantRows[mutant]) Debug.Log($"reveal check: mutant {mutant}: row {id} must fail");
             FxSettings.ReducedMotionOverride = false;
             yield return new WaitForSecondsRealtime(0.5f);
             yield return RSize(1280, 720);
-            var parts = rows.Length == 0 ? new[] { "tray", "form", "pace" } : rows.Split(',');
+            var parts = rows.Length == 0 ? new[] { "tray", "form", "look", "use", "pace" } : rows.Split(',');
             foreach (var part in parts)
             {
                 Debug.Log($"reveal check: part {part}");
-                var body = part switch { "tray" => RTray(mutant), "form" => RForm(mutant), "pace" => RPace(), _ => null };
-                if (body == null) { RRow("rows", false, $"unknown part \"{part}\" (tray, form, pace, watch)"); continue; }
+                var body = part switch { "tray" => RTray(mutant), "form" => RForm(mutant), "look" => RLook(), "use" => RUse(), "pace" => RPace(), _ => null };
+                if (body == null) { RRow("rows", false, $"unknown part \"{part}\" (tray, form, look, use, pace, watch)"); continue; }
                 yield return RSafe(body, e => RRow("rows", false, $"part {part} threw {e.GetType().Name}: {e.Message}"));
                 yield return RSize(1280, 720);
             }
@@ -471,6 +480,9 @@ namespace YgoCampaign.Game
             yield return new WaitForSecondsRealtime(0.3f);
             Application.Quit(_rFail > 0 ? 1 : 0);
         }
+
+        /// <summary>The mutants that are the engine's for a whole run (`nodrop` is on in its own row only).</summary>
+        private static string REngineMutant(string mutant) => mutant is "quiet" or "notokens" ? mutant : "";
 
         /// <summary>Runs a part; an exception is a FAIL line, and the run goes on (the window is put back by the caller).</summary>
         private IEnumerator RSafe(IEnumerator inner, Action<Exception> failed)
@@ -500,8 +512,17 @@ namespace YgoCampaign.Game
             Application.Quit(1);
         }
 
+        private (int w, int h) _rAsked = (1280, 720);
+
+        /// <summary>The window as it really is ("1920x1022": macOS can give less than was asked for).</summary>
+        private static string RNow => $"{Screen.width}x{Screen.height}";
+
+        /// <summary>For a row: the real size, and plainly so when the one asked for wasn't reached.</summary>
+        private string RAt => (Screen.width, Screen.height) == _rAsked ? RNow : $"{RNow} ({_rAsked.w}x{_rAsked.h} was asked for and NOT reached)";
+
         private IEnumerator RSize(int w, int h)
         {
+            _rAsked = (w, h);
             if (Screen.width != w || Screen.height != h)
             {
                 Screen.SetResolution(w, h, FullScreenMode.Windowed);
@@ -661,6 +682,7 @@ namespace YgoCampaign.Game
             if (c.TimedOut) RRow("T", false, "case A did not reach rest in 90 s");
             var plays = _view.DebugRevealsPlayed.Skip(reveals0).ToList();
             RTrayTimes(c, plays, "you go first", atForm);
+            RTagsWait(c);
             yield return null;
             RRow("T4", _view.DebugTray(0) == null && _view.DebugTray(1) == null,
                 $"no tray at the next prompt after the chain (prompt {(_view.Prompt.Current?.Prompt.GetType().Name ?? "none")}, trays {(_view.DebugTray(0) != null ? "yours " : "")}{(_view.DebugTray(1) != null ? "theirs" : "")})");
@@ -703,7 +725,7 @@ namespace YgoCampaign.Game
             RTrayTimes(b, _view.DebugRevealsPlayed.Skip(reveals0).ToList(), "they go first (you are second)", null);
         }
 
-        /// <summary>At the form's first prompt in case A: T1 at the three sizes (and the replay-jump redraw for T4).</summary>
+        /// <summary>At the form's first prompt in case A: T1 at the three sizes (and, for T4, the trays redrawn from the tracker).</summary>
         private IEnumerator RTrayAtForm(RCtx c, Action<BoardView.TrayShown?> keep)
         {
             var wait = Time.realtimeSinceStartup + 3;
@@ -732,20 +754,21 @@ namespace YgoCampaign.Game
                 string line = c.Lines.FirstOrDefault(l => l.Contains("You reveal")) ?? "";
                 bool logged = RYourTop.All(code => line.Contains(RevealName(code)));
                 if (!logged) problems.Add("no log line naming the five");
-                RRow("T1", problems.Count == 0, $"your tray at {w}x{h}: {(t == null ? "none" : $"{t.Cards.Count} faces, header \"{t.Header}\" {t.HeaderSize}, panel {t.Panel}")}; log \"{line.Trim()}\""
+                RRow("T1", problems.Count == 0, $"your tray at {RAt}: {(t == null ? "none" : $"{t.Cards.Count} faces, header \"{t.Header}\" {t.HeaderSize}, panel {t.Panel}")}; log \"{line.Trim()}\""
                     + (problems.Count > 0 ? $"; problems: {string.Join("; ", problems.Distinct())}" : ""));
-                RShot($"reveal-form-3-{w}x{h}.png");
+                RShot($"reveal-form-3-{RNow}.png");
                 yield return null;
             }
             yield return RSize(1280, 720);
-            // A replay jump redraws the trays from the tracker (ShowJumped's path): one tray, yours, and no stale one.
+            // The effects queue cleared and the trays redrawn from the tracker (the last two steps of a replay jump, ShowJumped; not
+            // a jump itself: this duel is live): one tray, yours, and no stale one.
             _view.Fx.Clear();
             _view.SyncTraysNow();
             yield return null;
             int objects = _view.transform.GetComponentsInChildren<RectTransform>(true).Count(r => r.name.StartsWith("RevealTray"));
             var mine = _view.DebugTray(0);
             RRow("T4", mine != null && mine.Cards.Count == 5 && _view.DebugTray(1) == null && objects == 1,
-                $"a jump's redraw: your tray {(mine == null ? "missing" : $"{mine.Cards.Count} cards")}, theirs {(_view.DebugTray(1) == null ? "none" : "shown")}, {objects} tray object(s)");
+                $"the queue cleared and the trays redrawn: your tray {(mine == null ? "missing" : $"{mine.Cards.Count} cards")}, theirs {(_view.DebugTray(1) == null ? "none" : "shown")}, {objects} tray object(s)");
             yield return new WaitForSecondsRealtime(0.3f);
             _view.DebugFormConfirm();
         }
@@ -812,10 +835,33 @@ namespace YgoCampaign.Game
                 float settle = frames.Select(f => p == 0 ? f.you : f.them).Where(x => x != null).Select(x => x!.LastSettle).DefaultIfEmpty(0).Max();
                 // Gone 1.2 s after the close plus the 0.25 s fade, unless its last card landed less than 1.0 s before (the read time).
                 float allowed = Mathf.Max(1.45f, settle + 1.25f - close);
-                RRow("T4", close >= 0 && gone >= 0 && gone - close <= allowed + 0.05f,
+                const float Slack = 0.05f; // (a frame or two late)
+                RRow("T4", close >= 0 && gone >= 0 && gone - close <= allowed + Slack,
                     $"{label}, {(p == 0 ? "your" : "their")} tray: closed at {(close < 0 ? "never" : $"{close - frames[0].t:0.00} s")}, gone {(gone < 0 ? "never" : $"{gone - close:0.00} s later")} "
-                    + $"(at most {allowed:0.00}: 1.45, or 1.25 after its last card landed at {settle - frames[0].t:0.00} s)");
+                    + $"(at most {allowed + Slack:0.00}: 1.45, or 1.25 after its last card landed at {settle - frames[0].t:0.00} s; {Slack:0.00} allowed on top)");
             }
+        }
+
+        /// <summary>T5: a predicted tag shows only on a card that has landed in its slot, and does show then.</summary>
+        private void RTagsWait(RCtx c)
+        {
+            int early = 0, settled = 0, fan = 0;
+            string first = "";
+            foreach (var f in c.Frames)
+            {
+                if (f.you == null) continue;
+                foreach (var x in f.you.Cards)
+                {
+                    bool landed = f.t >= x.SettleAt - 0.001f;
+                    if (!landed) fan++;
+                    if (x.Tag.Length == 0 || !x.Predicted) continue;
+                    if (landed) { settled++; continue; }
+                    early++;
+                    if (first.Length == 0) first = $"{RevealName(x.Code)} \"{x.Tag}\" {x.SettleAt - f.t:0.00} s before it landed";
+                }
+            }
+            RRow("T5", early == 0 && settled > 0 && fan > 0,
+                $"your expected tags wait for their cards: {early} seen on a card still in the air ({fan} looks at one){(first.Length > 0 ? $", first {first}" : "")}; {settled} on landed cards");
         }
 
         // ---- Part form: F1-F9 (fast) -------------------------------------------------------------------------------------
@@ -922,7 +968,7 @@ namespace YgoCampaign.Game
                     if (set.Prompt is PlacePrompt && zoneTitle.Length == 0 && form) return ZonePrompt(set);
                     return null;
                 });
-                HumanDuelist.DebugRevealMutant = mutant == "quiet" ? "quiet" : "";
+                HumanDuelist.DebugRevealMutant = REngineMutant(mutant);
                 var until = Time.realtimeSinceStartup + 20;
                 while (Time.realtimeSinceStartup < until && !(_view.Prompt.Current?.Prompt is IdlePrompt)) yield return null;
                 RRow("F5", DebugDropLines == lines0 + 1 && _human!.PlansDropped == 1 && banner && zoneTitle.StartsWith("Choose a zone for ") && _view.Prompt.Current?.Prompt is IdlePrompt
@@ -961,7 +1007,7 @@ namespace YgoCampaign.Game
                 yield return RDrive(c, set =>
                 {
                     if (set.Form == null || !_view.FormShown || ok || notes.Count > 0) return null;
-                    return RWhenVisible(() =>
+                    return RThen(RSomeThenTips(), () =>
                     {
                     var form = set.Form!;
                     string c0 = _view.DebugFormCounter;
@@ -1014,6 +1060,7 @@ namespace YgoCampaign.Game
                         var words = _view.DebugFormColumns.Where(col => col.Entry >= 0).Select(col => string.Join("|", col.Segments.Select(sg => sg.seg.name))).ToList();
                         soulOk = header == $"{set.Form.Entries.Count} monsters to Special Summon" && set.Form.Entries.Count >= 2 && words.All(w => w == "Attack|Defense");
                         soulNote = $"header \"{header}\", switches [{string.Join(", ", words)}]";
+                        return RThen(RFormShots("reveal-form-soulcharge"), () => _view.DebugFormConfirm());
                     }
                     return null;
                 });
@@ -1032,6 +1079,7 @@ namespace YgoCampaign.Game
                         var cols = _view.DebugFormColumns.Where(col => col.Entry >= 0).ToList();
                         morphOk = cols.Count >= 2 && cols.All(col => col.Selected == "Card decides" && col.Segments.Count == 0);
                         morphNote = $"{cols.Count} rows: [{string.Join(", ", cols.Select(col => col.Selected))}]";
+                        return RThen(RFormShots("reveal-form-morphingjar2"), () => _view.DebugFormConfirm());
                     }
                     return null;
                 });
@@ -1064,7 +1112,7 @@ namespace YgoCampaign.Game
         {
             var left = new List<string>();
             foreach (var rt in _view.GetComponentsInChildren<RectTransform>(false)) // what is active: a torn-down form is off at once
-                if (rt.name == "SummonForm" || IsFormGhost(rt.name) || rt.name.StartsWith("MoveHere") || rt.name.StartsWith("FormCard")) left.Add(rt.name);
+                if (rt.name == "SummonForm" || IsFormGhost(rt.name) || rt.name.StartsWith("MoveHere") || rt.name.StartsWith("SwapTag") || rt.name.StartsWith("FormCard")) left.Add(rt.name);
             if (_view.FormShown) left.Add("FormShown");
             if (_view.Dialogs.Kind == "form") left.Add("the form's banner");
             return left.Distinct().ToList();
@@ -1117,6 +1165,36 @@ namespace YgoCampaign.Game
             while (Time.realtimeSinceStartup < wait && !_view.FormVisible) yield return null;
             yield return null;
             act();
+        }
+
+        /// <summary>F4's form: its shots, then F13's look at it with a move pending (its cards carry "Summon or not").</summary>
+        private IEnumerator RSomeThenTips()
+        {
+            yield return RFormShots("reveal-form-some");
+            _view.DebugFormChip(_view.DebugFormColumns.First(x => x.Included).Entry);
+            yield return null;
+            yield return RMoveTips("Cyber Jar, two of three", 1);
+            _view.FormCancelMove();
+            yield return null;
+        }
+
+        /// <summary>The form as it stands at the three sizes (`name`-WxH.png), then 1280x720 again.</summary>
+        private IEnumerator RFormShots(string name)
+        {
+            yield return RWhenVisible(() => { });
+            foreach (var (w, h) in RSizes)
+            {
+                yield return RSize(w, h);
+                RShot($"{name}-{RNow}.png");
+                yield return null;
+            }
+            yield return RSize(1280, 720);
+        }
+
+        private static IEnumerator RThen(IEnumerator first, Action then)
+        {
+            yield return first;
+            then();
         }
 
         /// <summary>A shot of each seat's tray once it is fully fanned in and not under the form.</summary>
@@ -1242,17 +1320,657 @@ namespace YgoCampaign.Game
                     if (name != null && name.fontSize < UiTheme.Floor) problems.Add($"name size {name.fontSize}");
                     foreach (var (seg, _) in col.Segments) if (seg.rect.width < 44 || seg.rect.height < 40) problems.Add($"segment {seg.rect.size}");
                 }
-                notes.Add($"{w}x{h}: panel {panel}, wing {wing}{(problems.Count > 0 ? $", problems: {string.Join("; ", problems.Distinct())}" : "")}");
-                RShot($"reveal-form-5-{w}x{h}.png");
+                notes.Add($"{RAt}: panel {panel}, wing {wing}{(problems.Count > 0 ? $", problems: {string.Join("; ", problems.Distinct())}" : "")}");
+                RShot($"reveal-form-5-{RNow}.png");
+                yield return null; // (the shot is of this frame's end: the move starts after it)
                 _view.DebugFormChip(0);
                 yield return null;
-                RShot($"reveal-form-select-{w}x{h}.png");
+                RShot($"reveal-form-select-{RNow}.png");
                 yield return null;
                 _view.FormCancelMove();
                 yield return null;
             }
             yield return RSize(1280, 720);
             if (_view.FormShown) _view.DebugFormConfirm();
+        }
+
+        // ---- Part look: F10-F14 (fast; JAK-129, JAK-130) ----------------------------------------------------------------
+
+        private const string RConfirmName = "Confirm";
+
+        /// <summary>The top thing a pointer at <paramref name="at"/> (screen pixels) hits, or null.</summary>
+        private static GameObject? RHit(Vector2 at)
+        {
+            var events = EventSystem.current;
+            if (events == null) return null;
+            LessonHits.Clear();
+            events.RaycastAll(new PointerEventData(events) { position = at }, LessonHits);
+            return LessonHits.Count > 0 ? LessonHits[0].gameObject : null;
+        }
+
+        /// <summary>A left click at a screen point, on whatever a real one would land on: its name ("nothing": empty board).</summary>
+        private static string RClick(Vector2 at)
+        {
+            var hit = RHit(at);
+            if (hit == null) return "nothing";
+            var data = new PointerEventData(EventSystem.current) { position = at, button = PointerEventData.InputButton.Left };
+            var took = ExecuteEvents.ExecuteHierarchy(hit, data, ExecuteEvents.pointerClickHandler);
+            return took != null ? took.name : $"{hit.name} (no click)";
+        }
+
+        private IEnumerator RLook()
+        {
+            // F10 and F14: Scapegoat from the hand. Its own zone (Spell & Trap) is a plain zone prompt; its four tokens are one form.
+            var goats = new List<PlacedCard> { new PlacedCard(0, RScapegoat, Location.Hand, 0, Ygo.Engine.Position.FaceDownDefense), RUp(1, RBattleOx, 1) };
+            yield return RStage("F10 Scapegoat", RYourTop, RTheirTop, goats, RScapegoat, fromHand: true);
+            var c = _rctx;
+            if (c != null)
+            {
+                bool banner = false, formSeen = false;
+                int plain = 0, forms = 0, plans0 = _human!.PlansCompleted;
+                var problems = new List<string>();
+                yield return RDrive(c, set =>
+                {
+                    if (set.Form != null && _view.FormShown)
+                    {
+                        forms++;
+                        formSeen = true;
+                        return RTokenForm(set.Form, problems);
+                    }
+                    if (set.Prompt is not PlacePrompt || set.Form != null) return null;
+                    if (!banner && !formSeen && set.Choices.All(ch => (ch.Card?.Location & 0x7f) == Location.SZone))
+                    {
+                        banner = true;
+                        return RThen(RZoneBanner(set), () => { if (_human?.Current == set) RevealAnswerPlainly(set); });
+                    }
+                    plain++;
+                    return null;
+                });
+                if (!banner) RRow("F14", false, "no plain zone prompt came for Scapegoat's own zone");
+                string board = RBoard(0);
+                var tokens = _duel!.QueryLocation(0, Location.MZone).Take(5).Select((x, i) => (x, i)).Where(t => t.x != null).ToList();
+                bool placed = tokens.Select(t => t.i).SequenceEqual(new[] { 0, 1, 2, 4 }) && tokens.Select(t => t.x!.Code).OrderBy(x => x).SequenceEqual(new uint[] { 73915052, 73915053, 73915054, 73915055 })
+                              && tokens.All(t => (t.x!.Position & 0xf) == Ygo.Engine.Position.FaceUpDefense);
+                RRow("F10", forms == 1 && plain == 0 && problems.Count == 0 && placed && _human!.PlansCompleted == plans0 + 1,
+                    $"Scapegoat: forms {forms}, plain zone prompts for the tokens {plain}, plans completed {_human!.PlansCompleted - plans0}; board {board} (want tokens on 0, 1, 2 and 4, in Defense)"
+                    + (problems.Count > 0 ? $"; problems: {string.Join("; ", problems.Distinct())}" : ""));
+            }
+
+            // F14 again with a long title: La Jinn's Normal Summon ("Choose a zone for La Jinn the Mystical Genie of the Lamp").
+            var jinn = new List<PlacedCard> { new PlacedCard(0, RScapegoat, Location.Hand, 0, Ygo.Engine.Position.FaceDownDefense), new PlacedCard(0, RLaJinn, Location.Hand, 1, Ygo.Engine.Position.FaceDownDefense), RUp(1, RBattleOx, 1) };
+            yield return RStage("F14 a long title", RYourTop, RTheirTop, jinn, RScapegoat, fromHand: true);
+            if (_rctx != null)
+            {
+                int summon = _view.Prompt.Current!.Choices.FindIndex(ch => ch.Card?.Code == RLaJinn && ch.Label.StartsWith("Normal Summon"));
+                if (summon >= 0) _view.Prompt.ClickChoice(summon);
+                var until = Time.realtimeSinceStartup + 20;
+                while (Time.realtimeSinceStartup < until && !(_view.Prompt.Current is { Prompt: PlacePrompt } p && _human?.Current == p)) yield return null;
+                if (_view.Prompt.Current is { Prompt: PlacePrompt } zones && zones.Title.EndsWith(RevealName(RLaJinn)))
+                {
+                    yield return RZoneBanner(zones, "reveal-zone-long");
+                    if (_human?.Current == zones) RevealAnswerPlainly(zones);
+                }
+                else RRow("F14", false, $"no zone prompt for La Jinn's Normal Summon (choice {summon}, now \"{_view.Prompt.Current?.Title}\")");
+            }
+
+            // F11 to F13 on case A's form: a long name (La Jinn), a set ghost, every tooltip.
+            yield return RStage("F11 case A", RYourTop, RTheirTop, RFieldA());
+            c = _rctx;
+            if (c != null)
+            {
+                bool seen = false;
+                yield return RDrive(c, set =>
+                {
+                    if (seen || set.Form == null || !_view.FormShown) return null;
+                    seen = true;
+                    return RFormLooks("Cyber Jar", flip: 0x8, names: true);
+                });
+                if (!seen) foreach (var id in new[] { "F11", "F12", "F13" }) RRow(id, false, "no form in case A");
+            }
+
+            // F12 again on Soul Charge's: a face-up Defense ghost lies on its side, with a name and stats.
+            var soul = new List<PlacedCard>
+            {
+                new PlacedCard(0, RSoulCharge, Location.Hand, 0, Ygo.Engine.Position.FaceDownDefense),
+                new PlacedCard(0, RMysticalElf, Location.Grave, 0, Ygo.Engine.Position.FaceUpAttack), new PlacedCard(0, RDarkMagician, Location.Grave, 0, Ygo.Engine.Position.FaceUpAttack),
+                new PlacedCard(0, RLaJinn, Location.Grave, 0, Ygo.Engine.Position.FaceUpAttack), RUp(1, RBattleOx, 1),
+            };
+            yield return RStage("F12 Soul Charge", RYourTop, RTheirTop, soul, RSoulCharge, fromHand: true);
+            c = _rctx;
+            if (c != null)
+            {
+                bool seen = false;
+                yield return RDrive(c, set =>
+                {
+                    if (set.Prompt is SelectCardPrompt && set.Form == null && set.Mode == ChoiceMode.Multi)
+                    {
+                        for (int i = 0; i < set.Max && i < set.Choices.Count; i++) _view.Prompt.ClickChoice(i);
+                        _view.Prompt.Confirm();
+                        return REmpty();
+                    }
+                    if (seen || set.Form == null || !_view.FormShown) return null;
+                    seen = true;
+                    return RFormLooks("Soul Charge", flip: 0x4, names: false);
+                });
+                if (!seen) RRow("F12", false, "no form for Soul Charge");
+            }
+        }
+
+        /// <summary>F14: the plain zone banner at the three sizes: as wide as its words need, whole, clear of the opponent's plate.</summary>
+        private IEnumerator RZoneBanner(ChoiceSet set, string shot = "reveal-zone")
+        {
+            foreach (var (w, h) in RSizes)
+            {
+                yield return RSize(w, h);
+                var problems = new List<string>();
+                string line = "no banner";
+                if (_view.Dialogs.ZoneBanner is not RectTransform banner) problems.Add("no banner");
+                else
+                {
+                    var rect = BoardView.ScreenRect(banner);
+                    var plate = _view.DebugFrameRect(1);
+                    var title = banner.GetComponentInChildren<Text>();
+                    float scale = rect.width / banner.rect.width, words = title.cachedTextGenerator.GetPreferredWidth(title.text, title.GetGenerationSettings(Vector2.zero)) / title.pixelsPerUnit;
+                    // The same words in layout units (scale 1), as the banner is laid out: hinting makes them a few units wider or narrower on screen.
+                    var plain = title.GetGenerationSettings(Vector2.zero);
+                    plain.scaleFactor = 1;
+                    float laid = new TextGenerator().GetPreferredWidth(title.text, plain);
+                    // The widest it ever gets (800, centred where it is now) stays clear too.
+                    float widest = rect.center.x - 400 * scale;
+                    if (Hits(rect, plate) || widest < plate.xMax) problems.Add($"over the opponent's plate {plate} (at its widest its left end is at {widest:0})");
+                    if (banner.rect.width > Mathf.Max(240, laid + BoardWordsRoom)) problems.Add($"{banner.rect.width:0} wide for {laid:0} of words");
+                    if (words > title.rectTransform.rect.width + 0.5f) problems.Add($"the words ({words:0}) don't fit on one line of {title.rectTransform.rect.width:0}");
+                    if (title.cachedTextGenerator.lineCount != 1) problems.Add($"{title.cachedTextGenerator.lineCount} lines");
+                    if (!Inside(rect, _view.DebugFieldRect)) problems.Add("outside the field");
+                    line = $"\"{set.Title}\", {banner.rect.width:0} wide for {laid:0} of words ({words:0} on screen, at size {title.cachedTextGenerator.fontSizeUsedForBestFit / title.pixelsPerUnit:0.0}), {rect.xMin - plate.xMax:0} px right of the plate";
+                }
+                RRow("F14", problems.Count == 0, $"the zone banner at {RAt}: {line}{(problems.Count > 0 ? $"; problems: {string.Join("; ", problems)}" : "")}");
+                RShot($"{shot}-{RNow}.png");
+                yield return null;
+            }
+            yield return RSize(1280, 720);
+        }
+
+        /// <summary>The most a zone banner is wider than its words (its own padding and a rounding).</summary>
+        private const float BoardWordsRoom = PromptDialogs.ZoneBannerPad + 4;
+
+        /// <summary>F10's form: four columns that say Defense, sideways ghosts, the shots, one token moved, Confirm by a click.</summary>
+        private IEnumerator RTokenForm(SummonForm form, List<string> problems)
+        {
+            yield return RWhenVisible(() => { });
+            var cols = _view.DebugFormColumns.Where(x => x.Entry >= 0).ToList();
+            if (cols.Count != 4 || _view.DebugFormColumns.Count != 4) problems.Add($"{cols.Count} columns of {_view.DebugFormColumns.Count} (want 4)");
+            if (cols.Any(x => x.Selected != "Defense" || x.Segments.Count != 0)) problems.Add($"columns say [{string.Join(", ", cols.Select(x => x.Selected))}]");
+            foreach (var col in cols)
+            {
+                var tip = col.Switch != null ? col.Switch.GetComponent<TipOnHover>() : null;
+                if (tip == null || tip.Body != "This card's effect decides the position.") problems.Add($"column {col.Entry + 1}'s tooltip \"{tip?.Body}\"");
+                else if (RHit(ScreenCentre(col.Switch!)) is not { } met || !met.transform.IsChildOf(col.Switch)) problems.Add($"column {col.Entry + 1}'s position word doesn't take the pointer: its tooltip never opens");
+            }
+            var ghosts = _view.DebugFormGhosts.Where(g => IsFormGhost(g.name) && g.GetComponent<CardView>() != null).ToList();
+            if (ghosts.Count != 4) problems.Add($"{ghosts.Count} ghosts");
+            foreach (var g in ghosts)
+            {
+                var r = BoardView.ScreenRect(g);
+                if (r.width <= r.height) problems.Add($"{g.name} stands upright");
+            }
+            yield return RFormShots("reveal-form-tokens");
+            foreach (var (w, h) in RSizes)
+            {
+                yield return RSize(w, h);
+                yield return RTips("reveal-tip-token", "Switch");
+            }
+            yield return RSize(1280, 720);
+            _view.DebugFormChip(3);
+            yield return null;
+            yield return RMoveTips("Scapegoat", 4);
+            _view.DebugFormZone(4);
+            yield return null;
+            if (!form.Entries.Select(e => e.Zone).SequenceEqual(new[] { 0, 1, 2, 4 })) problems.Add($"zones after the move [{string.Join(",", form.Entries.Select(e => e.Zone))}]");
+            var took = RClick(ScreenCentre(_view.DebugFormConfirmButton!));
+            if (took != RConfirmName) problems.Add($"the click on Confirm landed on {took}");
+            if (_view.FormShown) _view.DebugFormConfirm();
+        }
+
+        /// <summary>F11 (names), F13 (tooltips) and F12 (Swap) on the form that shows, at the three sizes; then confirms it.</summary>
+        private IEnumerator RFormLooks(string what, uint flip, bool names)
+        {
+            yield return RWhenVisible(() => { });
+            foreach (var (w, h) in RSizes)
+            {
+                yield return RSize(w, h);
+                if (names) RNames();
+                if (names) yield return RTips("reveal-tip", "Chip");
+                // One ghost on its side, one upright; the first is being moved, so the others say Swap.
+                _view.DebugFormSetPosition(1, flip);
+                _view.DebugFormChip(0);
+                yield return null;
+                RSwaps(what);
+                if (names) yield return RMoveTips(what, 4);
+                RShot($"reveal-swap-{(flip == 0x8 ? "set" : "defense")}-{RNow}.png");
+                yield return null;
+                _view.FormCancelMove();
+                _view.DebugFormSetPosition(1, 0x1);
+                yield return null;
+            }
+            yield return RSize(1280, 720);
+            if (_view.FormShown) _view.DebugFormConfirm();
+        }
+
+        private void RNames()
+        {
+            var problems = new List<string>();
+            var said = new List<string>();
+            int cut = 0;
+            var texts = _view.DebugFormColumns.Where(x => x.Name != null).Select(x => (x.Name!.GetComponent<Text>(), RevealName(x.Code))).ToList();
+            foreach (var (t, full) in texts)
+            {
+                var gen = t.cachedTextGenerator; // (as drawn)
+                string whole = t.text.Replace("-\n", "").Replace("\n", " ");
+                bool dots = t.text.EndsWith("…");
+                if (dots) cut++;
+                said.Add($"\"{t.text.Replace("\n", "/")}\"");
+                if (gen.characterCountVisible < t.text.Length) problems.Add($"\"{full}\": only {gen.characterCountVisible} of {t.text.Length} letters drawn, no \"…\"");
+                if (gen.lineCount > 2) problems.Add($"\"{full}\": {gen.lineCount} lines");
+                if (!dots && whole != full || dots && !full.StartsWith(whole.TrimEnd('…'))) problems.Add($"\"{full}\" reads \"{whole}\"");
+                if (t.fontSize < UiTheme.Floor) problems.Add($"\"{full}\" at {t.fontSize}");
+                if (gen.rectExtents.width <= 0) problems.Add($"\"{full}\" not drawn");
+            }
+            if (cut == 0) problems.Add("no name here is long enough to be cut: the row proves nothing");
+            RRow("F11", problems.Count == 0, $"names at {RAt}: {string.Join(", ", said)} (two lines at most, {cut} cut with \"…\", {UiTheme.Floor} or larger)"
+                + (problems.Count > 0 ? $"; problems: {string.Join("; ", problems)}" : ""));
+        }
+
+        /// <summary>F13: each of the form's tooltips, opened by the pointer: on screen, off the panel's switches and chips and off Confirm.</summary>
+        private IEnumerator RTips(string shot, string shotOn)
+        {
+            var problems = new List<string>();
+            var screen = new Rect(0, 0, Screen.width, Screen.height);
+            int shown = 0;
+            bool taken = false;
+            var tips = _view.DebugFormRoot!.GetComponentsInChildren<TipOnHover>().ToList();
+            foreach (var tip in tips)
+            {
+                var own = (RectTransform)tip.transform;
+                var data = new PointerEventData(EventSystem.current) { position = ScreenCentre(own) };
+                // Only what a real pointer there would meet can open it.
+                var met = RHit(data.position);
+                if (met == null || !met.transform.IsChildOf(own)) { problems.Add($"{own.name}: a pointer on it meets {(met != null ? met.name : "nothing")}, so its tooltip never opens"); continue; }
+                ExecuteEvents.Execute(tip.gameObject, data, ExecuteEvents.pointerEnterHandler);
+                yield return null;
+                var r = TermTooltip.DebugRect;
+                if (r.width <= 0) { problems.Add($"{own.name}: no tooltip"); continue; }
+                shown++;
+                if (!Inside(r, screen)) problems.Add($"{own.name}'s tooltip {r} leaves the screen");
+                foreach (var col in _view.DebugFormColumns)
+                    foreach (var part in new[] { col.Switch, col.Chip })
+                        if (part != null && part != own && !own.IsChildOf(part) && Hits(r, BoardView.ScreenRect(part))) problems.Add($"{own.name}'s covers {RevealName(col.Code)}'s {part.name}");
+                if (own != _view.DebugFormConfirmButton && Hits(r, BoardView.ScreenRect(_view.DebugFormConfirmButton!))) problems.Add($"{own.name}'s covers Confirm");
+                if (!taken && own.name == shotOn)
+                {
+                    taken = true;
+                    RShot($"{shot}-{RNow}.png");
+                    yield return null;
+                }
+                ExecuteEvents.Execute(tip.gameObject, data, ExecuteEvents.pointerExitHandler);
+            }
+            RRow("F13", problems.Count == 0 && shown >= 8 && taken, $"tooltips at {RAt}: {shown} of {tips.Count} met by the pointer and opened ({string.Join(", ", tips.GroupBy(t => t.Title).Select(g => $"{g.Count()} {g.Key}"))}), none over a switch, a chip or Confirm"
+                + (problems.Count > 0 ? $"; problems: {string.Join("; ", problems.Distinct().Take(6))}" : ""));
+        }
+
+        /// <summary>
+        /// F13, a move pending: a real pointer on any part of the form that has a tip at rest (switches, a token's position word,
+        /// chips, expected tags, a selection's cards, Confirm) opens none, so nothing lies over the zones to choose from.
+        /// </summary>
+        private IEnumerator RMoveTips(string what, int least)
+        {
+            var problems = new List<string>();
+            var targets = _view.DebugFormGhosts.Where(g => g.name.StartsWith("MoveHere") || g.name.StartsWith("SwapTag")).ToList();
+            var parts = new List<(string kind, RectTransform rt)>();
+            foreach (var col in _view.DebugFormColumns.Where(x => x.Entry >= 0))
+            {
+                if (_view.FormShownFor!.IsSelection) parts.Add(("card", col.Card));
+                if (col.Segments.Count > 0) parts.AddRange(col.Segments.Select(sg => ("switch", sg.seg)));
+                else if (col.Switch != null) parts.Add(("position word", col.Switch));
+                if (col.Chip != null) parts.Add(("chip", col.Chip));
+            }
+            parts.AddRange(_view.DebugFormRoot!.GetComponentsInChildren<RectTransform>().Where(r => r.name == "TagExpected").Select(r => ("expected tag", r)));
+            parts.Add(("Confirm", _view.DebugFormConfirmButton!));
+            foreach (var (kind, rt) in parts)
+            {
+                // As a pointer enters: what it meets, and everything that is part of, up to the form.
+                var data = new PointerEventData(EventSystem.current) { position = ScreenCentre(rt) };
+                var met = RHit(data.position);
+                if (met == null || !met.transform.IsChildOf(rt)) { problems.Add($"a pointer on a {kind} meets {(met != null ? met.name : "nothing")}"); continue; }
+                var chain = new List<GameObject>();
+                for (var t = met.transform; t != null && t != _view.DebugFormRoot; t = t.parent) chain.Add(t.gameObject);
+                foreach (var go in chain) ExecuteEvents.Execute(go, data, ExecuteEvents.pointerEnterHandler);
+                yield return null;
+                var r = TermTooltip.DebugRect;
+                if (r.width > 0)
+                {
+                    var over = targets.Where(t => Hits(r, BoardView.ScreenRect(t))).Select(t => t.name).ToList();
+                    problems.Add($"a {kind}'s tooltip opens{(over.Count > 0 ? $" over {string.Join(", ", over)}" : "")}");
+                }
+                foreach (var go in chain) if (go != null) ExecuteEvents.Execute(go, data, ExecuteEvents.pointerExitHandler);
+            }
+            RRow("F13", problems.Count == 0 && targets.Count >= least, $"{what} at {RAt}, a move pending: a pointer on {string.Join(", ", parts.GroupBy(p => p.kind).Select(g => $"{g.Count()} {g.Key}"))} opens no tooltip; {targets.Count} zones to choose from in the clear"
+                + (problems.Count > 0 ? $"; problems: {string.Join("; ", problems.Distinct())}" : ""));
+        }
+
+        /// <summary>F12: "Swap" on each ghost that isn't being moved: on the card, off its name and off its ATK/DEF line.</summary>
+        private void RSwaps(string what)
+        {
+            var problems = new List<string>();
+            var said = new List<string>();
+            var ghosts = _view.DebugFormGhosts.ToList();
+            var corners = new Vector3[4];
+            foreach (var tag in ghosts.Where(g => g.name.StartsWith("SwapTag")))
+            {
+                var ghost = ghosts.FirstOrDefault(g => g.name == "Ghost" + tag.name.Substring(7));
+                if (ghost == null) { problems.Add($"{tag.name} without its ghost"); continue; }
+                var r = BoardView.ScreenRect(tag);
+                var card = BoardView.ScreenRect(ghost);
+                if (!Inside(r, card)) problems.Add($"{tag.name} {r} leaves its card {card}");
+                var parts = new List<(string, Rect)>();
+                // The name's place on the plain face (its texture has no object of its own), as a rect on screen.
+                if (ghost.Find("Face/Art") is RectTransform art)
+                {
+                    var n = PlainCards.DebugNameRect(CardLayout.Compact, CardFit.Normal, FaceVariant.Compact);
+                    Vector2 At(float x, float y) => RectTransformUtility.WorldToScreenPoint(null, art.TransformPoint(new Vector3(Mathf.Lerp(art.rect.xMin, art.rect.xMax, x), Mathf.Lerp(art.rect.yMin, art.rect.yMax, y))));
+                    Vector2 a = At(n.x, n.y), b = At(n.z, n.w);
+                    parts.Add(("name", Rect.MinMaxRect(Mathf.Min(a.x, b.x), Mathf.Min(a.y, b.y), Mathf.Max(a.x, b.x), Mathf.Max(a.y, b.y))));
+                }
+                foreach (var (path, word) in new[] { ("Face/Stats", "ATK/DEF line"), ("Face/Peek", "name"), ("SetLabel", "label"), ("StatPlate", "stat plate") })
+                    if (ghost.Find(path) is RectTransform part) parts.Add((word, BoardView.ScreenRect(part)));
+                foreach (var (word, rect) in parts) if (Hits(r, rect)) problems.Add($"{tag.name} covers its ghost's {word}");
+                var text = tag.GetComponentInChildren<Text>();
+                if (text.text != "Swap" || text.fontSize < UiTheme.Floor) problems.Add($"{tag.name} reads \"{text.text}\" at {text.fontSize}");
+                said.Add($"{(card.width > card.height ? "sideways" : "upright")} (clear of {string.Join(", ", parts.Select(p => p.Item1))})");
+            }
+            RRow("F12", problems.Count == 0 && said.Count >= 2, $"{what} at {RAt}, a move pending: Swap on {said.Count} ghosts: {string.Join("; ", said)}"
+                + (problems.Count > 0 ? $"; problems: {string.Join("; ", problems)}" : ""));
+        }
+
+        // ---- Part use: F15-F19, T6 (what nobody had tried; JAK-130) -------------------------------------------------------
+
+        private int RAnswers => _recording?.Responses.Count ?? 0;
+
+        private IEnumerator RUse()
+        {
+            yield return RFormStage("F15 resize", RResizeMidMove);
+            yield return RFormStage("F16 two Confirms", RConfirmTwice);
+            yield return RFormStage("F17 the fan", RClicksInFan, NormalSpeed, whenDrawn: false);
+            yield return RFormStage("F18 the menu", RMenuMidForm);
+            yield return RFormStage("F19 Settings", RSettingsOverForm);
+            yield return RBigTray();
+        }
+
+        /// <summary>Case A up to its form (drawn, or with <paramref name="whenDrawn"/> off the moment it exists), then <paramref name="body"/>.</summary>
+        private IEnumerator RFormStage(string what, Func<ChoiceSet, IEnumerator> body, int? speed = null, bool whenDrawn = true)
+        {
+            string id = what.Substring(0, 3);
+            yield return RStage(what, RYourTop, RTheirTop, RFieldA());
+            var c = _rctx;
+            if (c == null) yield break;
+            if (speed is int s) { speedIndex = s; UpdateControls(); }
+            _view.Prompt.ClickChoice(c.Trigger);
+            var until = Time.realtimeSinceStartup + 20;
+            while (Time.realtimeSinceStartup < until && !(whenDrawn ? _view.FormVisible : _view.FormShown)) yield return null;
+            var set = _view.Prompt.Current;
+            if (!_view.FormShown || set?.Form == null) { RRow(id, false, $"{what}: no form came"); yield break; }
+            yield return null;
+            yield return body(set);
+            speedIndex = Speeds.Length - 1;
+            UpdateControls();
+        }
+
+        private IEnumerator RToIdle(float seconds = 30)
+        {
+            var until = Time.realtimeSinceStartup + seconds;
+            while (Time.realtimeSinceStartup < until && !(_view.Prompt.Current?.Prompt is IdlePrompt)) yield return null;
+        }
+
+        /// <summary>F15: the window resized with a monster's move pending: still pending, everything on its zone; then the move ends as clicked.</summary>
+        private IEnumerator RResizeMidMove(ChoiceSet set)
+        {
+            var form = set.Form!;
+            var problems = new List<string>();
+            RClick(ScreenCentre(_view.DebugFormColumns.First(x => x.Entry == 2).Chip!));
+            yield return null;
+            if (_view.FormMoving != 2) problems.Add("the click on the third chip started no move");
+            var sizes = new List<string>();
+            foreach (var (w, h) in new[] { (1920, 1080), (1280, 800), (1280, 720) })
+            {
+                yield return RSize(w, h);
+                sizes.Add(RAt);
+                yield return null;
+                if (_view.FormMoving != 2 || !_view.FormLive) problems.Add($"{RAt}: the move is gone (moving {_view.FormMoving}, form live {_view.FormLive})");
+                var field = _view.DebugFieldRect;
+                foreach (var part in new[] { _view.DebugFormPanel, _view.DebugFormWing, _view.DebugFormSkirt })
+                    if (part == null || !Inside(BoardView.ScreenRect(part), field)) problems.Add($"{RAt}: {part?.name ?? "a part"} outside the field");
+                if (_view.DebugFormSkirt != null && Mathf.Abs(BoardView.ScreenRect(_view.DebugFormSkirt).yMin - field.yMin) > 1.5f) problems.Add($"{RAt}: the skirt stops short of the field's edge");
+                foreach (var g in _view.DebugFormGhosts)
+                {
+                    int zone = g.name.StartsWith("MoveHere") ? g.name[8] - '0' : g.GetComponent<CardView>() != null ? g.name[5] - '0' : -1;
+                    if (zone < 0) continue;
+                    if (Vector2.Distance(BoardView.ScreenRect(g).center, _view.DebugMonsterZone(0, zone).center) > 1) problems.Add($"{RAt}: {g.name} is off its zone");
+                }
+            }
+            var slot = _view.DebugFormGhosts.FirstOrDefault(g => g.name == "MoveHere4");
+            string took = slot != null ? RClick(ScreenCentre(slot)) : "no slot";
+            yield return null;
+            if (form.Entries[2].Zone != 4 || _view.FormMoving >= 0) problems.Add($"a click on zone 5's \"Move here\" ({took}) left the monster on zone {form.Entries[2].Zone + 1}");
+            int plans0 = _human!.PlansCompleted;
+            RClick(ScreenCentre(_view.DebugFormConfirmButton!));
+            yield return RToIdle();
+            string board = RBoard(0);
+            if (_human.PlansCompleted != plans0 + 1 || !board.Contains("4:La Jinn")) problems.Add($"after Confirm: plans {_human.PlansCompleted - plans0}, board {board}");
+            RRow("F15", problems.Count == 0, $"the window resized with a move pending ({string.Join(", ", sizes)}): the move, the ghosts and the \"Move here\" slots stay right, and the monster goes to the zone clicked"
+                + (problems.Count > 0 ? $"; problems: {string.Join("; ", problems)}" : ""));
+        }
+
+        /// <summary>F16: Confirm clicked twice in one frame, and again the next: one plan, its six answers and no more.</summary>
+        private IEnumerator RConfirmTwice(ChoiceSet set)
+        {
+            int raised = 0, plans0 = _human!.PlansCompleted, dropped0 = _human.PlansDropped, answers0 = RAnswers;
+            Action<ChoiceSet, SummonPlan> count = (_, __) => raised++;
+            _view.FormConfirmed += count;
+            var button = _view.DebugFormConfirmButton!;
+            var at = ScreenCentre(button);
+            string first = RClick(at);
+            // The second click of a double-click: on the button itself (going, but still there this frame) and on what is under it now.
+            if (button != null) ExecuteEvents.Execute(button.gameObject, new PointerEventData(EventSystem.current) { position = at }, ExecuteEvents.pointerClickHandler);
+            string second = RClick(at);
+            _view.DebugFormConfirm();
+            yield return null;
+            string third = RClick(at);
+            var until = Time.realtimeSinceStartup + 20;
+            while (Time.realtimeSinceStartup < until && _human.PlansCompleted == plans0 && _human.PlansDropped == dropped0) yield return null;
+            int answers = RAnswers - answers0;
+            yield return RToIdle();
+            _view.FormConfirmed -= count;
+            RRow("F16", first == RConfirmName && raised == 1 && _human.PlansCompleted == plans0 + 1 && _human.PlansDropped == dropped0 && answers == 6 && RFormLeftovers().Count == 0,
+                $"Confirm clicked twice at once and again a frame later (landed on {first}, {second}, {third}): {raised} plan handed over, {_human.PlansCompleted - plans0} completed, "
+                + $"{_human.PlansDropped - dropped0} dropped, {answers} answers (want 6)");
+        }
+
+        /// <summary>F17: during the fan (the form not drawn yet) clicks where its buttons and zones will be do nothing; then it opens as ever.</summary>
+        private IEnumerator RClicksInFan(ChoiceSet set)
+        {
+            bool inFan = !_view.FormVisible;
+            int answers0 = RAnswers, plans0 = _human!.PlansCompleted;
+            var form = set.Form!;
+            string before = string.Join(" ", form.Entries.Select(e => $"{e.Zone}/{e.Position}"));
+            var points = new List<Vector2> { ScreenCentre(_view.DebugFormConfirmButton!) };
+            foreach (var col in _view.DebugFormColumns.Where(x => x.Entry >= 0))
+            {
+                points.Add(ScreenCentre(col.Chip!));
+                points.Add(ScreenCentre(col.Card));
+                points.AddRange(col.Segments.Select(sg => ScreenCentre(sg.seg)));
+            }
+            for (int z = 0; z < 5; z++) points.Add(_view.DebugMonsterZone(0, z).center);
+            var landed = new List<string>();
+            bool stillFan = true;
+            foreach (var p in points)
+            {
+                stillFan &= !_view.FormVisible;
+                landed.Add(RClick(p));
+            }
+            yield return null;
+            stillFan &= !_view.FormVisible;
+            string after = string.Join(" ", form.Entries.Select(e => $"{e.Zone}/{e.Position}"));
+            bool nothing = RAnswers == answers0 && _human.PlansCompleted == plans0 && before == after && _view.FormMoving < 0 && _human.Current == set && _view.FormShown;
+            bool menuInFan = _view.ActionMenuOpen; // (a hand card's Details and Cancel: a card is still there to read)
+            RShot("reveal-fan-1280x720.png");
+            yield return RWhenVisible(() => { });
+            yield return null;
+            bool opened = _view.FormLive, menuGone = !_view.ActionMenuOpen;
+            RShot("reveal-fan-after-1280x720.png");
+            yield return null;
+            string confirmed = RClick(ScreenCentre(_view.DebugFormConfirmButton!));
+            yield return RToIdle(10);
+            RRow("F17", inFan && stillFan && nothing && menuInFan && opened && menuGone && confirmed == RConfirmName && _human.PlansCompleted == plans0 + 1,
+                $"{points.Count} clicks during the fan (form not drawn: {inFan}, still {stillFan}) on Confirm, the chips, cards, switches and zones landed on [{string.Join(", ", landed.Distinct())}]: "
+                + $"nothing answered or changed {nothing}, a hand card's menu opened {menuInFan}; then the form opens {opened}, the menu gone {menuGone}, and one click on Confirm (landed on {confirmed}) completes {_human.PlansCompleted - plans0} plan");
+        }
+
+        /// <summary>F18: the menu over the form: Back to duel finds it as it was; Free Duel and a new duel find nothing of it.</summary>
+        private IEnumerator RMenuMidForm(ChoiceSet set)
+        {
+            _view.DebugFormSetPosition(1, 0x8);
+            yield return null;
+            RClick(_view.DebugMenuButtonOnScreen);
+            yield return null;
+            yield return null;
+            bool open = _menu.IsOpen;
+            // A click where Confirm is: the menu's, not the form's.
+            int answers0 = RAnswers;
+            var over = RHit(ScreenCentre(_view.DebugFormConfirmButton!));
+            bool covered = over != null && !over.transform.IsChildOf(_view.DebugFormRoot!);
+            ResumeFromMenu();
+            yield return null;
+            yield return null;
+            bool back = !_menu.IsOpen && _view.FormLive && _view.DebugFormColumns.First(x => x.Entry == 1).Selected == "Set" && _human!.Current == set && RAnswers == answers0;
+            RClick(_view.DebugMenuButtonOnScreen);
+            yield return null;
+            var free = _menu.IsOpen ? _menu.DebugGeometry().items.Where(i => i.choice == MainMenu.Choice.FreeDuel).Select(i => i.titleText).FirstOrDefault() : null;
+            string clicked = free != null ? RClick(ScreenCentre(free.rectTransform)) : "no Free Duel";
+            yield return null;
+            yield return null;
+            bool left = !_menu.IsOpen && _scenes.IsOpen;
+            _scenes.Close(); // (its Duel! closes it with the coin toss, then starts the new duel, as RStage does here)
+            List<string>? atNew = null;
+            int stalePlans = -1, staleAnswers = -1;
+            yield return RStage("F18 after", RYourTop, RTheirTop, RFieldA(), afterNew: () =>
+            {
+                atNew = RFormLeftovers();
+                int a0 = RAnswers;
+                _view.DebugFormConfirm();
+                stalePlans = _human?.PlansCompleted ?? 0;
+                staleAnswers = RAnswers - a0;
+            });
+            var later = RFormLeftovers();
+            bool trays = _view.DebugTray(0) != null || _view.DebugTray(1) != null || _human!.PlanActive;
+            RRow("F18", open && covered && back && left && atNew != null && atNew.Count == 0 && later.Count == 0 && !trays && stalePlans == 0 && staleAnswers == 0,
+                $"the menu over the form (open {open}, the form out of reach {covered}); back to the duel (as a campaign duel's menu goes back): the form as it was {back}; Free Duel clicked ({clicked}, its screen in the menu's place {left}), then a new duel: "
+                + $"left of the form as it starts [{string.Join(", ", atNew ?? new List<string> { "(not reached)" })}], at its first prompt [{string.Join(", ", later)}], a tray or a plan left over {trays}; a Confirm then: {stalePlans} plan(s), {staleAnswers} answer(s)");
+        }
+
+        /// <summary>F19: Settings opened over the form (the gear's own path) and closed: the form as it was, usable, nothing answered.</summary>
+        private IEnumerator RSettingsOverForm(ChoiceSet set)
+        {
+            _view.DebugFormSetPosition(1, 0x8);
+            _view.DebugFormChip(2);
+            yield return null;
+            int answers0 = RAnswers, plans0 = _human!.PlansCompleted;
+            var confirm = ScreenCentre(_view.DebugFormConfirmButton!);
+            _view.DebugOpenSettings();
+            yield return null;
+            yield return null;
+            bool open = _settings.IsOpen, paused = _paused;
+            var hit = RHit(confirm);
+            bool covered = hit != null && !hit.transform.IsChildOf(_view.DebugFormRoot!);
+            RShot("reveal-settings-over-form-1280x720.png");
+            yield return null;
+            _settings.Back();
+            yield return null;
+            yield return null;
+            bool kept = _view.FormLive && _view.FormMoving == 2 && _view.DebugFormColumns.First(x => x.Entry == 1).Selected == "Set" && _view.Dialogs.Kind == "form" && RAnswers == answers0 && _human.Current == set;
+            _view.FormCancelMove();
+            yield return null;
+            string confirmed = RClick(ScreenCentre(_view.DebugFormConfirmButton!));
+            yield return RToIdle();
+            RRow("F19", open && paused && covered && kept && _human.PlansCompleted == plans0 + 1 && RBoard(0).Contains("1:Vorse Raider/0x8"),
+                $"Settings over the form (open {open}, the duel paused {paused}, Confirm out of reach {covered}, under {(hit != null ? hit.name : "nothing")}); closed: the form, its switch and the pending move as they were {kept}; a click on Confirm (landed on {confirmed}) then completes {_human.PlansCompleted - plans0} plan, board {RBoard(0)}");
+        }
+
+        /// <summary>
+        /// T6: a 20-card tray (no card reveals that many through message 30 in this duel: the message is made here, from your real
+        /// Deck's top 20, and given to the tracker and the board as a real one is): every card a pointer can reach, on its own strip.
+        /// As in a real reveal nothing is being asked: Cyber Jar's flip is clicked and the duel held right there (at your own
+        /// decision the hand cards you can play stand higher, and no reveal comes then).
+        /// </summary>
+        private IEnumerator RBigTray()
+        {
+            yield return RStage("T6 twenty", RYourTop, RTheirTop, RFieldA());
+            if (_rctx == null) yield break;
+            _view.Prompt.ClickChoice(_rctx.Trigger);
+            _paused = true;
+            UpdateControls();
+            for (int i = 0; i < 5; i++) yield return null;
+            bool asked = _view.Prompt.Current != null;
+            var deck = _duel!.QueryLocation(0, Location.Deck);
+            const int N = 20;
+            var bytes = new List<byte> { Msg.ConfirmDecktop, 0 };
+            bytes.AddRange(BitConverter.GetBytes((uint)N));
+            for (int i = 0; i < N; i++)
+            {
+                int seq = deck.Count - 1 - i;
+                bytes.AddRange(BitConverter.GetBytes(deck[seq]?.Code ?? 0));
+                bytes.Add(0);
+                bytes.Add((byte)Location.Deck);
+                bytes.AddRange(BitConverter.GetBytes((uint)seq));
+            }
+            var message = bytes.ToArray();
+            _view.Reveals!.Observe(message);
+            _view.TrayOpen(Ygo.Engine.Presentation.DuelEvent.Parse(message)!, 0, 1);
+            var until = Time.realtimeSinceStartup + 6;
+            while (Time.realtimeSinceStartup < until && !(_view.DebugTray(0) is { } t0 && t0.Cards.Count == N && Time.unscaledTime > t0.LastSettle)) yield return null;
+            foreach (var (w, h) in RSizes)
+            {
+                yield return RSize(w, h);
+                var t = _view.DebugTray(0);
+                var problems = new List<string>();
+                float least = float.MaxValue;
+                int reached = 0;
+                if (t == null || t.Cards.Count != N) problems.Add($"the tray shows {t?.Cards.Count ?? 0} cards");
+                else
+                {
+                    if (!Inside(t.Panel, _view.DebugFieldRect)) problems.Add("outside the field");
+                    foreach (var (what, rect) in _view.DebugTrayObstacles()) if (Hits(t.Panel, rect)) problems.Add($"covers {what}");
+                    for (int i = 0; i < N; i++)
+                    {
+                        // Each card lies over the one before: what shows of it is the strip up to the next card's left edge.
+                        var r = t.Cards[i].Screen;
+                        float right = i + 1 < N ? Mathf.Min(r.xMax, t.Cards[i + 1].Screen.xMin) : r.xMax;
+                        least = Mathf.Min(least, right - r.xMin);
+                        var hit = RHit(new Vector2((r.xMin + right) / 2, r.center.y));
+                        var view = hit != null ? hit.GetComponentInParent<CardView>() : null;
+                        if (view != null && view.name == $"TrayCard{i}") reached++; else problems.Add($"card {i + 1} is under {(hit != null ? hit.name : "nothing")}");
+                    }
+                }
+                if (asked) problems.Add("a decision was open");
+                RRow("T6", problems.Count == 0 && reached == N, $"a tray of {N} at {RAt}: {reached} of {N} cards reached by the pointer, the narrowest strip {least:0.0} px"
+                    + (problems.Count > 0 ? $"; problems: {string.Join("; ", problems.Take(5))}" : ""));
+                RShot($"reveal-tray-20-{RNow}.png");
+                yield return null;
+            }
+            _view.Reveals!.Reset();
+            _view.ClearTrays();
+            _paused = false;
+            UpdateControls();
+            yield return RSize(1280, 720);
         }
 
         // ---- Part pace: C1-C2 (Normal speed, then Reduced motion) ---------------------------------------------------------

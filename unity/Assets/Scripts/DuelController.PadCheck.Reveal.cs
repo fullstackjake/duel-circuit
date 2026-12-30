@@ -15,14 +15,15 @@ namespace YgoCampaign.Game
     /// `-padcheck -padrows reveal` (JAK-119, docs/dev/CYBER-JAR-TRAY-SPEC-2026-12-17.md, Part U's P rows): the summon form by the
     /// check's test gamepad, on staged free duels (Cyber Jar flipped, three monsters to summon). Every move is a real press
     /// (A, B, X, Y, Start, the D-pad); nothing is focused by hand.
-    /// P1 the frame starts on the first row and the D-pad never leaves the form (nothing under it takes the frame);
+    /// P1 the frame starts on the first row and the D-pad never leaves the form (nothing under it takes the frame), and the hint
+    /// strip has the form's own words, A choose, X confirm, B back first (JAK-130; P3: B says "cancel move" while one is pending);
     /// P2 A flips a switch; P3 a move by A, D-pad, A, and B closes a pending move only; P4 X confirms; P5 Start on the form pauses and
     /// confirms nothing (owner, 2026-12-18: only X confirms), and Start again resumes;
     /// P6 Y reads a card and B closes the reader, back on the form; P7 during the tray's fan (the form not drawn yet) X does
     /// nothing to it and Start pauses as it does today; P8 the same staged duel by mouse and by pad gives byte-equal
     /// ResponseLogs; P9 the Cursor style reaches every target of the form.
     /// Mutants (`-padmutant`): p:noflip (P2, and P8: the pad's log lacks the flip), p:noconfirm (P4), p:blindconfirm (P7),
-    /// p:startconfirm (P5: Start confirms the form, as before the owner's decision).
+    /// p:startconfirm (P5: Start confirms the form, as before the owner's decision), p:oldlegend (P1, P3: any dialog's words, "X pin").
     /// Each mutant is on for the pad rounds only; the mouse round (P8's reference) runs with none.
     /// </summary>
     public sealed partial class DuelController
@@ -31,7 +32,7 @@ namespace YgoCampaign.Game
 
         private static readonly Dictionary<string, string> PadRevealMutantRows = new Dictionary<string, string>
         {
-            ["p:noflip"] = "P2, P8", ["p:noconfirm"] = "P4", ["p:blindconfirm"] = "P7", ["p:startconfirm"] = "P5",
+            ["p:noflip"] = "P2, P8", ["p:noconfirm"] = "P4", ["p:blindconfirm"] = "P7", ["p:startconfirm"] = "P5", ["p:oldlegend"] = "P1, P3",
         };
 
         private IEnumerator PadRevealRows(PadEditorKit k)
@@ -98,6 +99,10 @@ namespace YgoCampaign.Game
                 }
                 done(PadFocus.Current != null && PadFocus.Current == target());
             }
+            // The strip's first three entries (never dropped), in the bindings' own labels, and no word of another context.
+            string Strip() => ControllerSupport.DebugLegend.Replace("\n", " ");
+            bool StripIs(string back) => Strip().StartsWith($"{ControllerBindings.Label(PadAction.Select)}  choose  ·  {ControllerBindings.Label(PadAction.RightClick)}  confirm  ·  "
+                                                            + $"{ControllerBindings.Label(PadAction.Back)}  {back}  ·  ", StringComparison.Ordinal) && !Strip().Contains("  pin");
             FormColumnOf Col(int n) => new FormColumnOf(_view.DebugFormColumns.Where(x => x.Entry >= 0).ElementAtOrDefault(n));
 
             // ---- Round 0 (Normal speed): P7 during the fan, alone (a form confirmed by mistake there spoils no other row) --------
@@ -160,10 +165,10 @@ namespace YgoCampaign.Game
                         if (at != null) seen.Add(at);
                         if (!InForm(at)) left = true;
                     }
-                bool phaseShut = !_view.PhasePickerOpen;
+                bool phaseShut = !_view.PhasePickerOpen, words = StripIs("back");
                 report($"P1. the form is the pad's modal: the frame starts on {Name(start)} (the first row {onFirstRow}); 24 D-pad moves visit {seen.Count} things, "
-                    + $"{(left ? "and LEAVE the form" : "all in the form")}; nothing under it acted (phase bar shut {phaseShut}); legend \"{ControllerSupport.DebugLegend.Replace("\n", " · ")}\"",
-                    onFirstRow && !left && seen.Count >= 4 && phaseShut);
+                    + $"{(left ? "and LEAVE the form" : "all in the form")}; nothing under it acted (phase bar shut {phaseShut}); the strip says the form's words ({words}): \"{Strip()}\"",
+                    onFirstRow && !left && seen.Count >= 4 && phaseShut && words);
             }
             {
                 // P2: D-pad to the first monster's Set, A flips it.
@@ -193,16 +198,17 @@ namespace YgoCampaign.Game
                 bool bNothing = _view.FormShown && !_view.PhasePickerOpen && _view.FormMoving < 0;
                 yield return NavTo(() => Col(2).Chip, path, ok => onChip2 = ok);
                 yield return Press(GamepadButton.South);
-                bool moving2 = _view.FormMoving == Col(2).Entry;
+                bool moving2 = _view.FormMoving == Col(2).Entry, wordsMoving = StripIs("cancel move");
+                string stripMoving = Strip();
                 // The shot with a move pending (the "Move here" slots lit).
                 yield return new WaitForEndOfFrame();
                 ScreenCapture.CaptureScreenshot(System.IO.Path.Combine(k.Folder, $"reveal-pad-{Screen.width}x{Screen.height}.png"));
                 yield return k.Frames(3);
                 yield return Press(GamepadButton.East);
-                bool cancelled = _view.FormMoving < 0 && _view.FormShown && Col(2).Zone(_view) == 4;
+                bool cancelled = _view.FormMoving < 0 && _view.FormShown && Col(2).Zone(_view) == 4, wordsAfter = StripIs("back");
                 report($"P3. A on {RevealName(Col(2).Code)}'s chip ({onChip}): moving {moving}; D-pad to \"Move here\" zone 4 ({slotShown}, {onSlot}), A: zone {zone0} -> {zone1}; "
-                    + $"B with nothing pending: form up, no phase bar ({bNothing}); A on the chip again ({onChip2}) then B: the move closes, the zone stays ({cancelled}); path {string.Join(" ", path)}",
-                    onChip && moving && slotShown && onSlot && zone1 == 4 && bNothing && onChip2 && moving2 && cancelled);
+                    + $"B with nothing pending: form up, no phase bar ({bNothing}); A on the chip again ({onChip2}) then B: the move closes, the zone stays ({cancelled}); the strip while moving ({wordsMoving}): \"{stripMoving}\", then B \"back\" again ({wordsAfter}); path {string.Join(" ", path)}",
+                    onChip && moving && slotShown && onSlot && zone1 == 4 && bNothing && onChip2 && moving2 && cancelled && wordsMoving && wordsAfter);
             }
             {
                 // P6: Y on a form card reads it; B closes the reader and the frame is back on the form.
