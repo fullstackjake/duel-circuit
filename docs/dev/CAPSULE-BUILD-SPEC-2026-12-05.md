@@ -515,13 +515,63 @@ Rules the signatures don't show:
   `capsulelive` line (or the reverse), or whose pack block is short; a saved deck not drawn from the saved pile is
   dropped alone and the phase goes back to Build. Counters are capped at `CapsuleState.Cap` (1,000,000,000). A round
   beyond `rounds` is dropped by `CapsulePlay` the first time it reads the run. Nothing is counted or refunded.
-  Since JAK-121 also a pack line that isn't a full 9 cards, a tape above the save's open level, and a free seat above
-  tape 0.
-  Still loaded, by choice (JAK-121; each needs a hand-edited save): an Extra Deck monster written into the Main (telling
-  needs the card data, so the check belongs at `StartCapsuleDuel` in `Uni/DuelController.Capsule.cs`: `DeckProblems`, then
-  `ToBuild`); a tape raised within the open ones, which pays that tape's table, and `results=` (the save holds nothing to check
-  them against); a `pool=` the vault doesn't have (real after a data update); a `capsuleframe` with no pin at its level (it
-  grants nothing, and dropping it could take a paid frame from a save whose pin line was damaged).
+  Since JAK-121 also: a pack line that isn't a full 9 cards, a tape above the save's open level, a free seat above tape 0, a box
+  the save has no `capsulebox` line for, and a `capsulerunmet` that isn't the box's own `capsulemet` (it only changes when a
+  sitting ends). The open level itself is lowered to the number of finishes on the Log (one finish opens at most one tape).
+  **A sitting begun since JAK-121 is signed.** Its `capsulerun` line ends in `paid=<n> check=<8 hex>`: what the ledger said
+  sittings had paid when this one last changed (`earned` round, finish and deposit.back together), and a hash of every value in its block and the live token, except the cards (a
+  card data update may renumber those in the save). A value typed over fails the check and the sitting is dropped at load. Its
+  seed is `Hash.Mix(<the formula above>, 0x121)`, so one whose `paid=` and `check=` were deleted doesn't pass for an older one.
+  A sitting an earlier version saved has neither field and is written back without them. (An older build given a newer save
+  drops the open sitting: it doesn't know the two fields.) The hash is in the source, so this stops a text editor, not someone
+  who runs the code.
+  **What `CapsulePlay` drops the first time it reads a loaded sitting** (the load has no vaults, ledger or salt), the same way:
+  nothing recorded, no DP moved.
+  - Any sitting: a `seed` that isn't this save's for that box and pool, and, while the vault has the stamp the sitting was paid
+    under, packs that aren't the pool's.
+  - A signed one: `paid=` that isn't what the ledger says now (its lines copied earlier and pasted back after a round, a finish or
+    a deposit was paid).
+  - One that isn't signed, from the data (`FitsData`, at the seat): a deposit no larger than a lower tape's (the tape was
+    raised); under the same stamp, a `par` that isn't the pool's, a `gus` the rules don't pick, and seats met that the pairing,
+    replayed over `results`, doesn't give.
+  - One that isn't signed, from the ledger (`FitsProfile`, before anything is recorded or paid): a paid seat whose price was
+    never spent; a deposit that isn't still out; a paid seat with no deposit on a save that has paid one (only a sitting open at
+    the JAK-153 update has none); round pay never earned.
+  The checks on an unsigned sitting recompute from today's rules, so **a change to the `level:` lines, the offset, window or
+  gus-floor rules, the pay table or the pairing must let the sittings v0.3.0 and earlier left open through.** The same goes for
+  putting a disabled pool back without a new `rated:` line (a round played while it was away would be paired differently now).
+  Changing a shipped vault's cards needs a new `rated:` line or a `card-renumbers.txt` entry, or every open sitting of that pool drops.
+  Signed sittings don't depend on any of it. `--capsule-test` loads ten sittings saved by the versions that shipped
+  (`fixtures/capsule/sitting-*.txt`, written by 502c571's and v0.3.0's own code) and fails if one no longer loads.
+  Still loaded, on any save (each needs a hand edit):
+  - The sitting's lines copied and pasted back with nothing paid in between: a round lost for nothing, or a sitting given up
+    before a round paid. The same as putting back a copy of the whole save.
+  - The same with the ledger's `earned capsule.*` lines typed back to match `paid=`: no easier than typing the `dp` line, which nothing
+    checks.
+  - An open level raised no further than the finishes on the Log, or raised along with the Log; and a `capsulemet` edited while
+    no sitting is open (it steers who sits next).
+  - `shelf=` and `drawn=`: another capsule to pay for. A vault that lost and regained a pool leaves the same shape, and the shelf
+    must survive that.
+  - An Extra Deck monster written into the Main: telling needs the card data, so the check belongs at `StartCapsuleDuel` in
+    `Uni/DuelController.Capsule.cs` (`DeckProblems`, then `ToBuild`).
+  - Cards of the pile swapped when the vault was re-rated, or the pool left it, since the sitting was paid for: nothing to
+    compare them with.
+  - A `capsulepin` or `capsuleframe` line typed in: plaques on the wall, no DP, card, win or tape; dropping one could take a paid
+    frame from a damaged save.
+  Still loaded, only on a sitting left open by v0.3.0 or earlier. It has no check, and the ledger's totals are for the save's whole
+  life, so earlier sittings can cover for the edit. **Most gain DP, and the first two repeat without limit:**
+  - A copy of its lines kept, and pasted back after it finished (as the free seat it pays every time), also on a save that has
+    finished signed sittings since.
+  - Rewound to round 1 with its round pay kept (`results=-`, no `capsulerunseats`), again and again.
+  - A paid seat marked free, its deposit line gone: the rounds are paid twice.
+  - A tape raised with its deposit, once a deposit of that size was lost on the save; or raised with no deposit line, on a save
+    that never paid one.
+  - A loss rewritten as a win when the seats come out the same, or are rewritten to what the pairing gives, and the lifetime round
+    pay covers it (the free seat's isn't checked); a concession rewritten as a loss.
+  - A `stamp=` changed too, which reads as a sitting paid before a re-rate: par, packs, Gus and seats aren't compared.
+  - `capsulemet` and `capsulerunmet` rewritten alike; a live duel turned back into its seat card.
+  Only a save that had a sitting open under v0.3.0 or earlier (or a copy of one) has such lines. Dropping every unsigned sitting
+  would close all of these and cost an honest player the one they left open, against "old saves must load": the owner's call.
 - **Choices the spec left open.** The lap: Fisher-Yates over the usable pools (rated, not disabled) by
   `SeedRng(Hash.Mix(Hash.Mix(salt, Capsules.Salt, StableHash(box)), lap, 0x1A9))`; a draw takes the first pool of that
   order not drawn this lap and not on the shelf. Stars: `1 + 5 × (usable pools rated below) / usable`, 1-5. `Chance`:

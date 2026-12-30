@@ -253,6 +253,7 @@ namespace Ygo.Engine.Campaign
             {
                 Box = box, Pool = pool, Level = level, Round = 1, Opened = 0, Replays = 0, Counter = s.Counter,
                 Seed = SeedOf(p, box, pool), Free = free, Par = vp.Elo, Deposit = deposit,
+                Signed = true, PaidThen = PaidOut(p),
                 Stamp = StampOf(b.Vault), Phase = CapsulePhase.Open,
                 Packs = vp.Packs.Select(k => new VaultPack { Set = k.Set, Pulls = k.Pulls.Select(x => new VaultPull { Code = x.Code, Rarity = x.Rarity }).ToList() }).ToList(),
                 MetAtStart = new Dictionary<int, int>(s.BoxState(box).Met),
@@ -265,10 +266,16 @@ namespace Ygo.Engine.Campaign
         }
 
         /// <summary>
-        /// A sitting's seed: Hash.Mix(Hash.Mix(salt, Capsules.Salt, StableHash(box)), pool, the box's finished capsules). The same capsule
-        /// re-paid with nothing finished in between gets the same seed, so the same characters and seats (minus seats met since).
+        /// A sitting's seed: Hash.Mix(<see cref="UnsignedSeedOf"/>, 0x121). The same capsule re-paid with nothing finished in between gets
+        /// the same seed, so the same characters and seats (minus seats met since).
         /// </summary>
-        public static uint SeedOf(Profile p, string box, int pool) =>
+        public static uint SeedOf(Profile p, string box, int pool) => Hash.Mix(UnsignedSeedOf(p, box, pool), 0x121u);
+
+        /// <summary>
+        /// The seed of a sitting begun before sittings were signed (JAK-121): Hash.Mix(Hash.Mix(salt, Capsules.Salt, StableHash(box)),
+        /// pool, the box's finished capsules). Kept to read such a sitting; the two formulas tell which build began one.
+        /// </summary>
+        private static uint UnsignedSeedOf(Profile p, string box, int pool) =>
             Hash.Mix(Hash.Mix(p.Collection.Salt, Capsules.Salt, CardUnlocks.StableHash(box)), (uint)pool,
                 (uint)(p.Capsule.Boxes.TryGetValue(box, out var b) ? b.Played : 0));
 
@@ -299,16 +306,93 @@ namespace Ygo.Engine.Campaign
         /// The sitting, checked against the data: one past its last round (a hand-edited save; the state alone can't see Rounds) is
         /// broken and dropped here, nothing recorded and no event raised. A held deposit above its tape's current one (a hand-edited
         /// save, or an update that lowered the tape's deposit) is cut to the tape's here and the sitting goes on: only what the tape
-        /// takes now comes back, so no save pays back more than it could have spent.
+        /// takes now comes back, so no save pays back more than it could have spent. A sitting read from a save is compared once with
+        /// what its vault dealt (<see cref="FitsData"/>, JAK-121) and dropped the same way when it differs.
         /// </summary>
         private static CapsuleRun? Run(CapsuleState s, Capsules data)
         {
             var a = s.Active;
             if (a == null) return null;
-            if (a.Round > data.Rules.Rounds || a.Results.Length >= data.Rules.Rounds) { s.Active = null; s.Live = null; return null; }
+            if (a.Round > data.Rules.Rounds || a.Results.Length >= data.Rules.Rounds || (a.UnreadByData && !FitsData(a, data))) { s.Active = null; s.Live = null; return null; }
+            a.UnreadByData = false;
             // JAK-153 review: clamp, never drop, so an update that lowers a deposit keeps every open sitting (old saves must load).
             if (a.Deposit > Deposit(data, a.Level)) a.Deposit = Deposit(data, a.Level);
             return a;
+        }
+
+        /// <summary>
+        /// The sitting, checked against the data and, the first time after a load, against the profile's ledger and salt too
+        /// (<see cref="FitsProfile"/>, JAK-121). Every place that pays reads the sitting through here.
+        /// </summary>
+        private static CapsuleRun? Run(Profile p, Capsules data)
+        {
+            var s = p.Capsule;
+            var a = Run(s, data);
+            if (a == null) return null;
+            if (a.UnreadByProfile && !FitsProfile(p, a, data)) { s.Active = null; s.Live = null; return null; }
+            a.UnreadByProfile = false;
+            return a;
+        }
+
+        // The two checks below (JAK-121) read a loaded sitting's box, tape, record and the rest as true when it is signed (its own check
+        // held at load). One an earlier version saved has no check: what Start and RecordDuel fixed is recomputed from today's vaults,
+        // rules and pay table, which every version that saved such a sitting agrees with. A change to a level: line, the pay, the offset,
+        // window or gus-floor rules or the pairing would make those differ: let them through when you make one (--capsule-test loads
+        // sittings saved by those versions and fails if not).
+
+        /// <summary>
+        /// Whether a loaded sitting is one its vault could have dealt. While the vault is the one it was paid from (the same stamp, its pool
+        /// usable), the packs are the pool's. For one that isn't signed, also: a deposit no larger than a lower tape's was paid for that
+        /// lower tape (one between the two is kept: an update may raise a tape's deposit); the par is the pool's; and, with every pool of
+        /// the vault usable, Gus's deck and each seat met are the ones the rules pick again. A re-rated vault, or a box or pool that is
+        /// gone, can't be compared and passes.
+        /// </summary>
+        private static bool FitsData(CapsuleRun a, Capsules data)
+        {
+            if (!a.Signed && a.Level > 0 && a.Deposit > 0 && a.Deposit < Deposit(data, a.Level) && a.Deposit <= Deposit(data, a.Level - 1)) return false;
+            var vault = data.Box(a.Box)?.Vault;
+            if (vault == null || StampOf(vault) != a.Stamp) return true;
+            var mine = vault.Pools.FirstOrDefault(x => x.Index == a.Pool);
+            if (mine == null || !mine.Rated || mine.Disabled) return true;
+            // (A card renumbered since is renumbered in the save as it loads, and perhaps not yet in the vault.)
+            if (!mine.Packs.SelectMany(k => k.Pulls).Select(x => CardRenumbers.Current.Map(x.Code)).SequenceEqual(a.Packs.SelectMany(k => k.Pulls).Select(x => x.Code))) return false;
+            if (a.Signed) return true;
+            if (Math.Abs(mine.Elo - a.Par) > 1e-6) return false;
+            if (vault.Pools.Any(x => !x.Rated || x.Disabled)) return true;   // (a pool that left since would change the picks)
+            if (a.GusPool != (data.Level(a.Level)?.Gus == true ? GusPick(vault, a, data) : null)) return false;
+            var again = new CapsuleRun { Box = a.Box, Pool = a.Pool, Level = a.Level, Par = a.Par, GusPool = a.GusPool, Seed = a.Seed, MetAtStart = a.MetAtStart };
+            for (int i = 0; i < a.Results.Length; i++)
+            {
+                again.Round = i + 1;
+                if (SeatPool(again, data).pool?.Index != a.SeatsMet[i]) return false;
+                again.SeatsMet.Add(a.SeatsMet[i]);
+                again.Results += a.Results[i];
+            }
+            return true;
+        }
+
+        /// <summary>All that sittings have paid this save, by the ledger: round pay, finishes with their prizes, and deposits back.</summary>
+        private static int PaidOut(Profile p) => (int)Math.Clamp((long)p.DpEarned.GetValueOrDefault(Ledger.CapsuleRound)
+            + p.DpEarned.GetValueOrDefault(Ledger.CapsuleFinish) + p.DpEarned.GetValueOrDefault(Ledger.CapsuleDepositBack), 0L, int.MaxValue);
+
+        /// <summary>
+        /// Whether a loaded sitting is this profile's, as it stands. Its seed is the one its box and pool give on this save, by the formula of
+        /// the build that began it: a signed sitting with its check deleted doesn't pass for an older one. A signed one also has the
+        /// ledger's capsule pay as it left it, so lines copied earlier and pasted back after a round, a finish or a deposit paid are seen. For one that isn't
+        /// signed: a paid seat's price was spent, its deposit is still out (spent and not returned), and with a deposit held its rounds'
+        /// pay was earned; with none, it is from before JAK-153, so on a save that has never paid a deposit. Those are lifetime totals, so
+        /// earlier sittings can cover for an edit there.
+        /// </summary>
+        private static bool FitsProfile(Profile p, CapsuleRun a, Capsules data)
+        {
+            if (a.Seed != (a.Signed ? SeedOf(p, a.Box, a.Pool) : UnsignedSeedOf(p, a.Box, a.Pool))) return false;
+            if (a.Signed) return PaidOut(p) == a.PaidThen;
+            if (a.Free) return true;
+            int paid = p.DpSpent.GetValueOrDefault(Ledger.CapsuleDeposit);
+            if (p.DpSpent.GetValueOrDefault(Ledger.CapsuleEntry) < Entry(data, a.Level)) return false;
+            if (a.Deposit <= 0) return paid == 0 || Deposit(data, a.Level) == 0;
+            return (long)paid - p.DpEarned.GetValueOrDefault(Ledger.CapsuleDepositBack) >= a.Deposit
+                && p.DpEarned.GetValueOrDefault(Ledger.CapsuleRound) >= RoundsCapped(data, a.Level, a.Results);
         }
 
         /// <summary>Whether the editor offers Auto-build for the sitting in progress (its level's autobuild flag).</summary>
@@ -530,7 +614,7 @@ namespace Ygo.Engine.Campaign
         {
             var s = p.Capsule;
             var res = new CapsuleDuelResult();
-            var a = Run(s, data);
+            var a = Run(p, data);
             if (a == null || s.Live == null || s.Live != LiveToken(a) || a.Phase != CapsulePhase.Duel) return res;
             res.Free = a.Free;
             var (seatPool, _) = SeatPool(a, data);
@@ -554,7 +638,7 @@ namespace Ygo.Engine.Campaign
                 a.Results += letter;
                 a.Round++;
                 a.Replays = 0;
-                if (landed > 0) { res.RoundPay = landed; p.Earn(Ledger.CapsuleRound, landed); }
+                if (landed > 0) { res.RoundPay = landed; p.Earn(Ledger.CapsuleRound, landed); a.PaidThen = PaidOut(p); }
                 if (a.Results.Length >= data.Rules.Rounds) Finish(p, data, a, res);
             }
             res.Round = a.Round; res.Wins = a.Wins; res.Losses = a.Losses;
@@ -641,7 +725,7 @@ namespace Ygo.Engine.Campaign
         {
             var s = p.Capsule;
             if (s.Live == null) return null;
-            var a = Run(s, data);
+            var a = Run(p, data);
             if (a == null || s.Live != LiveToken(a) || a.Phase != CapsulePhase.Duel || SeatPool(a, data).pool == null)
             {
                 s.Live = null;
@@ -665,7 +749,7 @@ namespace Ygo.Engine.Campaign
         {
             var s = p.Capsule;
             var settled = s.Live != null ? SettleLive(p, data) : null;
-            if (s.Active is CapsuleRun a)
+            if (Run(p, data) is CapsuleRun a)
             {
                 int back = StrandedDeposit(s, data);
                 if (back > 0) p.Earn(Ledger.CapsuleDepositBack, back);

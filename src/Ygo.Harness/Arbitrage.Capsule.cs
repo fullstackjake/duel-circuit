@@ -144,6 +144,9 @@ public static partial class Arbitrage
             if (dp > p.Dp) p.Earn(Ledger.Debug, dp - p.Dp);
             else if (dp < p.Dp) p.Spend(Ledger.Mats, p.Dp - dp);
             p.Capsule.LevelOpen = levelOpen;
+            // (The finishes that opened them, on the Log of a box the fixture doesn't ship: a load lowers an open tape the Log can't account for, JAK-121.)
+            p.Capsule.Finished = levelOpen;
+            p.Capsule.Boxes["c2004"] = new CapsuleBoxState { BestWins = 4, Played = levelOpen };
             CapsulePlay.Shelf(p, data, box, 0); // the shelf shown once: its capsulebox line is written before any snapshot
             return p;
         }
