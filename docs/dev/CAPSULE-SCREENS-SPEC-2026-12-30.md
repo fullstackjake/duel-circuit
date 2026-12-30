@@ -39,9 +39,9 @@ Each has the ordinary editor as its other half, so it also proves nothing change
 | Row | What | Fails with `-capsulemutant` |
 |---|---|---|
 | E16 | Cursor style: the hint line in a capsule has no Side and no favorite, but still look, add / remove, drag, back; the ordinary editor's has both | `ed:legend` |
-| E17 | The pad's X, really pressed on a result and on a deck card, in both styles: the deck and focus as they were, the message in the card's own section, off the charts | `ed:sidepill` |
+| E17 | The pad's X, really pressed on a result, a Main card and an Extra card, in both styles: the deck and focus as they were, the message in the card's own section, off the charts | `ed:sidepill` |
 | E18 | The same deck, one with an archetype: the ordinary editor's block shows its key cards, the capsule's doesn't | `ed:hint` |
-| E19 | The charts start 4 under the Extra zone, the problems block fills down to where it always ended; the ordinary editor before and after at 872 / 964 / 76 with its Side header and zone | `ed:band` |
+| E19 | The charts start 4 under the Extra zone, the problems block fills down to where it always ended and scrolls by what doesn't fit; the ordinary editor before and after at 872 / 964 / 76 with its Side header and zone (E15 asks the same after a throw and after an Open from elsewhere) | `ed:band` |
 | E20 | A card dropped where the Side Deck would be: nothing in a capsule, the Side zone in the ordinary editor | `ed:sidezone` |
 
 ## Verify
@@ -62,8 +62,14 @@ var view = CardView.Create(layer, new Vector2(left + i * step, 30), CapCard, sho
 foreach (var art in view.GetComponentsInChildren<RawImage>()) CardFoil.Apply(art, info, pull.Rarity, 0.6f);
 ```
 
-This replaces the comment and the `CardView.Create` line. 0.6 is the strength `DrawArt` uses for these cards. A Common pull loses
-its mark (`CardFoil.RarityMark` removes it).
+This replaces the comment and the `CardView.Create` line, and the file needs `using UnityEngine.UI;` at its top. 0.6 is the
+strength `DrawArt` uses for these cards. A Common pull loses its mark (`CardFoil.RarityMark` destroys it, so it is gone a frame
+later: the row waits a frame).
+
+The wall's pinned lists have the same call and the same wrong comment (`CampaignScreen.CapsuleWall.cs`, `Section`, "so they show
+plain"). A pin stores card ids only, no rarity. To make them plain, as the comment wants, after the `CardView.Create` there:
+`foreach (var art in view.GetComponentsInChildren<RawImage>()) CardFoil.Apply(art, info, Rarity.Common, 0.6f);`
+(that file has the using). Its row: no `RarityMark` on a pinned list.
 
 Check row, in the pack rows of `DuelController.CapsuleCheck.cs`, once per opened pack: for each `pull a.b | code | rarity` row, the
 card's `RarityMark` text is `CardFace.RarityShort(pull rarity)` for Rare and up, and there is none below Rare. The row must see at
@@ -82,10 +88,20 @@ list takes part: `capsules.txt` could only drop Odile, whose seat is wanted. The
 2. `DuelController.cs`, `new CampaignState(...)`: pass `cast: cast`. (`_campaign.Cast = ...` stays.)
 
 `Capsules.cs` needs nothing. In `DuelController.CapsuleCheck.cs` and `.PadCheck.Capsule.cs` the `Capsules.Parse(..., _roster, ...)`
-calls then take the whole cast too.
+calls then take the whole cast too: `_campaign.Cast.Values` (`cast` itself is local to `Start`).
 
 Row 0 today prints the count of problems that aren't a missing vault and never judges it. With the note gone it should also ask
 `real.Problems.Count(x => !x.Contains("vault")) == 0`. Not changed here: it would fail today.
+
+## Found on the way, not part of this ticket
+
+All were there before, and are left for the owner to file:
+
+- Clear deck in a capsule asks "Clear all 40 cards from capsule:you?" and "Main, Extra and Side empty out." (`AskClearDeck`, `ShownName`).
+- The Sort and Clear deck tooltips name the Side Deck in a capsule (`DeckEditor.Bar.cs`).
+- Result tiles in a capsule wear the star of your own favorites (`DeckEditor.Search.cs`).
+- If opening or closing the capsule editor throws, its pad hint line can stay up on the next screen (`Close` clears it after the
+  point that threw; `OpenCapsule`'s catch never does).
 
 ## Left alone
 

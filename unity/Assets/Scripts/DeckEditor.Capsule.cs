@@ -470,14 +470,14 @@ namespace YgoCampaign.Game
         /// <summary>For checks: the off list's items shown now by name (all of them in the normal editor, none in a capsule), and whether the name field takes typing.</summary>
         public (List<string> shown, bool nameField) DebugToolsShown =>
             (CapsuleHiddenObjects().Where(g => g.activeInHierarchy).Select(g => g.name).ToList(), _nameField.interactable);
-        /// <summary>For checks: the Side header and zone shown, and the Extra zone, the charts and the problems block (layout units from the top left).</summary>
-        public (bool sideHeader, bool sideZone, Rect extra, Rect charts, Rect problems) DebugDeckBands
+        /// <summary>For checks: the Side header and zone switched on, the Extra zone, the charts and the problems block (layout units from the top left), and how tall the block's content is.</summary>
+        public (bool sideHeader, bool sideZone, Rect extra, Rect charts, Rect problems, float text) DebugDeckBands
         {
             get
             {
                 static Rect Of(RectTransform rt) => new Rect(rt.anchoredPosition.x, -rt.anchoredPosition.y, rt.sizeDelta.x, rt.sizeDelta.y);
-                return (_sideHeader.gameObject.activeInHierarchy, _zones.First(z => z.zone == Zone.Side).rect.gameObject.activeInHierarchy,
-                    Of(_zones.First(z => z.zone == Zone.Extra).rect), Of(_charts), Of(_problemsView));
+                return (_sideHeader.gameObject.activeSelf, _zones.First(z => z.zone == Zone.Side).rect.gameObject.activeSelf,
+                    Of(_zones.First(z => z.zone == Zone.Extra).rect), Of(_charts), Of(_problemsView), _problemsContent.sizeDelta.y);
             }
         }
         /// <summary>For checks: what a card dropped on a point (screen pixels) lands on: "Main", "Extra", "Side", "Search" or "None".</summary>
