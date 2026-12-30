@@ -517,6 +517,11 @@ Rules the signatures don't show:
   beyond `rounds` is dropped by `CapsulePlay` the first time it reads the run. Nothing is counted or refunded.
   Since JAK-121 also a pack line that isn't a full 9 cards, a tape above the save's open level, and a free seat above
   tape 0.
+  Still loaded, by choice (JAK-121; each needs a hand-edited save): an Extra Deck monster written into the Main (telling
+  needs the card data, so the check belongs at `StartCapsuleDuel` in `Uni/DuelController.Capsule.cs`: `DeckProblems`, then
+  `ToBuild`); a tape raised within the open ones, which pays that tape's table, and `results=` (the save holds nothing to check
+  them against); a `pool=` the vault doesn't have (real after a data update); a `capsuleframe` with no pin at its level (it
+  grants nothing, and dropping it could take a paid frame from a save whose pin line was damaged).
 - **Choices the spec left open.** The lap: Fisher-Yates over the usable pools (rated, not disabled) by
   `SeedRng(Hash.Mix(Hash.Mix(salt, Capsules.Salt, StableHash(box)), lap, 0x1A9))`; a draw takes the first pool of that
   order not drawn this lap and not on the shelf. Stars: `1 + 5 × (usable pools rated below) / usable`, 1-5. `Chance`:

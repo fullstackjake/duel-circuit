@@ -392,8 +392,8 @@ namespace Ygo.Engine.Campaign
                 if (a.Packs.Count == 0 || a.Packs.Any(p => p.Pulls.Count != PackCatalog.PackSize || p.Set.Length == 0)) return false;
                 if (a.Round < 1 || a.Results.Length != a.Round - 1 || !a.Results.All(Letter)) return false;
                 if (a.Deposit < 0 || (a.Free && (a.Deposit > 0 || a.Level > 0))) return false;   // (the free seat is tape 0's alone)
-                // A tape the save hasn't opened (JAK-121) would pay more than the seat could have cost. At MaxLevel the saved level may
-                // have been cut at load (a mod with more tapes), so nothing is said there.
+                // A tape the save hasn't opened (JAK-121): no seat there was ever sold. One raised within the open tapes can't be told (the
+                // seat's price isn't saved), nor any at MaxLevel, where the open level may have been cut at load (a mod with more tapes).
                 if (LevelOpen < MaxLevel && a.Level > LevelOpen) return false;
                 if (a.SeatsMet.Count != a.Results.Length || a.SeatsMet.Distinct().Count() != a.SeatsMet.Count) return false;
                 if (a.Opened < 0 || a.Opened > a.Packs.Count) return false;
