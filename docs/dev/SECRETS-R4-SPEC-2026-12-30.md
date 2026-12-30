@@ -156,7 +156,7 @@ The poster is built in (`Camp/Posters.cs`), hidden in the Locker until `gus-old-
 | 1 | Six recipe rows named after the cup, for every save | 104, 110 rows | `RecipeBook.All` (`Camp/RecipeBook.cs:109`); `Wins` (`:152`); `JustUnlockedTag` (`:189`) returns none |
 | 2 | Recipe pack prices, and house packs at half of them | `kozmo`, `radiant-typhoon` 1,500 to 1,000; `k9-vanquish-soul`, `kashtira`, `chaos-ritual`, `eldlich` 2,500 to 1,000 | the same `All`: a price comes from a deck's earliest place |
 | 3 | Ines as your partner in a champion lap | `goat-control` becomes `chaos-ritual` | `ChampionDeckOf` (`Camp/Profile.cs:2214`); the `Seated` set (`:2125`); `Partners` (`:2667`) |
-| 4 | Recipes given on load to a save from before the Champion's Circuit that is already in New Game+ | 64, 69 kept (70 if Ines was beaten); stamps 16, 21 | the same `All`, which `MigrateChampion` (`:2307`) reads |
+| 4 | Recipes given on load to a save from before the Champion's Circuit that is already in New Game+ | 64, 69 marks kept (70 if Ines was beaten); of them 16, 21 are numbered recipes | the same `All`, which `MigrateChampion` (`:2307`) reads |
 
 Two more places that read every cup get the same skip: `CardUnlocks` (`Camp/CardUnlocks.cs:290`, `:349`, signature decks and where someone is met) and `Story.Events` (`Camp/Story.cs:390`, the "open:" event).
 
@@ -187,7 +187,7 @@ The three secrets pay 0 DP and 0 tokens. Leak 2 would have made the cup worth DP
 | Save | What happens |
 |---|---|
 | From before the Champion's Circuit, first lap | Migrates as today: nothing kept that wasn't before |
-| From before it, in New Game+ | Keeps the same 64 recipes as today, not 69 |
+| From before it, in New Game+ | Keeps the same 64 marks as today (16 of them numbered recipes), not 69 (corrected 2026-12-30: the 64 is every mark the load adds, not recipes alone) |
 | Migrated already, any lap | Nothing changes. Ines still brings `goat-control` in a champion lap |
 | All four stories already found | `old-timers` is found at the next **real win** (tag or one-on-one), not on load, not by a loss or a concession |
 | Found, Golden Age not cleared in this lap (New Game+ too) | The cup shows on the map, locked, until that circuit is cleared |

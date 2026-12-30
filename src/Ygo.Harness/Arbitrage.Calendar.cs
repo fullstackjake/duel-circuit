@@ -266,7 +266,9 @@ public static partial class Arbitrage
                     winWith += ra?.FirstWin == false ? ra.Dp : 0;
                     repeatWith += resA.RepeatDp;
                     calWith += resA.DayDp + resA.WeekDp;
-                    listed &= resA.Dp == resB.Dp && string.Join(",", resA.Earned.Select(x => x.Def.Id)) == string.Join(",", resB.Earned.Select(x => x.Def.Id));
+                    // Listed finds only: All Week Long is a secret that needs the calendar, so save a alone finds it on its 7th day. The DP stays compared in full.
+                    string Listed(CareerResult r) => string.Join(",", r.Earned.Where(x => !x.Def.Hidden).Select(x => x.Def.Id));
+                    listed &= resA.Dp == resB.Dp && Listed(resA) == Listed(resB);
                     duels++;
                     c.TurnIfDue();
                     if (kind == "event") { a.Road.Active = null; c.TurnIfDue(); }   // the run abandoned after its first counted duel

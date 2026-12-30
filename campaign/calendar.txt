@@ -37,6 +37,7 @@ rule: weekly-min 20
 rule: week-cap 1500
 
 event: tag-night | tagcup:Card Shop Tag Night | 2 | fri
+event: old-timers | tagcup:Old Timers' Night | 2 | sun
 event: tag-cup | tagcup:* | 2
 event: library-cup | library:* | 3
 event: every-era | everyera | day

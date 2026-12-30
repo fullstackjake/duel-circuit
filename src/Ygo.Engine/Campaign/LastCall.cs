@@ -551,6 +551,9 @@ namespace Ygo.Engine.Campaign
             var state = calendar!.State;
             if (!state.Bought.TryGetValue(Thing, out var mark) || mark.Day != state.Day) state.Bought[Thing] = mark = new CalendarBought { Day = state.Day };
             mark.Count++;
+            // The last Tournament Pack is a pack of today's set like the counter's ("tpack"); the other kinds don't count.
+            if (offer.Kind == LastTp && sets != null)
+                foreach (var set in sets) TournamentShelf.MarkFresh(state, set);
             var bought = new LastCallPurchase { Offer = offer };
             if (sets != null)
             {

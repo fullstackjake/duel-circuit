@@ -88,6 +88,9 @@ namespace Ygo.Engine.Campaign
             RoadLog("road-log-25", "twenty-five decks, one bus", 25, "#2F9AA8"),
             RoadLog("road-log-50", "fifty decks", 50, "#B8432F"),
             RoadLog(RoadLogAll, "every deck on the road", 0, "#1F8A5A"),
+            // The hidden Tag Cup (docs/dev/SECRETS-R4-SPEC-2026-12-30.md 2.4): listed from the scene that finds it, earned with the scene of its first clear.
+            new Poster { Id = "old-timers", Title = "Old Timers' Night", Tagline = "Same time next Sunday", Card = 0, Ink = "#8A6A2F",
+                HiddenUntil = "gus-old-timers", Unlock = "Win Old Timers' Night", Earned = (c, p) => p.Seen.Contains("old-timers-clear") },
             new Poster { Id = "midnight-bill", Title = "Midnight Open", Tagline = "Sixteen seats · best of three at two in the morning", Card = 53129443, Ink = "#3FE0D0",
                 Unlock = "Win the Midnight Open", Earned = (c, p) => p.AlleyBrackets.TryGetValue("midnight", out var r) && r.Titles > 0 },
         };

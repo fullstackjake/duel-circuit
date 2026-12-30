@@ -2034,6 +2034,16 @@ namespace Ygo.Engine.Campaign
         /// <summary>The circuit (index) that opens this cup when cleared; its band and ban list apply.</summary>
         public int After;
         public List<(CircuitMatch lead, CircuitMatch partner)> Matches = new List<(CircuitMatch, CircuitMatch)>();
+        /// <summary>
+        /// "hidden: secret:&lt;id&gt;": the secret that puts this cup on the map; "" = an ordinary cup. A line that isn't that form is
+        /// kept as "?" and its words: no secret is ever called that, so the cup stays hidden (<see cref="Circuits.HiddenCupProblems"/> names it).
+        /// </summary>
+        public string HiddenUntil = "";
+        /// <summary>
+        /// The cup has a "hidden:" line. It is never a source of decks, prices or meetings, not even once its secret is found; whether
+        /// it shows is <see cref="Circuits.IsTagCupListed"/>, another question.
+        /// </summary>
+        public bool Hidden => HiddenUntil.Length > 0;
     }
 
     /// <summary>One opponent in a circuit: a character with a particular deck.</summary>
@@ -2122,12 +2132,12 @@ namespace Ygo.Engine.Campaign
             All = circuits;
             TagCups = tagCups ?? new List<TagCup>();
             lock (Seated)
-                foreach (var m in All.SelectMany(c => c.Matches).Concat(TagCups.SelectMany(t => t.Matches.SelectMany(x => new[] { x.lead, x.partner }))))
+                foreach (var m in All.SelectMany(c => c.Matches).Concat(TagCups.Where(t => !t.Hidden).SelectMany(t => t.Matches.SelectMany(x => new[] { x.lead, x.partner }))))
                     Seated.Add(m.Character.Id);
         }
 
         /// <summary>
-        /// Every character with a circuit or Tag Cup match in any campaign loaded in this process: the duelists who have a champion
+        /// Every character with a circuit or Tag Cup match (a hidden cup's don't count) in any campaign loaded in this process: the duelists who have a champion
         /// deck. <see cref="TagPartners.Playing"/> and <see cref="TagPartners.Bond"/> take no <see cref="Circuits"/>, so they ask
         /// <see cref="HasChampionDeck"/> to leave a guest-only partner (a guest you've beaten, met in no match) as in the first lap.
         /// </summary>
@@ -2203,7 +2213,7 @@ namespace Ygo.Engine.Campaign
 
         /// <summary>
         /// A partner's champion deck: the deck Opponent/TagOpponents gives their first match in campaign order (circuits,
-        /// then Tag Cups); "" outside a champion lap, for the shop regular, or for someone with no match.
+        /// then Tag Cups, hidden ones apart); "" outside a champion lap, for the shop regular, or for someone with no match.
         /// </summary>
         public string ChampionDeckOf(Profile profile, Personality character)
         {
@@ -2212,7 +2222,7 @@ namespace Ygo.Engine.Campaign
                 for (int m = 0; m < All[c].Matches.Count; m++)
                     if (All[c].Matches[m].Character.Id == character.Id) return Opponent(profile, c, m).Deck;
             for (int t = 0; t < TagCups.Count; t++)
-                for (int m = 0; m < TagCups[t].Matches.Count; m++)
+                for (int m = 0; m < TagCups[t].Matches.Count && !TagCups[t].Hidden; m++)
                 {
                     var (lead, partner) = TagCups[t].Matches[m];
                     if (lead.Character.Id == character.Id) return TagOpponents(profile, t, m).lead.Deck;
@@ -2388,6 +2398,11 @@ namespace Ygo.Engine.Campaign
                         cup.After = circuits.FindIndex(c => c.Name.Equals(value, StringComparison.OrdinalIgnoreCase));
                         break;
                     case "blurb" when cup != null: cup.Blurb = value; break;
+                    // "hidden: secret:<id>": listed once that secret is found. Anything else is kept as "?..." (TagCup.HiddenUntil).
+                    case "hidden" when cup != null:
+                        var secret = value.StartsWith("secret:", StringComparison.Ordinal) ? value.Substring(7).Trim() : "";
+                        cup.HiddenUntil = Accomplishments.ValidId(secret) ? secret : "?" + value;
+                        break;
                     case "prize" when cup != null: int.TryParse(value, out cup.Prize); break;
                     case "tag" when cup != null:
                         var pair = value.Split('+');
@@ -2655,17 +2670,31 @@ namespace Ygo.Engine.Campaign
 
         /// <summary>
         /// Open once its <see cref="TagCup.After"/> circuit is cleared, or once you've won a match there (a save from
-        /// before the cup moved later keeps its cup).
+        /// before the cup moved later keeps its cup). Never while it isn't listed (<see cref="IsTagCupListed"/>).
         /// </summary>
-        public bool IsTagCupOpen(int cup, Profile profile) => cup >= 0 && cup < TagCups.Count
+        public bool IsTagCupOpen(int cup, Profile profile) => IsTagCupListed(cup, profile)
             && (IsCleared(TagCups[cup].After, profile) || Enumerable.Range(0, TagCups[cup].Matches.Count).Any(m => profile.MatchWins.ContainsKey(TagKey(cup, m))));
+
+        /// <summary>Whether the cup shows on this save (the map, the counts, the news): an ordinary cup, or a hidden one whose secret is found.</summary>
+        public bool IsTagCupListed(int cup, Profile profile) => cup >= 0 && cup < TagCups.Count
+            && (!TagCups[cup].Hidden || Secrets.Found(profile, TagCups[cup].HiddenUntil));
+
+        /// <summary>The cups that show on this save (<see cref="IsTagCupListed"/>), as indexes into <see cref="TagCups"/>, in order.</summary>
+        public IReadOnlyList<int> ListedTagCups(Profile profile) =>
+            Enumerable.Range(0, TagCups.Count).Where(t => IsTagCupListed(t, profile)).ToList();
+
+        /// <summary>One line for each cup whose "hidden:" names no secret of <paramref name="data"/> (a mod removed or misnamed it).</summary>
+        public IReadOnlyList<string> HiddenCupProblems(Accomplishments data) =>
+            TagCups.Where(t => t.Hidden && data.Find(t.HiddenUntil)?.Hidden != true)
+                .Select(t => $"{t.Name}: hidden: {(t.HiddenUntil == "?" ? "(empty)" : t.HiddenUntil[0] == '?' ? t.HiddenUntil.Substring(1) : "secret:" + t.HiddenUntil)} names no secret")
+                .ToList();
 
         public bool IsTagCupCleared(int cup, Profile profile) =>
             cup >= 0 && cup < TagCups.Count && Enumerable.Range(0, TagCups[cup].Matches.Count).All(m => profile.MatchWins.ContainsKey(TagKey(cup, m)));
 
-        /// <summary>Duelists who can partner you: everyone you've beaten in the campaign, best record first.</summary>
+        /// <summary>Duelists who can partner you: everyone you've beaten in the campaign (one met only in a hidden cup apart), best record first.</summary>
         public List<Personality> Partners(Profile profile) =>
-            All.SelectMany(c => c.Matches).Select(m => m.Character).Concat(TagCups.SelectMany(t => t.Matches.SelectMany(m => new[] { m.lead.Character, m.partner.Character })))
+            All.SelectMany(c => c.Matches).Select(m => m.Character).Concat(TagCups.Where(t => !t.Hidden).SelectMany(t => t.Matches.SelectMany(m => new[] { m.lead.Character, m.partner.Character })))
                 .GroupBy(p => p.Id).Select(g => g.First()).Where(p => profile.HasBeaten(p.Id))
                 .OrderByDescending(p => profile.WinsAgainst(p.Id)).ToList();
 

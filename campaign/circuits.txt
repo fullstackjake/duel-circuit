@@ -430,6 +430,10 @@ ngfinalline: Your file is open on my desk. I added a column for this lap. It rea
 # and blocks nothing. Your partner is any duelist you've beaten, with their own deck.
 #   tagcup: <name>     after: <circuit name>     blurb:     prize:
 #   tag: <character> <deck> + <character> <deck>   (their lead first)
+#   hidden: secret:<id>        optional: neither listed nor open until that secret (a hidden entry in accomplishments.txt) is
+#                              found, and then only after its "after" circuit. Found or not, the cup is never a source: no
+#                              recipes, pack prices, champion decks or meetings come from it. Any other value keeps it hidden
+# A save keeps a cup's wins by its position and its prize by its name: add a new cup last, and never rename one.
 
 tagcup: Card Shop Tag Night
 after: Rookie Cup
@@ -509,3 +513,16 @@ tag: mitsurugi mitsurugi + branded-despia branded-despia
 ngplus: 1 kashtira + branded-despia
 ngplus: 2 tearlaments + kashtira
 ngplus: 3 chaos-ritual + branded-despia | nolimits nl-branded imogen
+
+# Stage R4's hidden cup (docs/dev/SECRETS-R4-SPEC-2026-12-30.md 2.4): its champion lap plays the same six decks.
+tagcup: Old Timers' Night
+after: Golden Age Championship
+hidden: secret:old-timers
+blurb: Sundays by the window, two against two. The old crowd brings the decks they keep at home. Wren brings the tea.
+prize: 3800
+tag: tink kozmo + brask k9-vanquish-soul
+tag: goat-control radiant-typhoon + hollis kashtira
+tag: ines chaos-ritual + old-gus eldlich
+ngplus: 1 kozmo + k9-vanquish-soul
+ngplus: 2 radiant-typhoon + kashtira
+ngplus: 3 chaos-ritual + eldlich

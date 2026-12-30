@@ -49,6 +49,8 @@
 #                                       before it) scouted (you opened their report today) deckage (the shop's year minus your
 #                                       main deck's newest card's) decksigs (characters whose signature is in your deck)
 #   More rewards: tint:<id> (road.txt's souvenir, opens "secret <this entry>")
+#   More secret checks: tpack (your main or Extra Deck, never a loaner, has a card you own a copy of from the set of a
+#                                       Tournament Pack bought today; the side deck doesn't count, and any art does)
 #   title: <id> | <text>                a plate title, at most 22 characters
 #   poster: <id> | <title> | <tagline> | <#RRGGBB>   a trophy poster: ink only, no card
 # Modes for mode:: circuit tag guest cup final locals ladder alley bracket road weekend capsule.
@@ -517,6 +519,31 @@ pays: tint:window-seat
 hidden: Gus: Slow games by the window, and nobody rushes you. | shop.txt dayturn, Sunday
 find: curious
 
+# Stage R4 (docs/dev/SECRETS-R4-SPEC-2026-12-30.md). old-timers stays below the four stories it needs: entries are checked in
+# file order, so the duel that finds the fourth story finds it too.
+acc: counter-fresh | duel | Fresh Off the Counter
+text: On a Saturday, win a Weekend Cup round with a card from the day's pack
+need: won mode:weekend tpack
+pays: title:counter-fresh
+hidden: Gus: A few can't wait, and sit down with a card still warm. | the Tournament Pack's page in the shop, Saturdays
+find: few
+
+acc: all-week | duel | All Week Long
+text: Win on every day of one week, Monday to Sunday
+need: won week.windays>=7
+tag: yes
+pays: poster:all-week
+hidden: Gus: Everybody wins on a Monday. Then the rest of the week turns up. | shop.txt footer
+find: curious
+
+acc: old-timers | duel | Old Timers' Night
+text: Hear four of the old crowd's stories
+need: won found:fortress found:first-page found:four-hours found:throwback
+tag: yes
+pays: scene:gus-old-timers
+hidden: Gus: Ines says I'm out of stories. I'm not. | shop.txt footer
+find: few
+
 acc: trapsmith | career | Trapsmith
 text: Play Trap Cards
 count: career.traps
@@ -698,6 +725,7 @@ title: after-you | After You
 title: rang-the-bell | Rang the Bell
 title: on-purpose | On Purpose
 title: homework | Did the Homework
+title: counter-fresh | Fresh Off the Counter
 
 poster: trapsmith | Trapsmith | Three thousand traps, sprung | #8A3FB8
 poster: spellwright | Spellwright | Six thousand spells, cast | #2F6FB8
@@ -732,6 +760,7 @@ poster: gem-finish | Gem Finish | Out of the slab and onto the table | #3FB8A8
 poster: lucky-common | Penny's Common | It likes the top of the deck | #C8901E
 poster: where-it-started | Where It Started | The deck you walked in with | #4F8A3F
 poster: ryos-night | Ryo's Night | He got the last hit. He'll tell you. | #F2C14E
+poster: all-week | All Week Long | Seven squares, seven stars, Gus's pencil | #1F8A5A
 
 # ---- The week at Gus's: daily challenges (one offered a day) ----
 
