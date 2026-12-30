@@ -262,7 +262,7 @@ public static class CapsuleSim
         Say($"vault: {info.Source}");
         Say($"  {usable.Count} usable pools, rating SD {F(sd, "F1")}, min {F(vault.MinElo, "F0")}, max {F(vault.MaxElo, "F0")}, second edge {F(vault.SecondEdge, "+0.000;-0.000")}, rated: {vault.RatedStamp}");
         if (!lvl.AutoBuild) Say($"  level {o.Level} has autobuild no: that rule binds the player's editor, not the model; the pilot still plays the par deck (the pool's own sealed build).");
-        if (o.Duels) Say($"  real duels: TurnPlanner's combo search stops on a 900 ms wall-clock budget, so duels can differ under load; run nothing else beside this ({Environment.ProcessorCount} cores).");
+        if (o.Duels) Say($"  real duels: the planner has no wall-clock budget, so work beside this only slows it, the results stay the same ({Environment.ProcessorCount} cores).");
 
         var rows = new CapsuleRow[o.Runs][];
         var timer = Stopwatch.StartNew();
@@ -355,7 +355,6 @@ public static class CapsuleSim
             Say($"real duels: {duels} played ({draws} draws replayed{(capsHit > 0 ? $", {capsHit} rounds drawn {MaxReplays} times recorded as losses" : "")}), "
                 + $"{errors} errors and {timeouts} timeouts (each recorded as a loss for the pilot); wall {wall:hh\\:mm\\:ss}, {F(duels / Math.Max(1e-9, wall.TotalHours), "F0")} duels an hour, "
                 + $"mean {F(duels == 0 ? 0 : ms / duels / 1000, "F2")} s a duel");
-            Say("  real duels are not guaranteed to repeat under load: the planner's combo search has a 900 ms real-time budget, so a busy machine can play other moves");
         }
         Say($"Auto-build equals the stored par deck: {outcome.AutoChecked - outcome.DeckMismatch} of {outcome.AutoChecked} "
             + (o.Duels ? "(every capsule: the duels play the Auto-build deck)" : $"(CapsulePlay.AutoBuild run for real on the first {Math.Min(o.Runs, AutoBuildSample)} runs; the rest play the stored par deck)")
