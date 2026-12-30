@@ -515,6 +515,8 @@ Rules the signatures don't show:
   `capsulelive` line (or the reverse), or whose pack block is short; a saved deck not drawn from the saved pile is
   dropped alone and the phase goes back to Build. Counters are capped at `CapsuleState.Cap` (1,000,000,000). A round
   beyond `rounds` is dropped by `CapsulePlay` the first time it reads the run. Nothing is counted or refunded.
+  Since JAK-121 also a pack line that isn't a full 9 cards, a tape above the save's open level, and a free seat above
+  tape 0.
 - **Choices the spec left open.** The lap: Fisher-Yates over the usable pools (rated, not disabled) by
   `SeedRng(Hash.Mix(Hash.Mix(salt, Capsules.Salt, StableHash(box)), lap, 0x1A9))`; a draw takes the first pool of that
   order not drawn this lap and not on the shelf. Stars: `1 + 5 × (usable pools rated below) / usable`, 1-5. `Chance`:
