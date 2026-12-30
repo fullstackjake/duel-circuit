@@ -194,7 +194,7 @@ namespace Ygo.Engine.AI
         {
             var ctx = new DuelContext(duel, _recipe.Cards);
             var feed = new PathFeed(_log.Responses, line.Path, me, ctx);
-            IDuelist policy = new SmartDuelist("plan", 7 + me, ctx, null, _style, _playbook()) { UseRemovalTiming = RemovalTiming, UseCardIdentity = CardIdentity, UseIndestructibleSense = IndestructibleSense, UseBattleTriggerSense = BattleTriggerSense, UseDeckSetSense = DeckSetSense, UseRecoverySense = RecoverySense, UseActivationWindowSense = ActivationWindowSense, UseSelfDamageSense = SelfDamageSense };
+            IDuelist policy = new SmartDuelist("plan", 7 + me, ctx, null, _style, _playbook()) { InRollout = true, UseRemovalTiming = RemovalTiming, UseCardIdentity = CardIdentity, UseIndestructibleSense = IndestructibleSense, UseBattleTriggerSense = BattleTriggerSense, UseDeckSetSense = DeckSetSense, UseRecoverySense = RecoverySense, UseActivationWindowSense = ActivationWindowSense, UseSelfDamageSense = SelfDamageSense };
             var seats = new IDuelist[2];
             seats[me] = new PathDuelist(feed, policy, me);
             seats[1 - me] = new PathDuelist(feed, new PassiveDuelist(_recipe.Cards), 1 - me);

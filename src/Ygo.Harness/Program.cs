@@ -349,7 +349,8 @@ for (int i = 0; i < args.Length; i++)
         case "--forced-attack-test": break; // see below (ForcedAttackTest)
         case "--cpu-loop-test": break; // see below (CpuLoopTest)
         case "--attack-cost-study": break; // see below (AttackCostStudy)
-        case "--per-pair": i++; break; // read by --attack-cost-study
+        case "--per-pair": case "--skill": case "--break": i++; break; // read by --attack-cost-study (and --break by the tests above that take it)
+        case "--planner": case "--trains": break; // read by --attack-cost-study
         case "--shuffle-test": break; // see below (ShuffleTest)
         case "--reveal-probe": if (i + 1 < args.Length && (args[i + 1] == "--hashes" || !args[i + 1].StartsWith("--"))) i++; break; // see below (RevealProbe, JAK-119)
         case "--import-test": break; // see below (ImportTest)
@@ -537,7 +538,7 @@ if (args.Contains("--forced-attack-test")) return ForcedAttackTest.Run(cards, sc
 // time) and JAK-124's attack costs: each turn ends. --break battle|replay|answer|pay|bounce|repeat|weigh|forced|turnlong|sum turns
 // a rule back (CpuLoopBreaks.Names); its cases must fail. Under a minute.
 if (args.Contains("--cpu-loop-test")) return CpuLoopTest.Run(cards, scripts, args);
-// `--attack-cost-study [--per-pair N] [--seed N]` (JAK-124): c2008's pools with an attack cost paid in cards against the rest,
+// `--attack-cost-study [--per-pair N] [--seed N] [--skill X] [--planner] [--trains] [--break name]` (JAK-124, JAK-185): c2008's pools with an attack cost paid in cards against the rest,
 // played by the characters under skill 0.9 as the game builds them, fixed seeds; run from the builds before and after a bot change and compare the cost pools' win rate.
 if (args.Contains("--attack-cost-study")) return AttackCostStudy.Run(cards, scripts, root, args);
 if (args.Contains("--shuffle-test")) return ShuffleTest.Run(cards, scripts);
