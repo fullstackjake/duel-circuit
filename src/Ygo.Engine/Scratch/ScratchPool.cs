@@ -450,12 +450,17 @@ namespace Ygo.Engine.Scratch
             foreach (var lane in idle) DisposeLane(lane);
         }
 
-        /// <summary>Raises <see cref="Warning"/> once per kind (never under a pool's lock).</summary>
+        /// <summary>
+        /// Raises <see cref="Warning"/> once per kind (never under a pool's lock). With nobody listening yet (the app starts to
+        /// after its first duel is made) the kind isn't used up: the next one is heard.
+        /// </summary>
         internal static void Warn(string kind, string message)
         {
+            var heard = Warning;
+            if (heard == null) return;
             lock (Warned)
                 if (!Warned.Add(kind)) return;
-            Warning?.Invoke(message);
+            heard(message);
         }
 
         /// <summary>Tests only: warnings may be raised again.</summary>

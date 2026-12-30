@@ -17,9 +17,8 @@ namespace Ygo.Harness;
 ///    does the tag duel (exact seeds, no planner).
 /// 4. Play is unchanged: 8 seeded duels (planner characters and sloppier ones) played with the score callbacks attached
 ///    and without give byte-identical answers.
-/// 5. Baseline: the duels the build before the misplay fix saved (build/analysis/misplay-before-audit, from
-///    `build/bin/misplay-before --audit --games 30 --seed 21 --out ...`) replay answer for answer with today's bots when
-///    UseCardIdentity / UseIndestructibleSense and the planner's CardIdentity / IndestructibleSense are off.
+/// 5. Retired (JAK-231): it compared today's bots with replays saved by a build from before the repository's first commit.
+///    Neither was ever committed, so it could not be run again. The toggles have their cases in --battle-misplay-test and --misplay-hunt-test.
 /// 6. Retries: a replay with a rejected answer inserted shows "played after 1 rejected", compares the bot with the first
 ///    answer, and plays on reproduced.
 /// 7. Severity caps: no disagreement on a minor or non-judgement prompt rises above info, nor a fresh follow-up above low.
@@ -108,7 +107,7 @@ public static class ReplayAnalyzerTest
         // ---- 4. Play is unchanged with the callbacks on
         Console.WriteLine("Play is unchanged with the score callbacks attached");
         var planners = Characters(setup, p => p.PlansAhead && p.Skill >= 1.0, 6);
-        var sloppy = Characters(setup, p => p.KnowsDeck && !p.PlansAhead, 4);
+        var sloppy = Sloppy(setup, 4);
         var pairs = new List<((Personality, Deck) a, (Personality, Deck) b, int seed, bool plan)>
         {
             (planners[0], planners[1], 31, true), (planners[2], planners[3], 32, true), (planners[4], planners[5], 33, true),
@@ -125,27 +124,6 @@ public static class ReplayAnalyzerTest
         }
 
         var analyses = new List<ReplayAnalyzer.Analysis> { a, tagA };
-
-        // ---- 5. Baseline: the toggles off reproduce the build before the misplay fix
-        Console.WriteLine("Baseline: today's bots with the misplay fix's toggles off, against the build before it");
-        var before = Path.Combine(root, "build", "analysis", "misplay-before-audit");
-        if (!Directory.Exists(before)) Check($"the baseline replays exist ({Path.GetRelativePath(root, before)}; see the summary above for the command)", false);
-        else
-        {
-            int same = 0, total = 0;
-            var differ = new List<string>();
-            foreach (var file in Directory.GetFiles(before, "*.replay").OrderBy(f => f, StringComparer.Ordinal))
-            {
-                var old = Replay.Load(file)!;
-                int g = int.Parse(new string(Path.GetFileNameWithoutExtension(file).Where(char.IsDigit).ToArray()));
-                var now = Rebuilt(cards, scripts, setup, old, g, togglesOff: true);
-                total++;
-                if (now.Count == old.Responses.Count && now.Zip(old.Responses).All(x => x.First.SequenceEqual(x.Second))) same++;
-                else differ.Add($"{Path.GetFileName(file)} ({now.Count} vs {old.Responses.Count} answers)");
-            }
-            Check($"{same} of {total} pre-fix audit duels replayed answer for answer with the toggles off{(differ.Count > 0 ? $"; differ: {string.Join(", ", differ)}" : "")}",
-                total > 0 && same == total);
-        }
 
         // ---- 6. Retries
         Console.WriteLine("Retries: a rejected answer inserted before a Main Phase answer");
@@ -174,6 +152,8 @@ public static class ReplayAnalyzerTest
         var (keptAnswers, keptPath) = SabotagedRun(cards, scripts, setup, sabCar, flaggedKeeper);
         Check($"flagged mode kept the sabotaged duel (the missed lethal came through the wrapped seat): {(keptPath == null ? "nothing kept" : Path.GetFileName(keptPath))}",
             keptPath != null);
+        Check($"the duel played again is the sabotaged one, answer for answer ({plainAnswers.Count} answers, {sab?.Responses.Count ?? 0} before)",
+            sab != null && plainAnswers.Count == sab.Responses.Count && plainAnswers.Zip(sab.Responses).All(x => x.First.SequenceEqual(x.Second)));
         Check($"wrapping the seats changed no answer ({keptAnswers.Count} answers, {plainAnswers.Count} without --keep-replays)",
             plainAnswers.Count > 0 && plainAnswers.Count == keptAnswers.Count && plainAnswers.Zip(keptAnswers).All(x => x.First.SequenceEqual(x.Second)));
         Check("severities: a risky summon that won is info (flagged mode skips it), self damage under 1000 low, from 1000 medium",
@@ -302,6 +282,32 @@ public static class ReplayAnalyzerTest
         setup.Roster.Where(p => p.Decks.Count > 0 && setup.DeckByName.ContainsKey(p.Decks[0]) && which(p)).OrderBy(p => p.Id, StringComparer.Ordinal)
             .Take(count).Select(p => (p, Load(setup, p.Decks[0]))).ToArray();
 
+    /// <summary>
+    /// Characters below the planner's skill. Every profile plays at full strength since JAK-186, so the test lowers copies of
+    /// them (the first by id) instead of looking for some in the roster; the sidecar carries the skill they played at.
+    /// </summary>
+    private static (Personality style, Deck deck)[] Sloppy(ReplayAnalyzer.Setup setup, int count, Func<Personality, bool>? which = null)
+    {
+        var found = Characters(setup, which ?? (_ => true), count);
+        for (int i = 0; i < found.Length; i++)
+        {
+            found[i].style = found[i].style.Copy();
+            found[i].style.Skill = SloppySkill;
+        }
+        return found;
+    }
+
+    /// <summary>The character at the skill the sidecar says it played at.</summary>
+    private static Personality AsSeated(ReplayAnalyzer.Setup setup, SeatSpec seat)
+    {
+        var style = setup.Roster.First(p => p.Id == seat.Character).Copy();
+        style.Skill = seat.Skill;
+        return style;
+    }
+
+    /// <summary>Knows its deck, doesn't plan ahead (what most such profiles had before JAK-186).</summary>
+    private const double SloppySkill = 0.82;
+
     private static Deck Load(ReplayAnalyzer.Setup setup, string name)
     {
         var d = Deck.LoadYdk(setup.DeckByName[name]);
@@ -312,7 +318,7 @@ public static class ReplayAnalyzerTest
     /// <summary>A seeded tag duel of four characters below the planner's skill (exact seeds, so the bots can be rebuilt as played).</summary>
     private static Replay TagDuel(ICardDataProvider cards, IScriptProvider scripts, ReplayAnalyzer.Setup setup, int seed, int firstPlayer, out BotSidecar car)
     {
-        var four = Characters(setup, p => p.KnowsDeck && !p.PlansAhead, 4);
+        var four = Sloppy(setup, 4);
         var settings = new DuelSettings { Seed = (ulong)seed, FirstPlayer = firstPlayer };
         // Slots: 0 team A's lead, 2 its partner, 1 team B's lead, 3 its partner.
         var bySlot = new[] { four[0], four[2], four[1], four[3] };
@@ -339,8 +345,8 @@ public static class ReplayAnalyzerTest
     /// </summary>
     private static (Replay? replay, BotSidecar? car, int id) Sabotaged(ICardDataProvider cards, IScriptProvider scripts, ReplayAnalyzer.Setup setup)
     {
-        var two = Characters(setup, p => p.KnowsDeck && !p.PlansAhead && p.Aggression >= 0.6, 2);
-        if (two.Length < 2) two = Characters(setup, p => p.KnowsDeck && !p.PlansAhead, 2);
+        var two = Sloppy(setup, 2, p => p.Aggression >= 0.6);
+        if (two.Length < 2) two = Sloppy(setup, 2);
         for (int seed = 1; seed <= 200; seed++)
         {
             var recipe = new DuelRecipe { Cards = cards, Scripts = scripts, Settings = new DuelSettings { Seed = (ulong)seed }, Deck0 = two[0].deck.Clone(), Deck1 = two[1].deck.Clone() };
@@ -430,44 +436,6 @@ public static class ReplayAnalyzerTest
         return answers.Responses.ToList();
     }
 
-    /// <summary>
-    /// An audit replay's duel played again by today's bots, built as --audit builds them (seed g*2+seat, the character's
-    /// playbook if it knows decks, the planner if it plans), with the misplay fix's toggles off: the answers it gives.
-    /// </summary>
-    private static List<byte[]> Rebuilt(ICardDataProvider cards, IScriptProvider scripts, ReplayAnalyzer.Setup setup, Replay old, int g, bool togglesOff)
-    {
-        var recipe = old.Recipe(cards, scripts);
-        using var duel = recipe.Create();
-        var context = new DuelContext(duel, cards);
-        var answers = new ResponseLog();
-        IDuelist Bot(int seat)
-        {
-            var style = setup.Roster.First(p => p.Id == old.Characters[seat]);
-            // The deck file itself when it's the same deck: its notes (#recipe) name the playbook, and a replay doesn't keep them.
-            var deck = setup.DeckByName.ContainsKey(old.DeckNames[seat]) && Load(setup, old.DeckNames[seat]) is var file
-                       && ReplayAnalyzer.Setup.Contents(file) == ReplayAnalyzer.Setup.Contents(old.Decks[seat]) ? file : old.Decks[seat];
-            // The misplay fixes since that build: 2026-11-06's battle fixes and the misplay hunt's (docs/dev/MISPLAY-HUNT-2026-11-06.md).
-            bool on = !togglesOff;
-            Playbook? Book() { var b = style.KnowsDeck ? Playbooks.ForDeck(deck) : null; if (b != null) b.UseBaseCodes = on; return b; }
-            var playbook = Book();
-            var planner = style.PlansAhead ? new TurnPlanner(recipe, answers, style, Book)
-                {
-                    CardIdentity = on, IndestructibleSense = on, BattleTriggerSense = on, DeckSetSense = on, RecoverySense = on,
-                    ActivationWindowSense = on, LethalRiskSense = on, SelfDamageSense = on,
-                } : null;
-            return new SmartDuelist(style.Name, g * 2 + seat, context, null, style, playbook, planner)
-                {
-                    UseCardIdentity = on, UseIndestructibleSense = on, UseBattleTriggerSense = on, UseDeckSetSense = on,
-                    UseRecoverySense = on, UseActivationWindowSense = on, UseSelfDamageSense = on,
-                };
-        }
-        var runner = new DuelRunner(duel, Bot(0), Bot(1), answers);
-        runner.MessageReceived += context.Observe;
-        YataLock.Attach(runner, duel);
-        runner.Run(8000);
-        return answers.Responses.ToList();
-    }
-
     /// <summary>The replay with a rejected answer (an activation that isn't offered) put before its first Main Phase answer; -1 if none.</summary>
     private static (Replay replay, int at) InsertRejected(Replay replay, ICardDataProvider cards, IScriptProvider scripts)
     {
@@ -508,7 +476,7 @@ public static class ReplayAnalyzerTest
         BotSidecar? car, ReplayKeeper? keeper)
     {
         if (car == null) return (new List<byte[]>(), null);
-        var styles = car.Seats.OrderBy(x => x.Slot).Select(x => setup.Roster.First(p => p.Id == x.Character)).ToArray();
+        var styles = car.Seats.OrderBy(x => x.Slot).Select(x => AsSeated(setup, x)).ToArray();
         var decks = car.Seats.OrderBy(x => x.Slot).Select(x => Load(setup, x.Deck)).ToArray();
         int seed = car.Seats.First(x => x.Slot == 0).Seed / 2;
         var recipe = new DuelRecipe { Cards = cards, Scripts = scripts, Settings = new DuelSettings { Seed = (ulong)seed }, Deck0 = decks[0].Clone(), Deck1 = decks[1].Clone() };
@@ -532,7 +500,7 @@ public static class ReplayAnalyzerTest
     /// <summary>A duel with seat 0 inside WallStudy.AskedOnly (as --circuit-study's auto-chain), kept with its sidecar; the replay's path.</summary>
     private static string AskedOnlyDuel(ICardDataProvider cards, IScriptProvider scripts, ReplayAnalyzer.Setup setup, ReplayKeeper keeper, int seed)
     {
-        var two = Characters(setup, p => p.KnowsDeck && !p.PlansAhead, 2);
+        var two = Sloppy(setup, 2);
         var recipe = new DuelRecipe { Cards = cards, Scripts = scripts, Settings = new DuelSettings { Seed = (ulong)seed }, Deck0 = two[0].deck.Clone(), Deck1 = two[1].deck.Clone() };
         using var duel = recipe.Create();
         var context = new DuelContext(duel, cards);
