@@ -76,6 +76,14 @@ namespace YgoCampaign.Game
                 // `-albummutant oldclock` (JAK-227): the Album's moments on the real clock, so a long frame skips them.
                 AlbumScreen.DebugOldClock = AlbumMutant == "oldclock";
                 if (AlbumScreen.DebugOldClock) Debug.Log("album check: MUTANT \"oldclock\" (the Album's moments run on the real clock)");
+                // JAK-205, JAK-206, JAK-207 (DuelController.AlbumCheck.Display): the waits as first built, a cover slow to draw, one
+                // that jerks.
+                var display = AlbumMutant switch
+                {
+                    "oldwaits" => "the display rows' waits as first built", "slowcover" => "the worn cover drawn 600 times over", "jerkycover" => "40 ms lost four times a second under the worn cover",
+                    _ => "",
+                };
+                if (display.Length > 0) Debug.Log($"album check: MUTANT \"{AlbumMutant}\" ({display})");
                 if (AlbumMutant == "oldquote") Debug.Log("album check: MUTANT \"oldquote\" (the Find in packs rows expect the shelf price under the set's sink)");
             }
             yield return new WaitForSecondsRealtime(1.5f);
@@ -86,6 +94,7 @@ namespace YgoCampaign.Game
                 yield break;
             }
             Debug.Log($"album check: window {Screen.width}x{Screen.height}");
+            yield return AlbumPace();
             // JAK-162: the rows that count sweeps and lusters need foils on, and the sweep is (by design) skipped with them off. The
             // check build's saved setting is whatever a run left (a random click on the board's Foils button saves it): this run
             // uses foils on, as a fresh install does, and leaves the saved setting alone. Rows that test foils off still set it.
@@ -128,6 +137,15 @@ namespace YgoCampaign.Game
                 yield break;
             }
             var keys = InputSystem.AddDevice<Keyboard>("AlbumCheckKeys");
+            // `-displayrowsonly`: only the rows that used to depend on the display's pace (JAK-205, JAK-206, JAK-207), then quit.
+            if (Array.IndexOf(Environment.GetCommandLineArgs(), "-displayrowsonly") >= 0)
+            {
+                yield return AlbumDisplayRows(folder, Report, keys);
+                Debug.Log($"album check: done, {bad} failed");
+                yield return new WaitForSecondsRealtime(0.5f);
+                Application.Quit();
+                yield break;
+            }
             // `-coverrowsonly`: only the JAK-41 rows (covers, stamps, the closed cover, Gus's page), then quit.
             if (Array.IndexOf(Environment.GetCommandLineArgs(), "-coverrowsonly") >= 0)
             {
@@ -1185,24 +1203,15 @@ namespace YgoCampaign.Game
             AlbumScreen.DebugHoldSpreads = true;
             FxSettings.ReducedMotionOverride = false;
             CardFoil.Override = CardFoil.Display.On;
-            _campaign.Start(CampaignState.Starters[0]);
-            var profile = _campaign.Profile!;
+            var profile = AlbumPolishSave();
             var c = profile.Collection;
             var printings = _campaign.Printings!;
-            profile.AlbumOpened = true;
-            profile.AlbumLastSeen = c.All.Select(x => x.Id).DefaultIfEmpty(0).Max();
-            profile.Seen.Add("album-tip:front");
             CardCopy Add(uint code, Rarity rarity, int grade, int paid, int slab = 0)
             {
                 var copy = new CardCopy { Code = code, Rarity = rarity, Grade = grade, Slab = slab, Floor = slab, Seed = (uint)(c.NextId * 7919 + 17), Id = c.NextId++, Source = CopySource.Pack, Paid = paid, Printed = "2002-03" };
                 c.Insert(copy);
                 return copy;
             }
-            // 240 more cards (13+ spreads): every third a Rare or better, a few slabs and Secret Rares.
-            var fill = _cardPack!.All.Where(k => k.Alias == 0 && k.Code < 100000000 && !c.Owns(k.Code)).Select(k => k.Code).Take(240).ToList();
-            var looks = new[] { Rarity.Common, Rarity.Common, Rarity.SuperRare, Rarity.Common, Rarity.ShortPrint, Rarity.UltraRare, Rarity.Common, Rarity.Rare, Rarity.SecretRare };
-            for (int i = 0; i < fill.Count; i++) Add(fill[i], looks[i % looks.Length], 6 + i % 4, 30, slab: i % 17 == 0 ? 8 : 0);
-            _campaign.Save();
             List<(string kind, uint code, int copy, string theme)> Cards() => album.DebugPockets.Where(p => p.kind == "Card").ToList();
 
             // ---- The page-turn sounds (AUDIO 4.3) ---------------------------------------------------------------------------
@@ -1685,8 +1694,8 @@ namespace YgoCampaign.Game
                 AlbumScreen.DebugSkipCoverMoment = true;
                 album.Close();
                 yield return Frames(2);
-                CardFoil.FixedLight = null;
             }
+            CardFoil.FixedLight = null;
             // ---- Another save in the same run reads its own view (never the last save's) ---------------------------------------
             {
                 album.Open();
@@ -2833,25 +2842,8 @@ namespace YgoCampaign.Game
             Report($"wearing covers back and forth moves no DP ({dpAfterBuy} -> {profile.Dp}), worn {album.DebugWornCover}", profile.Dp == dpAfterBuy && album.DebugWornCover == "tooled-leather");
             album.DebugFinishMoments();
 
-            // ---- Frame time with a premium cover worn (the art doc's budget: p95 <= 16.6 ms) -------------------------------
-            {
-                album.DebugSwitchTab(AlbumScreen.Tab.Front);
-                yield return Frames(10);
-                var times = new List<float>();
-                float t0 = Time.realtimeSinceStartup;
-                // The light sweeps across the screen as a pointer would (the check's own mouse never moves).
-                while (Time.realtimeSinceStartup - t0 < 2f)
-                {
-                    float k = (Time.realtimeSinceStartup - t0) / 2f;
-                    AlbumMaterials.FixedLight = new Vector3(0.1f + 0.8f * k, 0.3f + 0.5f * Mathf.Sin(k * 6.28f) * 0.5f + 0.25f, 1);
-                    yield return null;
-                    times.Add(Time.unscaledDeltaTime * 1000);
-                }
-                times.Sort();
-                float p50 = times[times.Count / 2], p95 = times[(int)(times.Count * 0.95f)];
-                Report($"frame time on Front wearing Tooled Leather, the light moving: p50 {p50:0.0} ms, p95 {p95:0.0} ms over {times.Count} frames (budget p95 16.6)", times.Count >= 10 && p95 <= 16.6f);
-                AlbumMaterials.FixedLight = new Vector3(0.28f, 0.82f, 0.6f);
-            }
+            // ---- What a frame costs with a premium cover worn (the art doc's budget: 16.6 ms) -------------------------------
+            yield return AlbumCoverCostRow(Report);
             album.Close();
             yield return Frames(2);
 
