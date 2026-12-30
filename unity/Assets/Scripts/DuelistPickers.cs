@@ -22,6 +22,8 @@ namespace YgoCampaign.Game
         public Func<string, int> Stars = _ => 0;
         /// <summary>The ban list a deck was built for ("" when it names none); read only for the preview.</summary>
         public Func<string, string> BanlistOf = _ => "";
+        /// <summary>Whether a character, by id, may be named as a deck's owner. Stub (R3): not read yet.</summary>
+        public Func<string, bool> Named = _ => true;
     }
 
     /// <summary>

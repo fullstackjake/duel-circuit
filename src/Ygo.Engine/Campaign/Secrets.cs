@@ -18,6 +18,12 @@ namespace Ygo.Engine.Campaign
         public Func<IReadOnlyList<IReadOnlyList<uint>>> BoxMains = () => Array.Empty<IReadOnlyList<uint>>();
         /// <summary>The starter decks, both editions.</summary>
         public Func<IReadOnlyList<StarterList>> Starters = () => Array.Empty<StarterList>();
+        /// <summary>The first year a card was printed in the TCG, by base code; 0 when unknown. Stub (R3): unbound and unread.</summary>
+        public Func<uint, int> FirstYear = _ => 0;
+        /// <summary>The shop's year for this save; 0 when unknown. Stub (R3): unbound and unread.</summary>
+        public Func<Profile, int> ShopYear = _ => 0;
+        /// <summary>Every character's signature, base codes, each once. Stub (R3): unbound and unread.</summary>
+        public Func<IReadOnlyCollection<uint>> Signatures = () => Array.Empty<uint>();
     }
 
     /// <summary>A starter deck's cards, as <see cref="SecretFacts.Starters"/> gives them.</summary>
@@ -75,6 +81,21 @@ namespace Ygo.Engine.Campaign
             var main = baseMain.ToList();
             return main.Count == 0 ? 0 : profile.Career.Total(CareerStats.DeckRunKey(CareerStats.Hash(main)));
         }
+
+        /// <summary>Counts a passed chain lesson; true when all three have now been passed twice or more. Stub (R3): counts nothing.</summary>
+        public static bool PassLesson(Profile profile, string lessonId, bool seenBefore) => false;
+
+        /// <summary>Remembers that a character's report was opened today; drops other days'. Nothing without a running calendar. Stub (R3): remembers nothing.</summary>
+        public static void NoteScouted(Profile profile, string character, IGameCalendar? calendar) { }
+
+        /// <summary>Whether a character's report was opened today; false without a running calendar. Stub (R3): always false.</summary>
+        public static bool ScoutedToday(Profile profile, string character, IGameCalendar? calendar) => false;
+
+        /// <summary>Shop year minus the newest card's year; -1 when the deck or the year is unknown. Stub (R3): always -1.</summary>
+        public static int DeckAge(Profile profile, IReadOnlyList<uint> main, SecretFacts facts) => -1;
+
+        /// <summary>How many characters' signature cards are in the main or Extra Deck, each once. Stub (R3): always 0.</summary>
+        public static int DeckSignatures(IReadOnlyList<uint> main, IReadOnlyList<uint> extra, SecretFacts facts) => 0;
 
         /// <summary>Cards two decks share, counting copies.</summary>
         public static int Shared(IReadOnlyList<uint> a, IReadOnlyList<uint> b) => Math.Max(a.Count, b.Count) - Accomplishments.Diff(a, b);

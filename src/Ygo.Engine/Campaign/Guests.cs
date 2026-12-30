@@ -48,6 +48,10 @@ namespace Ygo.Engine.Campaign
         /// per save (<see cref="GuestList.PrizeDue"/>), so this is read by nothing; "once" stays allowed in guests.txt.
         /// </summary>
         public bool PrizeOnce;
+        /// <summary>"hidden: yes": in no list and no total until unlocked. Stub (R3): not parsed yet.</summary>
+        public bool Hidden;
+        /// <summary>"rate: rematch": every win pays the rematch rate. Stub (R3): not parsed yet.</summary>
+        public bool RateRematch;
     }
 
     public sealed class GuestList
@@ -55,6 +59,9 @@ namespace Ygo.Engine.Campaign
         public IReadOnlyList<Guest> All { get; }
 
         public GuestList(IReadOnlyList<Guest> guests) => All = guests;
+
+        /// <summary>The guests a screen may show: all but hidden ones that are still locked. Stub (R3): all of them.</summary>
+        public IReadOnlyList<Guest> Listed(Circuits circuits, Profile profile) => All;
 
         /// <summary>
         /// Reads guests.txt: "guest: &lt;character&gt; &lt;deck&gt;[, &lt;deck&gt;...] [+ &lt;partner&gt; &lt;deck&gt;]", then "unlock:",

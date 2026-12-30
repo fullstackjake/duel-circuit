@@ -79,6 +79,17 @@ namespace YgoCampaign.Game
         /// <summary>For checks: the same of the alley's voice.</summary>
         public bool? DebugAlleySecretVoice(string id) => AlleyVoice.SecretFound?.Invoke(id);
 
+        // ---- Stage R3's (docs/dev/SECRETS-R3-SPEC-2026-12-30.md 3.5) ------------------------------------------------------
+
+        /// <summary>A screen event: finds its secret, queues its card and scenes, and saves. False when nothing was found. Stub (R3): finds nothing.</summary>
+        public bool RaiseSecret(string name) => false;
+
+        /// <summary>A scouting report was shown for these characters. Stub (R3): remembers nothing.</summary>
+        public void NoteScouted(IEnumerable<string> characters) { }
+
+        /// <summary>Whether a duelist may be named outside the story: false for a hidden guest you haven't beaten. Stub (R3): always true.</summary>
+        public bool MayShow(string characterId) => true;
+
         // ---- The seal and the Found card ---------------------------------------------------------------------------------
 
         private static IReadOnlyList<AccEarned> _lastFinds = Array.Empty<AccEarned>();

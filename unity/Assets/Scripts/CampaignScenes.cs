@@ -39,6 +39,8 @@ namespace YgoCampaign.Game
         public sealed class Scout
         {
             public string Who = "", Deck = "", Plan = "", Counters = "", Turn = "";
+            /// <summary>The character's id, "" when it's nobody's on the roster (an alley regular). Stub (R3): nobody fills or reads it yet.</summary>
+            public string Id = "";
             public List<string> Keys = new List<string>();
             /// <summary>Cards to build with against it, each with how many you own ("D.D. Crow (you have 2)").</summary>
             public List<string> Build = new List<string>();
@@ -1212,6 +1214,8 @@ namespace YgoCampaign.Game
         public Action<Results>? FillNews;
         /// <summary>Puts the last Scorebook count on a results screen (its row, badges, BEST tags, cards: CampaignState.AttachCareer).</summary>
         public Action<Results>? AttachCareer;
+        /// <summary>A scouting report was shown: the ids of the characters on it, empty ones left out. Stub (R3): never called yet.</summary>
+        public Action<IReadOnlyList<string>>? ScoutShown;
         /// <summary>
         /// An unlock card's action: true when it opened a screen over the results (that screen's Back or Close comes back
         /// through <see cref="ResumeUnlocks"/>), false when it did its work in place (a poster hung) or couldn't.

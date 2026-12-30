@@ -7,7 +7,8 @@ using Ygo.Engine.Data;
 
 namespace Ygo.Engine.Campaign
 {
-    public enum AccScope { Duel, Day, Week, Career }
+    /// <summary>What an entry is counted over. <see cref="Event"/>: a screen event finds it, not a duel; stub (R3): no data line reads as it yet.</summary>
+    public enum AccScope { Duel, Day, Week, Career, Event }
 
     /// <summary>The kind of duel a counted result came from (data's <c>mode:</c> names: the lower-case name).</summary>
     public enum CareerMode { Circuit, Tag, Guest, Cup, Final, Locals, Ladder, Alley, Bracket, Road, Weekend, Capsule }
@@ -29,6 +30,10 @@ namespace Ygo.Engine.Campaign
         public string DeckName = "";
         /// <summary>Base codes, for the deck table and Many Hands (the caller resolves them).</summary>
         public IReadOnlyList<uint> MainDeck = Array.Empty<uint>();
+        /// <summary>Your Extra Deck, base codes; stub (R3): nobody fills or reads it yet.</summary>
+        public IReadOnlyList<uint> ExtraDeck = Array.Empty<uint>();
+        /// <summary>An opponent's scouting report was opened today; stub (R3): nobody sets or reads it yet.</summary>
+        public bool Scouted;
         /// <summary>With no <see cref="MainDeck"/> (a duel left mid-way): the played main's <see cref="CareerStats.Hash"/>, for Deck
         /// Whisperer's run (<see cref="LiveDuel.MainHash"/>); 0: not known.</summary>
         public uint MainHash;
@@ -789,6 +794,12 @@ namespace Ygo.Engine.Campaign
             NoteFirstFind(profile, foundBefore, result);
             return result;
         }
+
+        /// <summary>A screen event happened: finds each hidden event entry that names it and whose checks hold. Found ones are skipped. The caller saves. Stub (R3): finds nothing.</summary>
+        public CareerResult Raise(Profile profile, string name, IGameCalendar? calendar) => new CareerResult();
+
+        /// <summary>What only the loaded game can tell: character ids and card codes the data names that don't exist. Adds to Problems; returns the new ones. Stub (R3): checks nothing.</summary>
+        public IReadOnlyList<string> CheckNames(Func<string, bool> characterExists, Func<uint, bool> cardExists) => Array.Empty<string>();
 
         /// <summary>An entry's first meeting (its record already raised): its date, its first reward group, its place in the result and its event.</summary>
         private void FirstTime(Profile profile, AccDef d, AccRecord rec, string date, CareerResult result)

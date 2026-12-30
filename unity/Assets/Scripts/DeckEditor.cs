@@ -2962,6 +2962,8 @@ namespace YgoCampaign.Game
 
         /// <summary>The campaign: whether you've met a duelist (beaten or faced, by id), for the bot Picker's MET group; null: nobody.</summary>
         public Func<string, bool>? MetDuelist;
+        /// <summary>Whether the bot Picker may offer a character, by id (CampaignState.MayShow); null: everyone. Stub (R3): not read yet.</summary>
+        public Func<string, bool>? MayShow;
 
         /// <summary>What the bot test's Pickers show: the whole roster (as the arrows stepped), the decks' titles, stars and ban lists.</summary>
         private DuelistPickerData OpponentPickerData() => new DuelistPickerData
