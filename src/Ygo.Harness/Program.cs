@@ -37,6 +37,7 @@ using Ygo.Harness;
 //       [--snapshot-test [--row N,...] [--duels N] [--mutant leak|stale|drop|mismatch|nosave|query|pumpfault|clock|share|notrim] [--verbose]] (JAK-122/JAK-131: duel snapshots, rows 1-18; must come first)
 //       [--link-search-test [--boards N] [--duels N] [--mutant bitonly|extras|forget|errors|noload|early]] (JAK-132: the faster Link material search answers as the scripts' own; must come first)
 //       [--fusion-search-test [--boards N] [--rounds N] [--duels N] [--mutant bitonly|forget|errors|restrict|must|sweep|wide|noload|early]] (JAK-233: the faster Fusion material search answers as the scripts' own; must come first)
+//       [--repeat-test [--duels N] [--planner N] [--seed N] [--file path]] (every duel plays out the same again, from its answers and in another process; must come first)
 //       [--reveal-test [--mutant planbytes|nodrop|shortrun|selectfirst|earlytray|nofates|quiet|sharedlog|plainzone|selbytes|anyselection|probeagain|codematch|noendquiet|leakorigin] [--replays folder] [--verbose]] (JAK-119: tray, summon form and plan, lookahead, log lines, zone title; rows R1-R10; must come first)
 //       [--circuit-study ... --ngplus [--nolimits]] [--wall-study ... --ngplus [--nolimits]] (the champion lap's decks; see below)
 //       [--seat-decks-test [--break kind,...]] (every seat the campaign data writes plays a deck on its character's decks: line, or one allowed by design: JAK-208)
@@ -198,6 +199,16 @@ for (int i = 0; i < args.Length; i++)
             var fusionRoot = FindProjectRoot();
             return FusionSearchTest.Run(SqliteCardDatabase.LoadFolder(Path.Combine(fusionRoot, "vendor", "BabelCDB")),
                 new FileScriptProvider(Path.Combine(fusionRoot, "vendor", "CardScripts")), fusionRoot, args);
+        }
+        // A duel is exactly repeatable: again in this process, from its answers, and in another process (`--file`); must come first.
+        // `--repeat-test [--duels N] [--planner N] [--seed N] [--file path]`.
+        case "--repeat-test":
+        {
+            var repeatRoot = FindProjectRoot();
+            int Number(string flag, int usual) => Array.IndexOf(args, flag) is >= 0 and var at && at + 1 < args.Length ? int.Parse(args[at + 1]) : usual;
+            return RepeatTest.Run(SqliteCardDatabase.LoadFolder(Path.Combine(repeatRoot, "vendor", "BabelCDB")),
+                new FileScriptProvider(Path.Combine(repeatRoot, "vendor", "CardScripts")), repeatRoot, Number("--duels", 100), Number("--planner", 10),
+                Number("--seed", 7000), Array.IndexOf(args, "--file") is >= 0 and var fileAt ? args[fileAt + 1] : null);
         }
         case "--road-check": return RoadCheck.Run(FindProjectRoot(), args);
         case "--road-sim": return RoadSim.Run(FindProjectRoot(), args);
