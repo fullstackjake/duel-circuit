@@ -723,7 +723,8 @@ public static class RevealProbe
     /// The R8(b) duels (JAK-119 spec, part E): a staged CPU-vs-CPU Cyber Jar duel (probe case 1's recipe, both seats the
     /// "smart" CPU, seat 0 Flip Summons the Jar, played to the end) and three seeded CPU-vs-CPU duels of
     /// decks/headliners/scientist-turtle.ydk against itself (seeds 1, 2, 3). Uses only engine APIs that existed before
-    /// JAK-119's engine change, so the same code runs against the old and the new engine.
+    /// JAK-119's engine change, so the same code runs against the old and the new engine. The scientist-turtle duels play by
+    /// the rules their hashes were taken with (without <see cref="DuelFlags.ClonesOwnSerial"/>).
     /// </summary>
     public static List<(string name, string hash)> BaselineHashes(ICardDataProvider cards, IScriptProvider scripts, string root)
     {
@@ -743,7 +744,7 @@ public static class RevealProbe
         var deck = Deck.LoadYdk(Path.Combine(root, "decks", "headliners", "scientist-turtle.ydk"));
         for (int seed = 1; seed <= 3; seed++)
         {
-            var recipe = new DuelRecipe { Cards = cards, Scripts = scripts, Settings = new DuelSettings { Seed = (ulong)seed }, Deck0 = deck, Deck1 = deck.Clone() };
+            var recipe = new DuelRecipe { Cards = cards, Scripts = scripts, Settings = new DuelSettings { Seed = (ulong)seed, Flags = DuelFlags.ModeMR5 & ~DuelFlags.ClonesOwnSerial }, Deck0 = deck, Deck1 = deck.Clone() };
             using var duel = recipe.Create();
             var ctx = new DuelContext(duel, cards);
             var log = new ResponseLog();
