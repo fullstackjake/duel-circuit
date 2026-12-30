@@ -71,6 +71,7 @@ public static class CapsuleTest
         "autobuild", "deckrules", "offset", "clamp", "pairing", "reload", "gus", "toss", "knobs", "characters", "levels", "record", "draw",
         "settle", "forfeit", "finish", "guard", "frame", "roundtrip2", "default", "malformed", "broken", "ngplus", "resume", "oldsave",
         "zeropay", "count", "retire", "reroll", "noseat", "rerate", "forfeitlive", "tamper", "levelline",
+        "packcards", "runtape", // JAK-121
         "fullstrength", "fiverounds", "reloadmet", "repile", // JAK-120
         "deposit", "cletter", "forfeitpay", "paytable", "sittingpay", "payparse", "depositline", "olddeposit", "freepay", "freeline", "freerule", "bigdeposit", "stranded", "freeflag", "freecap", "coffset", // JAK-153
     };
@@ -1419,6 +1420,50 @@ public static class CapsuleTest
                 highLevel.LevelOpen == CapsuleState.MaxLevel && CapsuleState.Read(new[] { "capsule 1 3 0" }).LevelOpen == 3);
             if (Br("tamper")) ok = false;
             Check($"a hand-edited sitting is dropped or repaired, and re-saves stably ({string.Join("; ", rows)})", ok);
+
+            // JAK-121: a pack line that lost (or gained) a card. The card is one the saved deck doesn't use, so only the pack's size can
+            // tell; every pack of the pile, then a pile with no deck saved yet.
+            bool Dropped(Profile q) => q.Capsule.Active == null && q.Capsule.Live == null && Stable(q) && q.Capsule.Counter == src.Capsule.Counter && q.Capsule.Finished == 0
+                && q.Dp == src.Dp && Ledger.Net(q) == Ledger.Net(src) && q.Capsule.Boxes[box].Shelf.SequenceEqual(src.Capsule.Boxes[box].Shelf);
+            List<string> EditPack(List<string> l, int k, Func<List<string>, List<string>> change)
+            {
+                int i = l.FindIndex(x => x.StartsWith($"capsulerunpack {k} "));
+                var w = l[i].Split(' ').ToList();
+                l[i] = string.Join(" ", w.Take(3).Concat(change(w.Skip(3).ToList())));
+                return l;
+            }
+            var used = new HashSet<uint>(src.Capsule.Active!.Deck!.Main.Concat(src.Capsule.Active.Deck.Extra));
+            int packs = src.Capsule.Active.Packs.Count, tried = 0, lostDropped = 0;
+            for (int k = 0; k < packs; k++)
+            {
+                var spare = src.Capsule.Active.Packs[k].Pulls.FirstOrDefault(x => !used.Contains(x.Code));
+                if (spare == null) continue;
+                tried++;
+                if (Dropped(Load(seatText, l => EditPack(l, k, w => { w.RemoveAt(w.FindIndex(x => x.StartsWith($"{spare.Code}@"))); return w; })))) lostDropped++;
+            }
+            var openText = seatText.Where(x => !x.StartsWith("capsulerundeck ") && !x.StartsWith("capsulerunseats "))
+                .Select(x => x.StartsWith("capsulerun ") ? x.Replace("round=2", "round=1").Replace("results=W ", "results=- ").Replace("phase=Seat", "phase=Open").Replace("opened=12", "opened=3") : x).ToList();
+            var openWhole = Load(openText, l => l);
+            var openLost = Load(openText, l => EditPack(l, 7, w => w.Skip(1).ToList()));
+            var gained = Load(seatText, l => EditPack(l, 0, w => w.Append(w[0]).ToList()));
+            var whole = Load(seatText, l => l);
+            Check($"a pack line that lost a card the deck doesn't use drops the sitting, DP and the shelf as they were ({lostDropped} of {tried} packs with a spare card), as does one with no deck saved yet "
+                  + $"({openLost.Capsule.Active == null}) and one that gained a card ({gained.Capsule.Active == null}); the whole ones load ({whole.Capsule.Active?.Pile.Total} cards, {openWhole.Capsule.Active?.Pile.Total})",
+                (tried >= 6 && lostDropped == tried && Dropped(openLost) && Dropped(gained) && whole.Capsule.Active != null && openWhole.Capsule.Active?.Phase == CapsulePhase.Open) != Br("packcards"));
+
+            // JAK-121: a tape the save hasn't opened (it would pay that tape's table), and a free seat above tape 0.
+            Profile Tape(int open, int level, bool free) => Load(seatText, l => l.Where(x => !free || !x.StartsWith("capsulerundeposit ")).Select(x =>
+                x.StartsWith("capsule ") ? $"capsule {src.Capsule.Counter} {open} 0" : x.StartsWith("capsulerun ") ? x.Replace(" level=0 ", $" level={level} ").Replace(" free=0 ", $" free={(free ? 1 : 0)} ") : x).ToList());
+            var tapeRows = new (string what, int open, int level, bool free, bool kept)[]
+            {
+                ("tape 1 with 0 open", 0, 1, false, false), ("tape 4 with 1 open", 1, 4, false, false), ("tape 9 with 3 open", 3, 9, false, false),
+                ("tape 1 with 1 open", 1, 1, false, true), ("tape 0 with 4 open", 4, 0, false, true), ("tape 4 with 4 open", 4, 4, false, true),
+                ("tape 5 of a mod's six, its open level read as 4", 5, 5, false, true),
+                ("a free seat on tape 1", 1, 1, true, false), ("a free seat on tape 0", 1, 0, true, true),
+            };
+            var tapes = tapeRows.Select(t => (t.what, t.kept, q: Tape(t.open, t.level, t.free))).ToList();
+            Check($"a sitting on a tape the save hasn't opened, or free above tape 0, is dropped; every one that could be real loads ({string.Join("; ", tapes.Select(t => $"{t.what}: {(t.q.Capsule.Active != null ? "kept" : "dropped")}"))})",
+                tapes.All(t => (t.q.Capsule.Active != null) == t.kept && Stable(t.q) && t.q.Dp == src.Dp) != Br("runtape"));
         }
         // 7. level: lines need each field exactly once; AutoBuildAllowed reads the active level's flag.
         {
