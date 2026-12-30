@@ -29,6 +29,12 @@ namespace Ygo.Engine.Campaign
         public string DeckName = "";
         /// <summary>Base codes, for the deck table and Many Hands (the caller resolves them).</summary>
         public IReadOnlyList<uint> MainDeck = Array.Empty<uint>();
+        /// <summary>With no <see cref="MainDeck"/> (a duel left mid-way): the played main's <see cref="CareerStats.Hash"/>, for Deck
+        /// Whisperer's run (<see cref="LiveDuel.MainHash"/>); 0: not known.</summary>
+        public uint MainHash;
+        /// <summary><see cref="MainHash"/> is your own deck's though <see cref="Loaner"/> is set (your partner's deck was the loaner):
+        /// the run counts it, nothing else changes. Set by <see cref="LiveDuels.Settle"/>.</summary>
+        internal bool OwnMain;
         /// <summary>The recorded result; null for the Road and settled alley stakes.</summary>
         public DuelReward? Reward;
         public DateTime When = DateTime.Now;
@@ -860,6 +866,7 @@ namespace Ygo.Engine.Campaign
             career.Add(won ? "wins" : lost ? "losses" : "draws", 1);
             if (conceded) career.Add("conceded", 1);
             if (context.End == DuelEnd.Left) career.Add("left", 1);
+            bool lent = context.Loaner && !context.OwnMain;   // for the deck's run only
             if (context.DeckName.Length > 0)
             {
                 if (!career.Decks.TryGetValue(context.DeckName, out var deck)) career.Decks[context.DeckName] = deck = new CareerDeck { Name = context.DeckName };
@@ -868,8 +875,11 @@ namespace Ygo.Engine.Campaign
                 deck.Loaner = context.Loaner;
                 uint stored = deck.Hash;   // read before it is overwritten: an edited main deck starts a new run
                 if (context.MainDeck.Count > 0) deck.Hash = CareerStats.Hash(context.MainDeck);
-                if (!context.Loaner) DeckRun(career, stored, deck.Hash, won && real, lost);
+                // Known only by its hash (left mid-way): that list's run, not the name's, which may be another deck's or have no line yet.
+                else if (context.MainHash != 0) stored = context.MainHash;
+                if (!lent) DeckRun(career, stored, context.MainDeck.Count > 0 ? deck.Hash : stored, won && real, lost);
             }
+            else if (!lent && context.MainDeck.Count == 0) DeckRun(career, 0, context.MainHash, false, lost);
             if (!quit)
             {
                 if (context.Loaner) { career.Add("loanerduels", 1); if (won) career.Add("loanerwins", 1); }
@@ -949,8 +959,8 @@ namespace Ygo.Engine.Campaign
 
         /// <summary>
         /// Deck Whisperer's run of wins with one unchanged main deck (SECRETS-R2-SPEC 2.2), after a counted duel with your own deck:
-        /// <paramref name="stored"/> is the deck line's hash before this duel, <paramref name="now"/> after it (the stored one when the
-        /// duel's deck isn't known, as in one left mid-way). A replaced list's run is dropped unless another deck line has that list.
+        /// <paramref name="stored"/> is the deck line's hash before this duel, <paramref name="now"/> after it (in a duel left mid-way
+        /// both are the played list's, <see cref="DuelContext.MainHash"/>, or the deck line's when that isn't known). A replaced list's run is dropped unless another deck line has that list.
         /// </summary>
         private static void DeckRun(CareerStats career, uint stored, uint now, bool win, bool lost)
         {

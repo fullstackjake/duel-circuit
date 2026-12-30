@@ -339,16 +339,17 @@ division: wide | Wide room | Master,Gauntlet,Expert,Advanced,library | 2026 | en
         }
 
         /// <summary>
-        /// A duel left mid-way: started (live line "liveduel weekend &lt;match&gt; -1 0 0 -" saved), the app quit, relaunched: the stale
-        /// settle, then the live settle (a loss, not played, no time). False when nothing was settled.
+        /// A duel left mid-way: started (live line "liveduel weekend &lt;match&gt; -1 0 0 - [hash]" saved), the app quit, relaunched: the stale
+        /// settle, then the live settle (a loss, not played, no time), counted by <paramref name="career"/> if given; <paramref name="hash"/> is the
+        /// played main's (0: not known). False when nothing was settled.
         /// </summary>
-        public bool Quit()
+        public bool Quit(Accomplishments? career = null, uint hash = 0)
         {
             int m = Cup.CurrentMatch(P);
             if (m < 0 || Cup.StartYours(P) == 0) return false;
-            P.LiveDuel = new LiveDuel { Kind = LiveDuels.Weekend, Event = m, Match = -1 };
+            P.LiveDuel = new LiveDuel { Kind = LiveDuels.Weekend, Event = m, Match = -1, MainHash = hash };
             Reload();
-            LastLive = LiveDuels.Settle(P, E.Circuits, E.Library, E.Guests, weekend: Cup);
+            LastLive = LiveDuels.Settle(P, E.Circuits, E.Library, E.Guests, career: career, weekend: Cup);
             return LastLive != null;
         }
 
@@ -2138,6 +2139,29 @@ division: wide | Wide room | Master,Gauntlet,Expert,Advanced,library | 2026 | en
             var s = LiveDuels.Settle(rig.P, env.Circuits, env.Library, env.Guests);
             Check($"a live cup duel with no cup to settle it on is kept untouched ({s == null}, live line kept: {rig.P.LiveDuel != null}, round 1 still yours: {rig.Cup.CurrentMatch(rig.P) == 0})",
                 s == null && rig.P.LiveDuel != null && rig.Cup.CurrentMatch(rig.P) == 0);
+        }
+        // Deck Whisperer's runs (SECRETS-R2-SPEC 2.2): the entered deck's ends, not the one picked since. Its list is known by the live line's
+        // hash, or (an older save) by the entered name's deck line; a deck renamed before it was entered has no line, only the hash.
+        {
+            var career = Accomplishments.Load(env.CampaignDir);
+            const uint entered = 0xE17E4ED1, other = 0x07E40002;
+            foreach (var (what, line, hash) in new[] { ("its hash saved", "entered", entered), ("no hash saved", "entered", 0u), ("renamed before it was entered, its hash saved", "old name", entered) })
+            {
+                var p = env.Save(salt: 0xD4);
+                foreach (var (name, h) in new[] { (line, entered), ("other", other) })
+                {
+                    p.Career.Decks[name] = new CareerDeck { Name = name, Hash = h, Duels = 9, Wins = 9 };
+                    p.Career.Totals[CareerStats.DeckRunKey(h)] = 9;
+                }
+                var rig = new Rig(env, p);
+                bool inCup = rig.Enter("novice", "entered") != null;
+                rig.P.Deck = "other";
+                bool quit = rig.Quit(career, hash);
+                int run = rig.P.Career.Total(CareerStats.DeckRunKey(entered)), kept = rig.P.Career.Total(CareerStats.DeckRunKey(other));
+                int left = rig.P.Career.Decks.TryGetValue("entered", out var d) ? d.Duels : 0, others = rig.P.Career.Decks["other"].Duels, want = line == "entered" ? 10 : 1;
+                Check($"a cup duel quit with another deck picked since, {what} ({inCup}, {quit}): the entered deck's run {run}, the picked one's {kept} (want 0, 9); the duel counted on the entered deck ({left}, want {want}; the other {others}, want 9)",
+                    inCup && quit && rig.LastLive?.Career != null && run == 0 && kept == 9 && left == want && others == 9);
+            }
         }
     }
 

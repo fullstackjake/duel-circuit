@@ -958,7 +958,7 @@ namespace YgoCampaign.Game
                 Report(15, $"the filter's labels, one listed entry earned: {string.Join("; ", read)}", right);
             }
 
-            // ---- 16. Real duels: a circuit's last match, their deck, and the toss you won and answered "second" ------------------------------
+            // ---- 16. Real duels: a circuit's last match, their deck (a tag duel's lead), and the toss or a series' game answered "second" ------
             {
                 var p = NewSave();
                 foreach (var lesson in ChainLessons.All) p.Seen.Add(lesson.SeenKey);
@@ -992,7 +992,74 @@ namespace YgoCampaign.Game
                     Report(16, $"{what} (live {live}, toss {LastTossKind}): last match {last?.Boss}, their main deck {last?.TheirMain.Count} cards, the one in their list {deck}, chose second {last?.ChoseSecond}",
                         live && last != null && last.Mode == CareerMode.Circuit && LastTossKind == kind && last.Boss == boss && deck && last.ChoseSecond == chose);
                 }
+
+                // A tag duel: the lead's deck is theirs (never the partner's), and even a cup's last match is no boss.
+                p = NewSave();
+                foreach (var lesson in ChainLessons.All) p.Seen.Add(lesson.SeenKey);
+                for (int c = 0; c < circuits.All.Count; c++)
+                    for (int m = 0; m < circuits.All[c].Matches.Count; m++) p.MatchWins[Profile.MatchKey(c, m)] = 1;
+                foreach (var m in circuits.All.SelectMany(c => c.Matches)) p.Wins[m.Character.Id] = 1;
+                p.Wins["goat-control"] = 1;
+                int lastTag = circuits.TagCups[0].Matches.Count - 1;
+                for (int m = 0; m < lastTag; m++) p.MatchWins[Circuits.TagKey(0, m)] = 1;
+                _campaign.Save();
+                List<uint> Listed(string deck) => _library.Load(deck).Main.Select(c => Banlist.BaseCode(c, _cardPack!)).OrderBy(c => c).ToList();
+                var (tagLead, tagSecond) = circuits.TagOpponents(p, 0, lastTag);
+                string tagSaid = "";
+                CampaignState.WeekdayOverride = 4; // (as row 11)
+                try
+                {
+                    _scenes.Close();
+                    _campaignScreen.Open();
+                    _campaignScreen.DebugShowTagCup(0);
+                    yield return new WaitForSecondsRealtime(0.3f);
+                    _campaignScreen.DebugPickPartner("goat-control");
+                    yield return RealWin(() => tagSaid = Plain(_campaignScreen.DebugTryTagDuel(0, lastTag) ?? ""), 0, "r2-tag");
+                }
+                finally { CampaignState.WeekdayOverride = null; }
+                {
+                    var theirs = last?.TheirMain.OrderBy(c => c).ToList() ?? new List<uint>();
+                    bool leads = theirs.Count >= 40 && theirs.SequenceEqual(Listed(tagLead.Deck)), seconds = theirs.SequenceEqual(Listed(tagSecond.Deck));
+                    Report(16, $"a tag cup's last match (live {live}{(tagSaid.Length > 0 ? $", the screen said \"{tagSaid}\"" : "")}): last match {last?.Boss}, their main deck {theirs.Count} cards, the lead's {leads}, the partner's {seconds}",
+                        live && last != null && last.Mode == CareerMode.Tag && last.Tag && last.Opponent == tagLead.Character.Id && !last.Boss && leads && !seconds);
+                }
+
+                // A best of three's second game, the first one lost: no coin, you choose, and second is a choice too. The Midnight Open's
+                // final: its rounds before are recorded as won (as -alleycheck does); games 1 and 2 are real, through the versus screen.
+                p = NewSave();
+                foreach (var lesson in ChainLessons.All) p.Seen.Add(lesson.SeenKey);
+                p.AlleyOpen = true;
+                foreach (var t in _campaign.AlleyData.Tables) p.AlleyTables[t.Id] = new AlleyTableState { Cleared = true };
+                p.Earn(Ledger.Debug, 50_000);
+                var alleyDeck = Loaners.Adjust(_library.Load(p.Deck), _campaign.AlleyRules.List!, _cardPack!).Deck;
+                alleyDeck.Side.Clear();
+                alleyDeck.Name = "Secrets Check Alley";
+                alleyDeck.Campaign = true;
+                alleyDeck.Notes.Remove("loaner");
+                foreach (var g in alleyDeck.Main.Concat(alleyDeck.Extra).GroupBy(c => Banlist.BaseCode(c, _cardPack!)))
+                    for (int k = p.Collection.Count(g.Key); k < g.Count(); k++)
+                        p.Collection.Insert(new CardCopy { Code = g.Key, Rarity = Rarity.Common, Grade = 8, Id = p.Collection.NextId++, Source = CopySource.Pack, Paid = 10 });
+                _library.Save(alleyDeck);
+                p.Deck = alleyDeck.Name;
+                var open = _campaign.AlleyContext is AlleyContext actx ? Brackets.EnterAlley(p, _campaign.AlleyData, Brackets.MidnightKind, actx, p.Deck) : null;
+                while (open != null && open.YourMatch() >= 0 && open.YourMatch() != open.Final) Brackets.RecordYours(p, _campaign.Library, open, 0, false, _campaign.Matchups);
+                _campaign.Save();
+                bool atFinal = open != null && open.YourMatch() == open.Final && open.FinalBestOf == 3;
+                Action? next = null;
+                bool lostFirst = false;
+                if (atFinal)
+                {
+                    yield return RealWin(() => ShowBracketVersus(), 0, "r2-final-game1", lose: true);
+                    lostFirst = live && last != null && last.Mode == CareerMode.Bracket && last.Winner == 1 && !last.ChoseSecond && open!.FinalGamesA + open.FinalGamesB == 1;
+                    if (_scenes.Buttons.TryGetValue("Game 2", out var game2)) next = game2;
+                }
+                if (next != null) yield return RealWin(next, 0, "r2-final-game2", toss: "Go second");
+                Report(16, $"the Midnight Open's final (reached {atFinal}), game 1 lost {lostFirst}, game 2 from its results {next != null} (live {live}, toss {LastTossKind}): last match {last?.Boss}, chose second {last?.ChoseSecond}",
+                    atFinal && lostFirst && next != null && live && last != null && last.Mode == CareerMode.Bracket && last.Winner == 0 && LastTossKind == TossKind.Series && !last.Boss
+                    && last.TheirMain.Count >= 40 && last.ChoseSecond);
+                TakeLook(Palette.Classic, Place.MainStreet);
                 _scenes.Close();
+                _library.Delete(alleyDeck.Name);
                 _paused = true;
                 UpdateControls();
             }

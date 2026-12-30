@@ -27,6 +27,7 @@ namespace YgoCampaign.Game
             {
                 Kind = kind, Event = ev, Match = match, Guest = guest, Tag = tag,
                 Loaner = _campaign.IsLoanerDeck(deck) || (partnerDeck.Length > 0 && _campaign.IsLoanerDeck(partnerDeck)),
+                MainHash = _campaign.MainHashOf(deck),
             });
         }
 
@@ -37,14 +38,15 @@ namespace YgoCampaign.Game
         private LiveDuel? LiveDuelNow(TagLineup? tag)
         {
             bool loaner = TeamHasLoaner(tag, _pickDeck[0]);
-            if (_campaignMatch is { } cm) return new LiveDuel { Kind = LiveDuels.Circuit, Event = cm.circuit, Match = cm.match, Loaner = loaner };
-            if (_campaignTag is { } ct) return new LiveDuel { Kind = LiveDuels.TagCup, Event = ct.cup, Match = ct.match, Loaner = loaner };
-            if (_campaignCup is { } lc) return new LiveDuel { Kind = LiveDuels.Cup, Event = lc.cup, Match = lc.match, Loaner = loaner };
-            if (_campaignRound is int r) return new LiveDuel { Kind = LiveDuels.Round, Event = r, Loaner = loaner };
-            if (_guestDuel is { } g) return new LiveDuel { Kind = LiveDuels.Guest, Guest = g.guest.Character.Id, Tag = g.tag, Loaner = loaner };
-            if (_ladderDuel is LadderSeat ls) return new LiveDuel { Kind = LiveDuels.Ladder, Guest = ls.Key, Loaner = loaner };
+            uint main = _campaign.MainHashOf(tag != null ? tag.Decks[0] : _pickDeck[0]);
+            if (_campaignMatch is { } cm) return new LiveDuel { Kind = LiveDuels.Circuit, Event = cm.circuit, Match = cm.match, Loaner = loaner, MainHash = main };
+            if (_campaignTag is { } ct) return new LiveDuel { Kind = LiveDuels.TagCup, Event = ct.cup, Match = ct.match, Loaner = loaner, MainHash = main };
+            if (_campaignCup is { } lc) return new LiveDuel { Kind = LiveDuels.Cup, Event = lc.cup, Match = lc.match, Loaner = loaner, MainHash = main };
+            if (_campaignRound is int r) return new LiveDuel { Kind = LiveDuels.Round, Event = r, Loaner = loaner, MainHash = main };
+            if (_guestDuel is { } g) return new LiveDuel { Kind = LiveDuels.Guest, Guest = g.guest.Character.Id, Tag = g.tag, Loaner = loaner, MainHash = main };
+            if (_ladderDuel is LadderSeat ls) return new LiveDuel { Kind = LiveDuels.Ladder, Guest = ls.Key, Loaner = loaner, MainHash = main };
             if (_bracketMatch is int m && !_bracketWatch && _campaign.Profile?.Bracket is Bracket b && !Brackets.IsAlley(b))
-                return new LiveDuel { Kind = LiveDuels.Locals, Match = m, Loaner = loaner };
+                return new LiveDuel { Kind = LiveDuels.Locals, Match = m, Loaner = loaner, MainHash = main };
             return null;
         }
 

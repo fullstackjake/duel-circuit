@@ -138,9 +138,10 @@ namespace YgoCampaign.Game
         private void CountLeft(CareerMode mode, string opponent, DuelReward? reward, string deck = "")
         {
             if (Profile == null) return;
+            if (deck.Length == 0) deck = Profile.Deck; // the deck played: the alley's Duel! made it yours before it saved
             CountCareer(null, new CareerDuelContext
             {
-                Mode = mode, End = DuelEnd.Left, Winner = 1, Opponent = opponent, Reward = reward, DeckName = deck.Length > 0 ? deck : Profile.Deck,
+                Mode = mode, End = DuelEnd.Left, Winner = 1, Opponent = opponent, Reward = reward, DeckName = deck, MainHash = MainHashOf(deck),
             }, queueScenes: true);
         }
 

@@ -2096,15 +2096,17 @@ public static class SecretsTest
         Console.WriteLine("\n 12. A deck's run of wins, and the starter a save began with (R2 spec 2.2, 3.2):");
         var cards = env.Cards;
         List<uint> one = Elves(501), two = Elves(502), three = Elves(503);
-        CareerResult Play(Profile p, IReadOnlyList<uint> main, int winner = 0, DuelEnd end = DuelEnd.Natural, string name = "mine", bool loaner = false, CareerMode mode = CareerMode.Circuit)
+        CareerResult Play(Profile p, IReadOnlyList<uint> main, int winner = 0, DuelEnd end = DuelEnd.Natural, string name = "mine", bool loaner = false, CareerMode mode = CareerMode.Circuit, uint hash = 0)
         {
             bool tag = mode == CareerMode.Tag;
             var s = Plain(cards, tag);
             s.Tally.Winner = winner;
             var c = CareerTest.Ctx(winner: winner, mode: mode, tag: tag, loaner: loaner, end: end, deck: name, main: main, opponent: "ryo", partner: tag ? "vera" : "");
             c.LostRun = 0;
+            c.MainHash = hash;
             return env.Data.AfterDuel(p, end == DuelEnd.Left ? null : s, c);
         }
+        uint H(List<uint> main) => CareerStats.Hash(main);
         int Run(Profile p, List<uint> main) => Secrets.DeckRun(p, main);
         List<string> Lines(Profile p) => p.Career.Totals.Where(t => t.Key.StartsWith(CareerStats.DeckRunPrefix, StringComparison.Ordinal) && t.Value != 0).Select(t => t.Key).ToList();
         Profile Five(string name = "mine")
@@ -2153,7 +2155,83 @@ public static class SecretsTest
         After("a loss with a loaner of the same list", 5, p => Play(p, one, 1, name: "lent", loaner: true));
         After("a win after a rename", 6, p => Play(p, one, name: "renamed"));
         After("a win with the list in another order", 6, p => Play(p, Enumerable.Reverse(one).ToList()));
-        After("a deck never played left mid-way", 5, p => Play(p, Array.Empty<uint>(), 1, DuelEnd.Left, "never"));
+        // Left mid-way, a deck is known by its name and, since the live duel keeps it, by its list's hash: the hash wins.
+        After("a renamed deck left mid-way, known by its hash", 0, p => Play(p, Array.Empty<uint>(), 1, DuelEnd.Left, "never", hash: H(one)));
+        After("the deck left mid-way with no name, known by its hash", 0, p => Play(p, Array.Empty<uint>(), 1, DuelEnd.Left, "", hash: H(one)));
+        After("another list left mid-way under this deck's name", 5, p => Play(p, Array.Empty<uint>(), 1, DuelEnd.Left, hash: H(two)));
+        After("a loaner of the same list left mid-way", 5, p => Play(p, Array.Empty<uint>(), 1, DuelEnd.Left, "lent", loaner: true, hash: H(one)));
+        After("a loaner with no name left mid-way", 5, p => Play(p, Array.Empty<uint>(), 1, DuelEnd.Left, "", loaner: true, hash: H(one)));
+        After("a deck never played left mid-way, its list unknown", 5, p => Play(p, Array.Empty<uint>(), 1, DuelEnd.Left, "never"));
+
+        // The same through the save and LiveDuels.Settle, as a launch after a quit does it.
+        {
+            var guests = new GuestList(new List<Guest>());
+            LiveDuel Live(uint hash) => new LiveDuel { Kind = LiveDuels.Circuit, Event = 0, Match = 0, MainHash = hash };
+            string LiveLine(string text) => text.Split('\n').Select(l => l.TrimEnd('\r')).SingleOrDefault(l => l.StartsWith("liveduel ", StringComparison.Ordinal)) ?? "";
+            bool Settle(Profile p) => LiveDuels.Settle(p, env.Camp.Circuits, env.Camp.Library, guests, career: env.Data)?.Career != null && p.LiveDuel == null && p.Career.Total("left") == 1;
+            Profile Nine(string name)
+            {
+                var p = CareerTest.Fresh();
+                for (int i = 0; i < 9; i++) Play(p, one, name: name);
+                p.Deck = name;
+                return p;
+            }
+
+            var p = Nine("old");
+            p.Deck = "new";
+            p.LiveDuel = Live(H(one));
+            var line = LiveLine(env.Save(p));
+            p = env.Reload(p);
+            bool settled = Settle(p);
+            int run = Run(p, one);
+            var next = Play(p, one, name: "new");
+            Check($"nine wins, the deck renamed, a duel quit, saved as \"{line}\", loaded and settled ({settled}): a run of {run}; a win makes it {Run(p, one)}, Deck Whisperer not found (want 0, 1)",
+                line == $"liveduel circuit 0 0 0 0 - {H(one).ToString(System.Globalization.CultureInfo.InvariantCulture)}" && settled && run == 0 && Run(p, one) == 1 && next.Finds.Count == 0);
+
+            p = Nine("mine");
+            for (int i = 0; i < 9; i++) Play(p, two, name: "other");
+            p.Deck = "other";
+            p.LiveDuel = Live(H(one));
+            p = env.Reload(p);
+            settled = Settle(p);
+            Check($"a duel quit, then settled with another deck picked ({settled}): the played deck's run {Run(p, one)}, the picked one's {Run(p, two)}, whose line keeps its own list {p.Career.Decks["other"].Hash == H(two)} (want 0, 9, True)",
+                settled && Run(p, one) == 0 && Run(p, two) == 9 && p.Career.Decks["other"].Hash == H(two));
+
+            // A save from before the hash: six fields, written back the same; the deck p.Deck names loses its run. A bad hash is none.
+            const string six = "liveduel circuit 0 0 0 0 -";
+            p = Nine("mine");
+            p.LiveDuel = Live(0);
+            var text = env.Save(p);
+            line = LiveLine(text);
+            var rows = new List<string>();
+            bool ok = line == six;
+            foreach (var given in new[] { six, six + " x", six + " -5", six + " 99999999999" })
+            {
+                var q = env.Load(text.Replace(line, given));
+                bool read = q.LiveDuel is LiveDuel d && d.Kind == LiveDuels.Circuit && d.Event == 0 && d.Match == 0 && d.MainHash == 0 && LiveLine(env.Save(q)) == six;
+                bool done = Settle(q);
+                ok &= read && done && Run(q, one) == 0;
+                rows.Add($"\"{given}\" read {read}, settled {done}, run {Run(q, one)}");
+            }
+            Check($"a live duel with no hash is written \"{line}\"; {string.Join("; ", rows)} (want run 0 each)", ok);
+
+            // A tag duel's Loaner is also a partner's: the hash says the main was yours, for the run alone. Two loads of one save, that line apart.
+            p = Nine("mine");
+            p.LiveDuel = new LiveDuel { Kind = LiveDuels.TagCup, Event = 0, Match = 0, Loaner = true, MainHash = H(one) };
+            text = env.Save(p);
+            line = LiveLine(text);
+            Profile yours = env.Load(text), lent = env.Load(text.Replace(line, "liveduel tag 0 0 1 0 -"));
+            bool same = lent.LiveDuel is LiveDuel l && l.Loaner && l.MainHash == 0;
+            settled = Settle(yours);
+            Check($"a tag duel quit, your own deck beside a partner's loaner (\"{line}\", {settled}): a run of {Run(yours, one)} (want 0)", settled && Run(yours, one) == 0);
+            settled = Settle(lent);
+            Check($"a tag duel quit with a loaner of your own (no hash), or an older save's line ({same}, {settled}): a run of {Run(lent, one)} (want 9)", same && settled && Run(lent, one) == 9);
+            List<string> Rest(Profile q) => env.Save(q).Split('\n').Where(x => !x.StartsWith("career " + CareerStats.DeckRunPrefix, StringComparison.Ordinal) && !x.StartsWith("started ", StringComparison.Ordinal)).ToList();
+            List<string> ra = Rest(yours), rb = Rest(lent);
+            var apart = ra.Except(rb).Concat(rb.Except(ra)).ToList();
+            Check($"the run apart, the two saves are equal line for line ({ra.Count} and {rb.Count}): the same pay and counts, both counted as a loaner's ({yours.Career.Decks["mine"].Loaner}, {lent.Career.Decks["mine"].Loaner}){Short(apart)}",
+                ra.SequenceEqual(rb) && yours.Career.Decks["mine"].Loaner && lent.Career.Decks["mine"].Loaner);
+        }
 
         {
             var p = Five();

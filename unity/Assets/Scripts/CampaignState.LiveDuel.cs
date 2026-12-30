@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using Ygo.Engine.Campaign;
+using Ygo.Engine.DeckBuilding;
 
 namespace YgoCampaign.Game
 {
@@ -13,8 +14,20 @@ namespace YgoCampaign.Game
     public sealed partial class CampaignState
     {
         /// <summary>
+        /// A deck of yours as a duel left mid-way names it (<see cref="LiveDuel.MainHash"/>): the hash a finished duel with it
+        /// stores (<see cref="CareerStats.Hash"/> of the main deck in base codes; an original text and its current one share
+        /// theirs). 0 for a loaner, a custom loaner or a deck the library doesn't have: they have no run.
+        /// </summary>
+        public uint MainHashOf(string deck)
+        {
+            if (!_library.Contains(deck) || IsLoanerDeck(deck)) return 0;
+            var main = _library.Load(deck).Main;
+            return main.Count == 0 ? 0 : CareerStats.Hash(main.Select(c => Banlist.BaseCode(c, _cards)));
+        }
+
+        /// <summary>
         /// Duel! at a circuit, Tag Cup, guest, Library cup, final round, Locals or ladder versus screen, and the duel's start: it's
-        /// live in the save from here. The same duel again (its start after its Duel!) keeps its record; another duel still
+        /// live in the save from here. The same duel again (its start after its Duel!) keeps its record, unless the deck changed; another duel still
         /// live (one left without a result) is settled as a loss first. Saves.
         /// </summary>
         public void BeginLiveDuel(LiveDuel live)
@@ -23,7 +36,7 @@ namespace YgoCampaign.Game
             if (Profile.LiveDuel is LiveDuel was && was.Kind == live.Kind && was.Event == live.Event && was.Match == live.Match
                 && was.Guest == live.Guest && was.Tag == live.Tag)
             {
-                if (was.Loaner == live.Loaner) return;
+                if (was.Loaner == live.Loaner && was.MainHash == live.MainHash) return;
             }
             else SettleLiveDuel();
             // The Road's mirror guard (ROAD-BUILD-SPEC section 2): a road duel still live is settled as its strike first.

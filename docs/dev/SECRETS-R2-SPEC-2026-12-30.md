@@ -268,7 +268,7 @@ LF endings. Append the entries after R1's, in section 2's order, before R1's `ti
 | `mirror` | Win with a deck that shares 20 cards with your opponent's | Kit: Ever borrowed someone's own deck to play them? It's like duelling a mirror. \| shop.txt footer |
 | `gem-finish` | Finish with a card you also own as a Gem Mint 10 slab | Odile: A ten that only sits in the binder never sees a table. \| the Grading Desk, a 10 comes back |
 | `top-of-the-deck` | Win after playing or using Kuriboh, once Penny let hers go | Penny: Look after it. It likes the top of the deck. \| story.txt penny-lost |
-| `after-you` | Win ten times after winning the toss and choosing to go second | Sasha: After you. Please. \| story.txt ladder-visit-sasha |
+| `after-you` | Win ten times after winning the toss and choosing to go second | Sasha: After you. Please. \| personalities/sasha.profile and campaign/alley-voice.txt (not story.txt: corrected 2026-12-30) |
 | `whisperer` | Win ten in a row with one deck of yours, unchanged | Gus: Some decks don't need fixing. \| the deck editor, Save's tooltip |
 | `kits-binder` | Play 25 tag duels with Kit, after Kit brings their own deck | Gus: Same binder of spares every night. I've never seen the bottom of it. \| shop.txt footer |
 | `rookie-again` | In New Game+, beat Ryo with your starter deck, unchanged | Ryo: Bet you couldn't beat me now with the deck you first walked in with. \| story.txt ngplus-beginner-clear, last line |
@@ -564,7 +564,7 @@ rookie-ryo: Okay. New notebook. Page one: you. Again. Still.
 | Recipe Book | `GIFTS`; `A gift from Kit` |
 | Locker | `Backs`; `None`; `Worn` |
 
-The existing hints (Ryo's, Tink's and Brask's gift scenes, `penny-lost`, `ladder-visit-sasha`, Kit's `strike:`, Gus's binder footer) don't change. No new portraits, art, colours in code or sounds.
+The existing hints (Ryo's, Tink's and Brask's gift scenes, `penny-lost`, Sasha's "After you. Please." (her profile and the alley's voice), Kit's `strike:`, Gus's binder footer) don't change. No new portraits, art, colours in code or sounds.
 
 ## 7. Traps
 
@@ -657,7 +657,7 @@ The 13 decisions of 2026-12-01 stand. For R2: the Locker's Backs tab, Kit's list
 | Hint density now; with the 3 hints; with the 12 lines too | 5:20; 8:20, fails; 8:32, passes (Beginner 7:32) |
 | All of section 6's data lines loaded with a stand-in `need: won` | `--texts-check` passes; `--campaign-test` fails only on counts (14 to 27) and `ShopTest`'s Tag Night check |
 | Starters and structure decks | 7 and 8, 15 different main decks |
-| `PackPriceFor("kit-swordsoul")` today; house pack | 300; 200 (Master is 2,500) |
+| `PackPriceFor("kit-swordsoul")` today; house pack | 300; 200 (at Master the recipe pack is 2,500 and the house pack 1,250; the house pack is never on sale for this deck: corrected 2026-12-30) |
 | Kit's packs, 5 runs of 300, then all sold | at 300 DP: 45.3% back; at 2,500 DP: 6.3% back; never above the start |
 | Complete Kit's deck, then sell it | at 2,500 DP: 19,200 paid, 946 back |
 | Which starter a new save matches | the old rule ties for `zombies` and `warriors-2011`; the new rule finds all seven |
