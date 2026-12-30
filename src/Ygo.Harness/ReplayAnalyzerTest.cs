@@ -18,7 +18,7 @@ namespace Ygo.Harness;
 /// 4. Play is unchanged: 8 seeded duels (planner characters and sloppier ones) played with the score callbacks attached
 ///    and without give byte-identical answers.
 /// 5. Retired (JAK-231): it compared today's bots with replays saved by a build from before the repository's first commit.
-///    Neither was ever committed, so it could not be run again. --battle-misplay-test has a case for each of those toggles.
+///    Neither was ever committed, so it could not be run again. The toggles have their cases in --battle-misplay-test and --misplay-hunt-test.
 /// 6. Retries: a replay with a rejected answer inserted shows "played after 1 rejected", compares the bot with the first
 ///    answer, and plays on reproduced.
 /// 7. Severity caps: no disagreement on a minor or non-judgement prompt rises above info, nor a fresh follow-up above low.
@@ -152,6 +152,8 @@ public static class ReplayAnalyzerTest
         var (keptAnswers, keptPath) = SabotagedRun(cards, scripts, setup, sabCar, flaggedKeeper);
         Check($"flagged mode kept the sabotaged duel (the missed lethal came through the wrapped seat): {(keptPath == null ? "nothing kept" : Path.GetFileName(keptPath))}",
             keptPath != null);
+        Check($"the duel played again is the sabotaged one, answer for answer ({plainAnswers.Count} answers, {sab.Responses.Count} before)",
+            plainAnswers.Count == sab.Responses.Count && plainAnswers.Zip(sab.Responses).All(x => x.First.SequenceEqual(x.Second)));
         Check($"wrapping the seats changed no answer ({keptAnswers.Count} answers, {plainAnswers.Count} without --keep-replays)",
             plainAnswers.Count > 0 && plainAnswers.Count == keptAnswers.Count && plainAnswers.Zip(keptAnswers).All(x => x.First.SequenceEqual(x.Second)));
         Check("severities: a risky summon that won is info (flagged mode skips it), self damage under 1000 low, from 1000 medium",
@@ -293,6 +295,14 @@ public static class ReplayAnalyzerTest
             found[i].style.Skill = SloppySkill;
         }
         return found;
+    }
+
+    /// <summary>The character at the skill the sidecar says it played at.</summary>
+    private static Personality AsSeated(ReplayAnalyzer.Setup setup, SeatSpec seat)
+    {
+        var style = setup.Roster.First(p => p.Id == seat.Character).Copy();
+        style.Skill = seat.Skill;
+        return style;
     }
 
     /// <summary>Knows its deck, doesn't plan ahead (what most such profiles had before JAK-186).</summary>
@@ -466,7 +476,7 @@ public static class ReplayAnalyzerTest
         BotSidecar? car, ReplayKeeper? keeper)
     {
         if (car == null) return (new List<byte[]>(), null);
-        var styles = car.Seats.OrderBy(x => x.Slot).Select(x => setup.Roster.First(p => p.Id == x.Character)).ToArray();
+        var styles = car.Seats.OrderBy(x => x.Slot).Select(x => AsSeated(setup, x)).ToArray();
         var decks = car.Seats.OrderBy(x => x.Slot).Select(x => Load(setup, x.Deck)).ToArray();
         int seed = car.Seats.First(x => x.Slot == 0).Seed / 2;
         var recipe = new DuelRecipe { Cards = cards, Scripts = scripts, Settings = new DuelSettings { Seed = (ulong)seed }, Deck0 = decks[0].Clone(), Deck1 = decks[1].Clone() };
