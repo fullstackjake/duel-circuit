@@ -319,7 +319,8 @@ namespace Ygo.Engine.Campaign
                             var s = new SouvenirSpec { Kind = f[0], Id = f[1], Name = f[2], Price = price, Open = f[4], Look = f[5] };
                             if (s.Kind is not ("back" or "tint" or "frame")) { problems.Add($"{where}: kind \"{s.Kind}\" is not back, tint or frame"); break; }
                             var o = Words(s.Open);
-                            if (!(o.Length == 1 && o[0] == "-") && !(o.Length == 2 && (o[0] is "kitwins" or "clear" or "runs") && int.TryParse(o[1], out s.OpenAt)))
+                            // R2 stub: part A fills this in ("secret <id>" is only accepted here; Souvenirs lists it as a locked item)
+                            if (!(o.Length == 1 && o[0] == "-") && !(o.Length == 2 && o[0] == "secret") && !(o.Length == 2 && (o[0] is "kitwins" or "clear" or "runs") && int.TryParse(o[1], out s.OpenAt)))
                                 { problems.Add($"{where}: opens \"{s.Open}\" is not \"kitwins N\", \"clear N\", \"runs N\" or \"-\""); break; }
                             road.SouvenirSpecs.Add(s);
                             break;

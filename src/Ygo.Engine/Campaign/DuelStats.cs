@@ -35,6 +35,8 @@ namespace Ygo.Engine.Campaign
         public int[] TrapKinds = new int[3];
         /// <summary>Plays this duel by base code (monsters, spells and traps played).</summary>
         public Dictionary<uint, int> Plays = new Dictionary<uint, int>();
+        /// <summary>Your activations this duel by base code, from any place.</summary>
+        public Dictionary<uint, int> Used = new Dictionary<uint, int>(); // R2 stub: part A fills this in
 
         // The duel's (tag: the team's).
         public int Dealt, BattleDamage, EffectDamage, Paid, Gained, LowestLpDamage = 8000, BiggestGap, LongestChain;

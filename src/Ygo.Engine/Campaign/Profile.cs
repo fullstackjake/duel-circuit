@@ -2113,6 +2113,9 @@ namespace Ygo.Engine.Campaign
         public IReadOnlyList<Circuit> All { get; }
         public IReadOnlyList<TagCup> TagCups { get; }
 
+        /// <summary>A character from the roster Parse was given; null when unknown.</summary>
+        public Personality? Character(string id) => null; // R2 stub: part A fills this in
+
         public Circuits(IReadOnlyList<Circuit> circuits, IReadOnlyList<TagCup>? tagCups = null)
         {
             All = circuits;

@@ -37,6 +37,12 @@ namespace Ygo.Engine.Campaign
         /// <summary>The <c>bigevent</c> flag (CALENDAR-SPEC 7.2): set by the caller for a Locals title, a Library cup cleared by this
         /// win, or a Ladder rung first climbed.</summary>
         public bool BigEvent;
+        /// <summary>A circuit's last match (<see cref="CareerMode.Circuit"/>).</summary>
+        public bool Boss; // R2 stub: part A fills this in
+        /// <summary>The opponent's main deck, base codes; tag: the lead's; empty: unknown.</summary>
+        public IReadOnlyList<uint> TheirMain = Array.Empty<uint>(); // R2 stub: part A fills this in
+        /// <summary>You were given the choice (the toss won, or the series' loser) and chose to go second.</summary>
+        public bool ChoseSecond; // R2 stub: part A fills this in
         /// <summary>Set by <see cref="Accomplishments.AfterDuel"/>: this duel is counted; a second call with it counts nothing. Not saved.</summary>
         internal bool Counted;
 

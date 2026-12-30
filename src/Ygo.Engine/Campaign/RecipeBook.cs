@@ -25,6 +25,8 @@ namespace Ygo.Engine.Campaign
         /// <see cref="Circuits.Migrate"/>); the Recipe Book lists it only once unlocked.
         /// </summary>
         public bool Former;
+        /// <summary>Given by a secret: <see cref="Circuit"/> is -1 and <see cref="Where"/> "A gift from Kit".</summary>
+        public bool Gift; // R2 stub: part A fills this in
         public string Key => RecipeBook.Key(Owner.Id, Deck);
     }
 
@@ -59,6 +61,20 @@ namespace Ygo.Engine.Campaign
         /// </summary>
         public static bool OwnsAll(Deck recipe, Profile profile, PrintingIndex printings, ICardDataProvider cards) =>
             AutoDeck.Wants(recipe, Banlist.None, cards).All(w => profile.Collection.Owned(w.Key) >= w.Value);
+
+        /// <summary>The <see cref="Profile.Unlocks"/> key prefix of a gift recipe: "secretrecipe:kit-swordsoul".</summary>
+        public const string GiftPrefix = "secretrecipe:";
+        /// <summary>The band whose prices a gift's packs cost.</summary>
+        public const string GiftBand = "Master";
+
+        /// <summary>Whether a secret gives this deck as a recipe (kit-swordsoul, owner <see cref="TagPartners.ShopRegularId"/>).</summary>
+        public static bool IsGift(string deck) => false; // R2 stub: part A fills this in
+
+        /// <summary>The gift recipes this save has unlocked; <see cref="All"/> doesn't list them.</summary>
+        public static List<Recipe> Gifts(Circuits circuits, Profile profile) => new List<Recipe>(); // R2 stub: part A fills this in
+
+        /// <summary>Unlocks a gift recipe and stamps it; false when it was there.</summary>
+        public static bool GiveGift(Profile profile, string deck) => false; // R2 stub: part A fills this in
 
         /// <summary>Every recipe, once each (by duelist and deck), in the order you meet them.</summary>
         public static List<Recipe> All(Circuits circuits)

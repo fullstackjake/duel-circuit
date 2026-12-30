@@ -14,6 +14,18 @@ namespace Ygo.Engine.Campaign
         public Func<uint, uint> BaseCode = c => c;
         /// <summary><see cref="CardUnlocks.GiveKeepsake"/> with slab 0; null when it gave nothing.</summary>
         public Func<Profile, uint, Rarity, string, CardCopy?> GiveKeepsake = (profile, code, rarity, id) => null;
+        /// <summary>The main decks sold ready to play (starters and structure decks), base codes. Asked for when first needed.</summary>
+        public Func<IReadOnlyList<IReadOnlyList<uint>>> BoxMains = () => Array.Empty<IReadOnlyList<uint>>(); // R2 stub: part A fills this in
+        /// <summary>The starter decks, both editions.</summary>
+        public Func<IReadOnlyList<StarterList>> Starters = () => Array.Empty<StarterList>(); // R2 stub: part A fills this in
+    }
+
+    /// <summary>A starter deck's cards, as <see cref="SecretFacts.Starters"/> gives them.</summary>
+    public sealed class StarterList
+    {
+        public string Name = "";
+        /// <summary>Base codes; <see cref="All"/> is main, extra and side.</summary>
+        public IReadOnlyList<uint> Main = Array.Empty<uint>(), All = Array.Empty<uint>();
     }
 
     /// <summary>
@@ -34,5 +46,14 @@ namespace Ygo.Engine.Campaign
 
         /// <summary>How many are found on this save.</summary>
         public static int FoundCount(Profile profile, Accomplishments data) => data.All.Count(d => d.Hidden && Found(profile, d.Id));
+
+        /// <summary>The starters this save most likely began with: the best match, and any that tie with it; empty when none matches by half.</summary>
+        public static IReadOnlyList<StarterList> StartersOf(Profile profile, SecretFacts facts) => Array.Empty<StarterList>(); // R2 stub: part A fills this in
+
+        /// <summary>Wins in a row with exactly this main deck (base codes); 0 for none.</summary>
+        public static int DeckRun(Profile profile, IEnumerable<uint> baseMain) => 0; // R2 stub: part A fills this in
+
+        /// <summary>Cards two decks share, counting copies.</summary>
+        public static int Shared(IReadOnlyList<uint> a, IReadOnlyList<uint> b) => 0; // R2 stub: part A fills this in
     }
 }

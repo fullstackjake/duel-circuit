@@ -18,6 +18,8 @@ namespace YgoCampaign.Game
         public Action? Concede;
         /// <summary>Whether you may concede now (a duel you're playing, not a lesson).</summary>
         public Func<bool>? CanConcede;
+        /// <summary>A small line under the dialog's text; null or "" for none.</summary>
+        public Func<string?>? ConcedeNote; // R2 stub: part D1 fills this in
 
         private void DeckClicked(int owner)
         {
@@ -65,6 +67,8 @@ namespace YgoCampaign.Game
 
         /// <summary>For checks: whether the dialog is open; clicking your deck; and its Concede button.</summary>
         public bool ConcedeOpen => _concedeDialog != null;
+        /// <summary>For checks: the <see cref="ConcedeNote"/> drawn now.</summary>
+        public string DebugConcedeNote => ""; // R2 stub: part D1 fills this in
         public void DebugDeckClick() => DeckClicked(HumanSeat);
         public void DebugConfirmConcede() { if (_concedeDialog != null) ConfirmConcede(); }
     }

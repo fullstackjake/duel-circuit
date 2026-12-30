@@ -266,6 +266,11 @@ namespace Ygo.Engine.Campaign
             return h;
         }
 
+        /// <summary>The key prefix of a deck's run of wins, one total per main deck; not in <see cref="Keys"/>.</summary>
+        public const string DeckRunPrefix = "deckrun-";
+        /// <summary>"deckrun-" + a main deck's <see cref="Hash"/> in decimal.</summary>
+        public static string DeckRunKey(uint hash) => DeckRunPrefix + hash; // R2 stub: part A fills this in
+
         /// <summary>The save lines (spec 6.1), nothing for a default record. Called by <see cref="Profile.Save"/> after the Road's.</summary>
         public void Write(StringBuilder sb)
         {

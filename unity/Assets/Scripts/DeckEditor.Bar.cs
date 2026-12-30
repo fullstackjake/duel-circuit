@@ -249,6 +249,9 @@ namespace YgoCampaign.Game
             }
         }
 
+        /// <summary>Given the main deck as shown (its codes): a last line for Save's tooltip; null for none.</summary>
+        public Func<IReadOnlyList<uint>, string?>? SaveNote; // R2 stub: part D1 fills this in
+
         /// <summary>Save's tooltip: what it does, then whether there are unsaved changes and whether the deck is built-in.</summary>
         private string SaveTipBody(bool dirty, bool builtIn) =>
             $"Save this deck ({Cmd}+S)." + (dirty ? "\nIt has changes you haven't saved." : "") + (builtIn ? "\nBuilt-in decks are read-only: Save makes your own copy." : "");
