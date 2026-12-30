@@ -17,7 +17,9 @@ namespace YgoCampaign.Game
         /// For checks (`-secretsmutant &lt;name&gt;`): one secrets rule switched off; "" in play. Read here and in this part's screens:
         /// badge (a secret gets a badge), scene (its scenes are dropped), merge (it goes on the Accomplishments card), repeat (a duel
         /// that finds nothing shows the last finds again), title (the Locker names secret titles), spread (a hidden spread counts as
-        /// sealed), paint (the seal and the Found card keep Classic's colours).
+        /// sealed), paint (the seal and the Found card keep Classic's colours), echo (the finisher chip says nothing of their LP); and,
+        /// read as the campaign is made (so -secretscheck sets the name before it), unbindsig, unbindbase, unbindkeep and
+        /// unbindvoice: that one of <see cref="BindSecrets"/>'s four left as the engine has it.
         /// </summary>
         public static string DebugSecretsMutant = "";
 
@@ -35,15 +37,21 @@ namespace YgoCampaign.Game
         /// </summary>
         private void BindSecrets()
         {
-            Voice.SecretFound = id => Profile != null && Secrets.Found(Profile, id);
+            if (!SecretsMutant("unbindvoice")) Voice.SecretFound = id => Profile != null && Secrets.Found(Profile, id);
             if (ReferenceEquals(Career, Accomplishments.Empty)) return;
-            Career.Facts = new SecretFacts
-            {
-                SignatureOf = Unlocks.SignatureOf,
-                BaseCode = code => Ygo.Engine.DeckBuilding.Banlist.BaseCode(code, _cards),
-                GiveKeepsake = (profile, code, rarity, id) => Unlocks.GiveKeepsake(profile, code, rarity, 0, id),
-            };
+            var facts = new SecretFacts();
+            if (!SecretsMutant("unbindsig")) facts.SignatureOf = Unlocks.SignatureOf;
+            if (!SecretsMutant("unbindbase")) facts.BaseCode = code => Ygo.Engine.DeckBuilding.Banlist.BaseCode(code, _cards);
+            if (!SecretsMutant("unbindkeep")) facts.GiveKeepsake = (profile, code, rarity, id) => Unlocks.GiveKeepsake(profile, code, rarity, 0, id);
+            Career.Facts = facts;
         }
+
+        /// <summary>For checks: the signature card the secrets' finisher rule compares with, through the bound facts (0: none, or unbound).</summary>
+        public uint DebugSecretSignature(string character) => Career.Facts.SignatureOf(character);
+        /// <summary>For checks: a card's base code through the bound facts (an alternate art's own code: unbound).</summary>
+        public uint DebugSecretBaseCode(uint code) => Career.Facts.BaseCode(code);
+        /// <summary>For checks: what the shop's voice hears of a secret (null: unbound).</summary>
+        public bool? DebugSecretVoice(string id) => Voice.SecretFound?.Invoke(id);
 
         // ---- The seal and the Found card ---------------------------------------------------------------------------------
 
@@ -114,12 +122,6 @@ namespace YgoCampaign.Game
 
         // ---- The finisher chip's echo (Exact Change's hint) --------------------------------------------------------------
 
-        /// <summary>
-        /// Their LP just before the last damage they took in the duel being played (0: none yet). The duel sets it from its board
-        /// (DuelController.WatchTheirLp): <see cref="DuelStats"/> keeps the last hit's amount, not what it hit.
-        /// </summary>
-        public int TheirLpBeforeHit;
-
         /// <summary>The most a last hit may overshoot by for the results to say so.</summary>
         private const int NearMiss = 300;
 
@@ -129,10 +131,10 @@ namespace YgoCampaign.Game
         /// <summary>A one-on-one win whose last hit overshot their LP by 1 to 300, while Exact Change is still to find.</summary>
         private string FinisherEcho(DuelStats? stats, CareerDuelContext? context)
         {
-            if (Profile == null || stats == null || context == null || context.Winner != 0 || context.Tag || stats.LastHit <= 0 || TheirLpBeforeHit <= 0) return "";
-            int over = stats.LastHit - TheirLpBeforeHit;
+            if (SecretsMutant("echo") || Profile == null || stats == null || context == null || context.Winner != 0 || context.Tag || stats.LpBeforeLastHit <= 0) return "";
+            int over = stats.LastHit - stats.LpBeforeLastHit;
             bool open = Career.Find("exact-change") is AccDef { Hidden: true } d && !Secrets.Found(Profile, d.Id);
-            return open && over >= 1 && over <= NearMiss ? $"(they had {TheirLpBeforeHit:N0})" : "";
+            return open && over >= 1 && over <= NearMiss ? $"(they had {stats.LpBeforeLastHit:N0})" : "";
         }
 
         // ---- F12 ---------------------------------------------------------------------------------------------------------

@@ -8,15 +8,19 @@ using UnityEngine;
 using UnityEngine.UI;
 using Ygo.Engine;
 using Ygo.Engine.Campaign;
+using Ygo.Engine.DeckBuilding;
+using Ygo.Engine.Data;
 using CareerDuelContext = Ygo.Engine.Campaign.DuelContext;
 
 namespace YgoCampaign.Game
 {
     /// <summary>
-    /// `-secretscheck &lt;folder&gt;` (absolute; with -mods &lt;a fresh empty folder&gt;; docs/dev/SECRETS-R1-SPEC-2026-12-29.md 3.6, rows 1-8, and 9): the
+    /// `-secretscheck &lt;folder&gt;` (absolute; with -mods &lt;a fresh empty folder&gt;; docs/dev/SECRETS-R1-SPEC-2026-12-29.md 3.6, rows 1-8, and 9-14): the
     /// duel secrets in the game, on scratch saves: the seal, the Found card, the scenes, the book, the Locker, the keepsake's words,
-    /// the Album's hidden spread, the F12 page, three window sizes, two palettes and the Road's result line. The duels of rows 1 to 3 are recorded with
-    /// hand-made stats and shown through the real results path (BeginCampaignResults); row 6 plays into a real campaign duel.
+    /// the Album's hidden spread, the F12 page, three window sizes, two palettes, the Road's and the Capsule's result lines, the
+    /// bindings the engine's rules read, a real duel's context, the finisher chip's words and the turn cap. The duels of rows 1 to 3 are recorded with
+    /// hand-made stats and shown through the real results path (BeginCampaignResults); rows 6, 11 and 14 play real campaign duels to
+    /// your first decision (11 and 14 then end them as your win, through the real settle).
     /// `-secretsmutant &lt;name&gt;` (<see cref="SecretsMutants"/>) switches one rule off, so its own row must fail; an unknown name
     /// fails the run. Lines: "secrets check: ok/FAIL &lt;row&gt;. ...".
     /// </summary>
@@ -26,7 +30,8 @@ namespace YgoCampaign.Game
         private static readonly (string name, int row)[] SecretsMutants =
         {
             ("badge", 1), ("scene", 1), ("count", 1), ("merge", 2), ("title", 2), ("repeat", 3), ("gusword", 4), ("spread", 5), ("devlock", 6),
-            ("long", 7), ("paint", 8), ("roadname", 9),
+            ("long", 7), ("overlap", 7), ("paint", 8), ("roadname", 9), ("unbindsig", 10), ("unbindbase", 10), ("unbindvoice", 10), ("unbindkeep", 4),
+            ("context", 11), ("capsulename", 12), ("echo", 13), ("turncap", 14),
         };
 
         /// <summary>The seal's tooltip, all that the results say of a find.</summary>
@@ -132,25 +137,25 @@ namespace YgoCampaign.Game
                 new DuelTally(_cardPack) { FirstPlayer = 0, Turns = 9, Winner = winner, BiggestHit = bighit, MostDamageInATurn = bighit, DamageTaken = 8000 - endLp, LowestLp = endLp }, _cardPack)
                 { Monsters = 3, EffectMonsters = 3, Summons = 3, Attacks = 4, Dealt = 8000, LowestLpDamage = endLp, EndLp = endLp, LastHit = bighit };
             // A duel's result recorded as its end records it (the match, the Career, the save); not a played duel.
-            (DuelReward reward, int shop) Settle(DuelStats stats, int winner)
+            (DuelReward reward, int shop) Settle(DuelStats stats, int winner, string? against = null, bool tag = false)
             {
                 var p = _campaign.Profile!;
                 int shopBefore = circuits.ShopYear(p);
                 var reward = circuits.Record(p, 0, matchAt, winner);
                 var ctx = new CareerDuelContext
                 {
-                    Mode = CareerMode.Circuit, End = DuelEnd.Natural, Winner = winner, Opponent = circuits.All[0].Matches[matchAt].Character.Id, Reward = reward,
+                    Mode = CareerMode.Circuit, End = DuelEnd.Natural, Winner = winner, Opponent = against ?? circuits.All[0].Matches[matchAt].Character.Id, Tag = tag, Reward = reward,
                     DeckName = p.Deck, MainDeck = _library.Load(p.Deck).Main.ToList(),
                 };
-                _campaign.AfterDuel(reward, circuits.All[0].Band, stats.Tally, false, false, ctx, stats);
+                _campaign.AfterDuel(reward, circuits.All[0].Band, stats.Tally, false, tag, ctx, stats);
                 _campaign.Save();
                 return (reward, shopBefore);
             }
             // A win, to its results screen with the count-up played out.
-            IEnumerator Win(DuelStats stats)
+            IEnumerator Win(DuelStats stats, string? against = null, bool tag = false)
             {
                 CampaignScenes.DebugSkipUnlockCards = false;
-                var (reward, shop) = Settle(stats, 0);
+                var (reward, shop) = Settle(stats, 0, against, tag);
                 _campaignScreen.Close();
                 _campaignMatch = (0, matchAt);
                 _pickDeck[0] = _campaign.Profile!.Deck;
@@ -527,6 +532,12 @@ namespace YgoCampaign.Game
                     bool clear = seal != null && _scenes.DebugBadges.Count == 3 && _scenes.DebugBadgeMore.Length > 0 && SealClear(seal);
                     if (!clear) over.Add($"{h}: the seal is missing or touches the badges ({Badges()})");
                     right &= clear;
+                    // "×2" on the seal's left, clear of it (and of the badges beyond).
+                    var times = _scenes.DebugSealCountText;
+                    if (times != null && seal != null && mutant == "overlap") times.position += (Vector3)(SecretsRect(seal).center - WordsRect(times).center);
+                    bool apart = times != null && seal != null && _scenes.DebugSealCount == "×2" && !WordsRect(times).Overlaps(SecretsRect(seal)) && SealClear(times, words: true);
+                    if (!apart) over.Add($"{h}: \"{_scenes.DebugSealCount}\" is missing or touches the seal or a badge");
+                    right &= apart;
                     if (seal != null) Fits($"{h} seal", seal.parent);
                     _scenes.Close();
                     // The Found card with one, three and four names.
@@ -684,10 +695,7 @@ namespace YgoCampaign.Game
                     _watching = null;
                     _stats = stats;
                     _campaignScreen.Close();
-                    // (The line's own filter is in DuelController.Road.cs, which has no mutant: this one makes the find an ordinary entry.)
-                    secret.Hidden = mutant != "roadname";
-                    try { FinishRoadDuel(); }
-                    finally { secret.Hidden = true; }
+                    FinishRoadDuel();
                     (_runner, _board, _stats) = (runner, board, stats0);
                     yield return Until(() => _campaignScreen.RoadShown && _campaignScreen.RoadPanel == "result", 6);
                     yield return Shot("road-result");
@@ -698,6 +706,268 @@ namespace YgoCampaign.Game
                     _campaignScreen.HideRoad();
                 }
                 else Report(9, $"no road run to play (open {road.IsOpen(p)}, started {started}, phase {p.Road.Active?.Phase})", false);
+            }
+
+            // ---- 12. A secret found in the Time Capsule isn't named on its result line --------------------------------------------------------
+            {
+                var p = NewSave();
+                p.LibraryOpen = true;
+                DebugSetDp(p, 100_000);
+                Story.MarkSeen(p, _story.Scenes.First(s => s.Trigger == Secrets.FirstEvent));
+                var data = _campaign.Capsules;
+                var box = data.Open.FirstOrDefault();
+                CapsuleRun? sitting = null;
+                if (box != null && CapsulePlay.Shelf(p, data, box.Id, 0).FirstOrDefault() is CapsuleLabel label) sitting = CapsulePlay.Start(p, data, box.Id, label.Pool, 0);
+                if (sitting != null)
+                {
+                    for (int guard = 0; guard < 60 && sitting.Phase == CapsulePhase.Open; guard++) CapsulePlay.RevealPack(p.Capsule);
+                    CapsulePlay.SetDeck(p.Capsule, CapsulePlay.AutoBuild(p.Capsule, _cardPack!), _cardPack!);
+                    CapsulePlay.ToSeat(p.Capsule);
+                    CapsulePlay.BeginDuel(p.Capsule, data);
+                }
+                _campaign.Save();
+                if (sitting != null && p.Capsule.Live is string token)
+                {
+                    // FinishCapsuleDuel with hand-made stats, as row 9.
+                    var seat = _campaign.CapsuleNextSeat();
+                    var stats = Stats(bighit: 3200);
+                    stats.LastHit = 900;
+                    stats.ExactFinish = true;
+                    var secret = acc.Find("exact-change")!;
+                    var (runner, board, stats0) = (_runner, _board, _stats);
+                    _runner = null;
+                    _capsuleDuel = new CapsuleDuel { Opponent = seat.Opponent, LiveKey = token, Box = box!.Id, Round = sitting.Round, Pool = seat.Pool, IsGus = seat.IsGus, Title = "check" };
+                    _board = new BoardState { Winner = 0 };
+                    _watching = null;
+                    _stats = stats;
+                    _campaignScreen.Close();
+                    FinishCapsuleDuel();
+                    (_runner, _board, _stats) = (runner, board, stats0);
+                    yield return Until(() => _campaignScreen.CapsuleShown && _campaignScreen.CapsuleRows.Any(x => x.StartsWith("result |")), 6);
+                    yield return Shot("capsule-result");
+                    string line = string.Join(" / ", _campaignScreen.CapsuleRows.Where(x => x.StartsWith("result |")));
+                    Report(12, $"a Time Capsule win that found Exact Change ({Secrets.Found(p, secret.Id)}): its panel [{line}] names Heavy Hitter and not the secret; {_campaign.PendingUnlocks.Count(c => c.Kind == UnlockKind.Secret)} Found card waits",
+                        Secrets.Found(p, secret.Id) && line.Contains("Accomplished: Heavy Hitter") && !line.Contains(secret.Name) && _campaign.PendingUnlocks.Count(c => c.Kind == UnlockKind.Secret) == 1);
+                    _capsuleDuel = null;
+                    _campaignScreen.Close();
+                }
+                else Report(12, $"no capsule to sit at (box {box?.Id ?? "none"}, sitting {sitting != null}, live {p.Capsule.Live})", false);
+            }
+
+            // ---- 10. The bindings: the engine's rules read the game's signatures and base codes, the shop's voice the finds ------------------
+            {
+                NewSave();
+                _campaign.DebugReload();
+                var p = _campaign.Profile!;
+                p.ShopVisits = 5; // (past the first visit's own line)
+                uint vera = _campaign.Unlocks.SignatureOf("vera"), hollis = _campaign.Unlocks.SignatureOf("hollis");
+                Report(10, $"the signatures the finisher rule reads: Vera's {_campaign.DebugSecretSignature("vera")} (the game's {vera}), Hollis's {_campaign.DebugSecretSignature("hollis")} ({hollis})",
+                    vera != 0 && hollis != 0 && _campaign.DebugSecretSignature("vera") == vera && _campaign.DebugSecretSignature("hollis") == hollis);
+                var other = _cardPack!.All.First(c => c.Alias != 0 && _cardPack!.Get(c.Alias) != null);
+                Report(10, $"an alternate art's base code: {other.Code} reads as {_campaign.DebugSecretBaseCode(other.Code)}, want {other.Alias}", _campaign.DebugSecretBaseCode(other.Code) == other.Alias);
+
+                // Vera's by another art of her card when it has one, so the find needs both bindings.
+                uint Art(uint code) => _cardPack!.All.FirstOrDefault(c => c.Alias == code)?.Code ?? code;
+                foreach (var (id, against, code) in new[] { ("keychain", "vera", Art(vera)), ("patience-weapon", (string?)null, hollis) })
+                {
+                    var def = acc.All.First(d => d.Hidden && d.Id == id);
+                    var stats = Stats();
+                    stats.Tally.FinisherCode = code;
+                    stats.Tally.Finisher = DuelTally.Finish.Effect;
+                    bool before = Secrets.Found(p, id);
+                    yield return Win(stats, against);
+                    int seals = Seals().Count;
+                    yield return Shot($"signature-{id}");
+                    _scenes.Close();
+                    _campaign.PendingUnlocks.Clear();
+                    _campaign.TakeQueuedStory();
+                    Report(10, $"{def.Name}, a win finished by {_cardPack!.Get(code)?.Name} ({code}{(code == vera || code == hollis ? "" : ", another art")}): found before {before}, after {Secrets.Found(p, id)}, {seals} seal", !before && Secrets.Found(p, id) && seals == 1);
+                }
+
+                // Every footer line the shop would say, over more visits than there are lines.
+                const string hint = "Fifth time's the charm";
+                bool Heard() => Enumerable.Range(0, 400).Select(_ => _campaign.Voice.Footer(p, circuits, Array.Empty<int>())?.Text ?? "").ToList().Any(t => t.Contains(hint));
+                bool? told0 = _campaign.DebugSecretVoice("stubborn");
+                bool heard0 = Heard();
+                _campaign.DebugFindSecret("stubborn");
+                _campaign.PendingUnlocks.Clear();
+                _campaign.TakeQueuedStory();
+                bool? told1 = _campaign.DebugSecretVoice("stubborn");
+                bool heard1 = Heard();
+                Report(10, $"Gus's hint \"{hint}...\": before its secret is found the shop says it {heard0} (told {told0?.ToString() ?? "nothing"}), after {heard1} (told {told1?.ToString() ?? "nothing"})",
+                    told0 == false && heard0 && told1 == true && !heard1);
+            }
+
+            // ---- 13. The finisher chip: "(they had N)", and "Their <card>" ---------------------------------------------------------------------
+            {
+                var p = NewSave();
+                uint card = _campaign.Unlocks.SignatureOf("old-gus");
+                string name = _cardPack!.Get(card)?.Name ?? "";
+                var said = new List<string>();
+                bool right = name.Length > 0;
+                string near = $"(they had {2300:N0})";
+                foreach (var (what, hit, tag, found, theirs, effect, chipWant, echoWant) in new[]
+                {
+                    ("exact", 2300, false, false, false, false, name, ""),
+                    ("200 over", 2500, false, false, false, false, $"{name} {near}", near),
+                    ("300 over", 2600, false, false, false, false, $"{name} {near}", near),
+                    ("301 over", 2601, false, false, false, false, name, ""),
+                    ("200 over in a tag duel", 2500, true, false, false, false, name, ""),
+                    ("exact by an effect", 2300, false, false, false, true, $"Burn: {name}", ""),
+                    ("exact by their card", 2300, false, false, true, false, $"Their {name}", ""),
+                    ("exact by their card's effect", 2300, false, false, true, true, $"Their {name}", ""),
+                    ("200 over, Exact Change found", 2500, false, true, false, false, name, ""),
+                })
+                {
+                    if (found) p.Career.Earned["exact-change"] = new AccRecord { Id = "exact-change", Times = 1, First = "2026-12-03" };
+                    var stats = Stats(bighit: hit);
+                    stats.LpBeforeLastHit = 2300;
+                    stats.ExactFinish = hit == 2300;
+                    stats.Tally.FinisherCode = card;
+                    stats.Tally.FinisherTheirs = theirs;
+                    stats.Tally.Finisher = effect ? DuelTally.Finish.Effect : DuelTally.Finish.Battle;
+                    yield return Win(stats, tag: tag);
+                    if (!found && (hit == 2500 && !tag || theirs && !effect)) yield return Shot(theirs ? "finisher-theirs" : "finisher-near");
+                    string chip = _scenes.DebugFacts.FirstOrDefault(f => f.label == "FINISHER").value ?? "(no chip)", echo = _scenes.LastResults?.FinisherEcho ?? "(no results)";
+                    bool ok = chip == chipWant && echo == echoWant && Secrets.Found(p, "exact-change") == found;
+                    said.Add($"{what} \"{chip}\"{(ok ? "" : $" WRONG (want \"{chipWant}\", echo \"{echo}\")")}");
+                    right &= ok;
+                    _scenes.Close();
+                    _campaign.PendingUnlocks.Clear();
+                    _campaign.TakeQueuedStory();
+                }
+                Report(13, $"the finisher chip on their last 2,300 LP: {string.Join("; ", said)}", right);
+            }
+
+            // ---- 11 and 14. Real duels, ended as your win: the context their settle gives the Career; the turn cap finds nothing --------------
+            {
+                var p = NewSave();
+                CampaignScenes.DebugSkipUnlockCards = false;
+                foreach (var lesson in ChainLessons.All) p.Seen.Add(lesson.SeenKey);
+                // The deck you play, grown to 60 cards by more copies of its own (owned, and legal where the duels are).
+                var deck = _library.Load(p.Deck);
+                foreach (var code in deck.Main.Select(c => Banlist.BaseCode(c, _cardPack!)).Distinct().ToList())
+                    for (int have = p.Collection.Count(code); have < 3; have++)
+                        p.Collection.Insert(new CardCopy { Code = code, Rarity = Rarity.Common, Grade = 8, Id = p.Collection.NextId++, Source = CopySource.Pack, Paid = 10 });
+                foreach (var code in deck.Main.Distinct().ToList())
+                    while (deck.Main.Count < 60)
+                    {
+                        deck.Main.Add(code);
+                        if (_campaign.Problems(deck, 0).Count == 0) continue;
+                        deck.Main.Remove(code);
+                        break;
+                    }
+                _library.Save(deck);
+                p.Career.Earned["first-page"] = new AccRecord { Id = "first-page", Times = 1, First = "2026-12-03" };
+                p.Wins["goat-control"] = 1;
+                p.TagPartner = "goat-control";
+                _campaign.Save();
+                var main = deck.Main.Select(c => Banlist.BaseCode(c, _cardPack!)).OrderBy(c => c).ToList();
+                bool Mine(CareerDuelContext c) => c.MainDeck.OrderBy(x => x).SequenceEqual(main);
+                string Told(CareerDuelContext? c) => c == null ? "none" : $"{c.Mode} {c.End} vs \"{c.Opponent}\"{(c.Tag ? $" tag with \"{c.Partner}\"" : "")}, {c.MainDeck.Count} cards";
+                bool Is(CareerDuelContext? c, CareerMode mode, string opponent, bool tag, string partner) => c != null && c.Mode == mode && c.Opponent == opponent && c.Tag == tag && c.Partner == partner && Mine(c);
+
+                CareerDuelContext? mid = null, last = null;
+                bool live = false;
+                int sealsNow = 0, cardsNow = 0;
+                // From a versus's door to your first decision, then the duel ends as your win for this reason (0: as LP would).
+                IEnumerator RealWin(Action door, byte reason, string shot, Action? spoil = null)
+                {
+                    bool AtYourTurn() => _runner != null && !_runner.IsFinished && _runner.IsWaiting && _runner.WaitingFor == 0 && _human?.Current != null;
+                    _scenes.Close();
+                    _campaign.PendingUnlocks.Clear();
+                    _campaign.TakeQueuedStory();
+                    _paused = false;
+                    UpdateControls();
+                    mid = last = null;
+                    live = false;
+                    sealsNow = cardsNow = -1;
+                    _scenes.LastResults = null;
+                    door();
+                    // (A scene before the versus is read through, as -careercheck does.)
+                    for (float until = Time.realtimeSinceStartup + 12; !(_scenes.IsOpen && _scenes.Buttons.ContainsKey("Duel!")) && Time.realtimeSinceStartup < until;)
+                    {
+                        if (_storyScreen.IsOpen) _storyScreen.DebugAdvance();
+                        yield return Frames(3);
+                    }
+                    if (!_scenes.Buttons.TryGetValue("Duel!", out var go))
+                    {
+                        Debug.Log($"secrets check: ({shot}: no versus; scenes {_scenes.IsOpen} [{string.Join(", ", _scenes.Buttons.Keys)}], story {_storyScreen.IsOpen}, campaign {_campaignScreen.IsOpen})");
+                        yield break;
+                    }
+                    go();
+                    yield return Frames(3);
+                    yield return Until(AtYourTurn, 120);
+                    live = AtYourTurn();
+                    if (!live)
+                    {
+                        Debug.Log($"secrets check: ({shot}: no decision of yours; runner {(_runner == null ? "none" : _runner.IsFinished ? "finished" : _runner.IsWaiting ? $"waiting for {_runner.WaitingFor}" : "running")}, story {_storyScreen.IsOpen}, scenes {_scenes.IsOpen})");
+                        yield return Shot(shot + "-stuck");
+                        yield break;
+                    }
+                    mid = TableContext();
+                    spoil?.Invoke();
+                    _runner!.Concede(1, reason);
+                    _view.ShowChoices(null, false);
+                    _paused = false;
+                    _answerReady = true;
+                    yield return Until(() => _announcedResult, 20);
+                    yield return Until(() => _scenes.LastResults != null && _scenes.IsOpen, 10);
+                    _scenes.DebugFinishCountUp();
+                    yield return Frames(4);
+                    last = _campaign.DebugLastContext;
+                    sealsNow = Seals().Count;
+                    cardsNow = _scenes.LastResults?.Cards.Count(c => c.Kind == UnlockKind.Secret) ?? -1;
+                    yield return Shot(shot);
+                }
+
+                string rival = circuits.All[0].Matches[matchAt].Character.Id;
+                yield return RealWin(() => { _campaignScreen.Open(); _campaignScreen.DebugTryDuel(0, matchAt); }, 0, "real-circuit");
+                Report(11, $"a real circuit duel (live {live}) with your {main.Count}-card deck: at your decision {Told(mid)}; settled {Told(last)}",
+                    live && main.Count == 60 && Is(mid, CareerMode.Circuit, rival, false, "") && Is(last, CareerMode.Circuit, rival, false, "") && last!.Winner == 0 && last.End == DuelEnd.Natural);
+
+                var ines = _campaign.Guests.All.First(g => g.Character.Id == "ines");
+                // ("repeat" shows old finds after any duel that finds nothing, this one too: that rule is row 3's, so it rests here.)
+                if (mutant == "repeat") CampaignState.DebugSecretsMutant = "";
+                yield return RealWin(() => { _campaignScreen.Close(); GuestVersus(ines, false); }, mutant == "turncap" ? (byte)0 : DuelRunner.ReasonTurnCap, "real-turn-cap");
+                Report(14, $"a real guest duel won at the turn cap (live {live}; {Told(last)}, winner {last?.Winner}), Sixty Cards met but for the end: found {Secrets.Found(p, "sixty-cards")}, {sealsNow} seals, {cardsNow} Found cards",
+                    live && last != null && last.Winner == 0 && last.End == DuelEnd.TurnCap && last.Opponent == "ines" && last.MainDeck.Count == 60 && !Secrets.Found(p, "sixty-cards") && sealsNow == 0 && cardsNow == 0);
+                CampaignState.DebugSecretsMutant = mutant;
+                p.Career.Earned.Remove("sixty-cards"); // (the mutant's find is not the next row's)
+
+                yield return RealWin(() => GuestVersus(ines, false), 0, "real-guest", () => { if (mutant == "context") _recording!.Decks[0].Main.RemoveAt(0); });
+                Report(11, $"a real guest duel (live {live}): settled {Told(last)}; Sixty Cards found {Secrets.Found(p, "sixty-cards")}, {sealsNow} seal, {cardsNow} Found card",
+                    live && Is(last, CareerMode.Guest, "ines", false, "") && last!.End == DuelEnd.Natural && Secrets.Found(p, "sixty-cards") && sealsNow == 1 && cardsNow == 1);
+                if (!Secrets.Found(p, "sixty-cards")) p.Career.Earned["sixty-cards"] = new AccRecord { Id = "sixty-cards", Times = 1, First = "2026-12-03" };
+
+                p.MatchWins[GuestList.Key(ines, true)] = 1; // (the tag duel's milestone)
+                yield return RealWin(() => GuestVersus(ines, true), 0, "real-guest-tag");
+                Report(11, $"a real guest tag duel (live {live}): settled {Told(last)}; The Last Line found {Secrets.Found(p, "last-line")}, {sealsNow} seal, {cardsNow} Found card",
+                    live && Is(last, CareerMode.Guest, "ines", true, "goat-control") && last!.End == DuelEnd.Natural && Secrets.Found(p, "last-line") && sealsNow == 1 && cardsNow == 1);
+
+                // The first Tag Cup's first match, everything before it won.
+                for (int c = 0; c < circuits.All.Count; c++)
+                    for (int m = 0; m < circuits.All[c].Matches.Count; m++) p.MatchWins[Profile.MatchKey(c, m)] = 1;
+                foreach (var m in circuits.All.SelectMany(c => c.Matches)) p.Wins[m.Character.Id] = 1;
+                _campaign.Save();
+                string partnerShown = "", screenSaid = "";
+                var (lead, _) = circuits.TagCups[0].Matches[0];
+                CampaignState.WeekdayOverride = 4; // (an unwon Tag Night match starts on Fridays only)
+                try
+                {
+                    _scenes.Close();
+                    _campaignScreen.Open();
+                    _campaignScreen.DebugShowTagCup(0);
+                    yield return new WaitForSecondsRealtime(0.3f);
+                    partnerShown = _campaignScreen.DebugPickPartner("goat-control").partner;
+                    yield return RealWin(() => screenSaid = Plain(_campaignScreen.DebugTryTagDuel(0, 0) ?? ""), 0, "real-tag");
+                }
+                finally { CampaignState.WeekdayOverride = null; }
+                Report(11, $"a real tag cup duel (live {live}, partner shown \"{partnerShown}\"{(screenSaid.Length > 0 ? $", the screen said \"{screenSaid}\"" : "")}): at your decision {Told(mid)}; settled {Told(last)}",
+                    live && Is(mid, CareerMode.Tag, lead.Character.Id, true, "goat-control") && Is(last, CareerMode.Tag, lead.Character.Id, true, "goat-control") && last!.Winner == 0 && last.End == DuelEnd.Natural);
+                _scenes.Close();
+                _paused = true;
+                UpdateControls();
             }
 
             // ---- What the rows read -------------------------------------------------------------------------------------------------------------
@@ -731,9 +1001,9 @@ namespace YgoCampaign.Game
                 return new CampaignScenes.Results { Won = true, Headline = "Victory!", Speaker = "Check", TotalDp = _campaign.Profile!.Dp, Cards = new List<UnlockCard>(), Career = made };
             }
             // No badge's disc under the seal: the badges' hovers against its box.
-            bool SealClear(RectTransform seal)
+            bool SealClear(RectTransform seal, bool words = false)
             {
-                var box = SecretsRect(seal);
+                var box = words ? WordsRect(seal) : SecretsRect(seal);
                 var names = _scenes.DebugBadges.Select(b => b.name).ToList();
                 var discs = GetComponentsInChildren<TipOnHover>(false).Where(t => names.Contains(t.Title)).ToList();
                 return discs.Count == names.Count && discs.All(d => !SecretsRect((RectTransform)d.transform).Overlaps(box));
@@ -751,6 +1021,14 @@ namespace YgoCampaign.Game
 
         private static bool Close(Color a, Color b) =>
             Mathf.Abs(a.r - b.r) < 0.004f && Mathf.Abs(a.g - b.g) < 0.004f && Mathf.Abs(a.b - b.b) < 0.004f && Mathf.Abs(a.a - b.a) < 0.004f;
+
+        /// <summary>A right-aligned one-line text's letters on the screen, not the box it's given.</summary>
+        private static Rect WordsRect(RectTransform rt)
+        {
+            var box = SecretsRect(rt);
+            float wide = Mathf.Min(box.width, rt.GetComponent<Text>().preferredWidth * rt.lossyScale.x);
+            return Rect.MinMaxRect(box.xMax - wide, box.yMin, box.xMax, box.yMax);
+        }
 
         private static Rect SecretsRect(RectTransform rt)
         {

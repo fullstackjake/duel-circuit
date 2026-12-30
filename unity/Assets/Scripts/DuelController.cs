@@ -502,6 +502,9 @@ namespace YgoCampaign.Game
             Loaded(0.44f, "sounds created");
             yield return null;
             if (ThrowStepMutant) throw new InvalidOperationException("-startupmutant throwstep: a launch step threw on purpose");
+            // (The bindings a secrets mutant leaves out are made with the campaign, before -secretscheck starts.)
+            if (Array.IndexOf(Environment.GetCommandLineArgs(), "-secretscheck") >= 0 && Array.IndexOf(Environment.GetCommandLineArgs(), "-secretsmutant") is int sm && sm >= 0
+                && sm + 1 < Environment.GetCommandLineArgs().Length) CampaignState.DebugSecretsMutant = Environment.GetCommandLineArgs()[sm + 1];
             _campaign = new CampaignState(modsRoot, Path.Combine(FindDataFolder("campaign", "campaign"), "circuits.txt"),
                 _cardPack, CardFoil.Printings, _library, _roster, banlists);
             StartupLog.Mark("campaign and save loaded");
@@ -2860,8 +2863,6 @@ namespace YgoCampaign.Game
             _turnCap = alleyTable != null || alleyBracket || _showDuel?.Kind == "exhibition" ? TurnCap.Attach(_runner, _duel, _alleyTurnCapOverride) : null;
             _view.TurnCapLast = _turnCap?.LastTurn ?? 0;
             if (_lessonJudge != null) _runner.MessageReceived += _lessonJudge.Handle;
-            _campaign.TheirLpBeforeHit = 0;
-            if (_tally != null) _runner.MessageReceived += WatchTheirLp; // before the board counts the hit
             WatchMessages();
             if (_tally != null) _runner.MessageReceived += _tally.Observe;
             // Gus's Scorebook: your plays in your own campaign or road duel, after the tally and the tag seats (DuelController.Career).
@@ -3113,12 +3114,14 @@ namespace YgoCampaign.Game
             yield return new WaitForSecondsRealtime(0.4f);
         }
 
-        /// <summary>Their LP as a hit lands, for the results' finisher chip (<see cref="CampaignState.TheirLpBeforeHit"/>): the board's, which hasn't counted this hit yet.</summary>
-        private void WatchTheirLp(byte[] message)
-        {
-            if (message.Length > 1 && message[0] == Msg.Damage && message[1] == 1 && _board.Players[1].LifePoints > 0)
-                _campaign.TheirLpBeforeHit = _board.Players[1].LifePoints;
-        }
+        /// <summary>
+        /// The Career's context of the tag cup's or circuit's duel at the table, as its end settles it (null for any other duel).
+        /// -secretscheck also reads it mid-duel, with no reward: who sits across, your partner, tag, your deck in base codes.
+        /// </summary>
+        private Ygo.Engine.Campaign.DuelContext? TableContext(DuelReward? reward = null) =>
+            _campaignTag is { } ct ? CareerContext(CareerMode.Tag, reward, _players[1].Id, _campaign.IsLoanerDeck(_tag?.Decks.ElementAtOrDefault(0) ?? ""), ct.partner)
+            : _campaignMatch is { } cm ? CareerContext(CareerMode.Circuit, reward, _campaign.Circuits.All[cm.circuit].Matches[cm.match].Character.Id, _campaign.IsLoanerDeck(_pickDeck[0]))
+            : null;
 
         /// <summary>The board, log, and animations listen to every core message.</summary>
         private void WatchMessages()
@@ -7486,7 +7489,7 @@ namespace YgoCampaign.Game
                     loaner: TeamHasLoaner(_tag, ""), conceded: Conceded);
                 _campaign.EndLiveDuel();
                 _campaign.AfterDuel(tagReward, "", _tally, TeamHasLoaner(_tag, ""), tag: true,
-                    CareerContext(CareerMode.Tag, tagReward, _players[1].Id, _campaign.IsLoanerDeck(_tag?.Decks.ElementAtOrDefault(0) ?? ""), ct.partner), _stats,
+                    TableContext(tagReward), _stats,
                     dayEvent: CalendarEvents.ForTag(_campaign.Circuits, ct.cup, tagUnwon));
                 _campaign.Save();
                 BeginTagResults(ct.cup, ct.match, tagReward, _board.Winner, ct.partner, _tally);
@@ -7556,7 +7559,7 @@ namespace YgoCampaign.Game
                 bool libraryOpened = _campaign.Library.Open(_campaign.Profile, _campaign.Circuits);
                 // A one-on-one circuit duel: its band's bounties count too.
                 _campaign.AfterDuel(reward, _campaign.Circuits.All[cm.circuit].Band, _tally, _campaign.IsLoanerDeck(_pickDeck[0]), tag: false,
-                    CareerContext(CareerMode.Circuit, reward, opponent.Id, _campaign.IsLoanerDeck(_pickDeck[0])), _stats);
+                    TableContext(reward), _stats);
                 _campaign.Save();
                 BeginCampaignResults(cm.circuit, cm.match, reward, shopBefore, _board.Winner, libraryOpened, _tally);
                 var headline = _board.Winner > 1 ? "Draw!" : _board.Winner == 0 ? "You win!" : $"{opponent.Name} wins!";

@@ -19,8 +19,8 @@ public static class SecretsTest
     public static readonly string[] Breaks = { "data", "grammar", "edges", "once", "losses", "keepsake", "save", "listing", "triggers", "guard" };
 
     internal const uint MysticalElf = 15025844;
-    /// <summary>A card that is nobody's signature: the near misses' finisher.</summary>
-    private const uint OtherFinisher = 91152256;
+    /// <summary>Celtic Guardian, a card that is nobody's signature: the near misses' finisher; and a monster bigger than Gearfried.</summary>
+    private const uint OtherFinisher = 91152256, BlueEyes = 89631139;
 
     /// <summary>Section 2's table: id, name, need, tag, pays, find.</summary>
     internal static readonly (string id, string name, string need, bool tag, string pays, string find)[] Table =
@@ -41,6 +41,25 @@ public static class SecretsTest
         ("overkill", "Overkill", "won bighit>=20000", false, "tokens:1", "few"),
     };
 
+    /// <summary>The spec's text: column (SECRETS-SPEC-2026-12-01.md 3.2), unchanged by R1.</summary>
+    private static readonly (string id, string text)[] TextTable =
+    {
+        ("second-cup", "Win a match whose last result was your loss"),
+        ("plain-truth", "Win after playing five monsters, every one a Normal Monster"),
+        ("fortress", "Beat Gus without declaring a single attack"),
+        ("keychain", "Beat Vera with her own Gearfried the Swordmaster"),
+        ("patience-weapon", "Win with Wave-Motion Cannon's damage"),
+        ("exact-change", "Win with a last hit of 1,000 or less that matched their LP"),
+        ("one-to-spare", "Win with exactly 1 LP left"),
+        ("stubborn", "Win a match after losing it five times in a row"),
+        ("thousand-cuts", "Win after dealing 8,000 damage with no hit over 500"),
+        ("first-page", "Beat Gus after you've beaten Ines"),
+        ("sixty-cards", "Beat Ines with a sixty-card deck"),
+        ("last-line", "With Wren as your partner, beat Ines and Gus"),
+        ("four-hours", "Beat Shepherd Wren in a duel of 30 turns or more"),
+        ("overkill", "Win after landing one hit of 20,000 damage or more"),
+    };
+
     private static readonly (string id, string text)[] TitleTable =
         { ("one-to-spare", "One to Spare"), ("stubborn", "Stubborn"), ("thousand-cuts", "Thousand Cuts"), ("four-hours", "Four Hours") };
 
@@ -53,6 +72,83 @@ public static class SecretsTest
     };
 
     private static readonly string[] HintIds = { "plain-truth", "exact-change", "one-to-spare", "stubborn", "thousand-cuts", "first-page" };
+
+    /// <summary>
+    /// The shop's lines as they were numbered before the secrets (ef9944c: shop.txt, then shop-hours.txt merged): per hook, four hex
+    /// digits a line (<see cref="LineHash"/>), "shopline:&lt;hook&gt;#0" first. Every save made so far holds those keys, so each must go on
+    /// naming its line. Never insert here or re-order: a reworded line gets its new four digits (the failure prints them), and a new
+    /// line isn't listed at all.
+    /// </summary>
+    private static readonly (string hook, string lines)[] HeardRecord =
+    {
+        ("footer", "1f551992bab676b9382cc5fadf6f2aac9e9d86214dbe37ec2e140cbca8a2079690e3487b21f918d1f1038941c8a716a2dc609edee69c2e6da711479a"
+            + "27eb75b6d1daeeed360aa0d180c7a06b53e2e25548a372b4c6c368ff9ac698ac858dc20c344dccf9f79fd39117eae1b78c6afffb36968382b584c216"
+            + "91df4ac8ecc01591b11f5408561daa19883393cfb92bacfa442bd44a13263b24c9e9ceb01363a0fcc4ad8535043aeebff89ba9c65a8790f548704faa"
+            + "8856fa27f693699a140d740c59e98a51b931ec9a73046111f7f26c78"),
+        ("kit-hello", "704e"),
+        ("pull:ultra", "7d73e52900fe"),
+        ("pull:secret", "b0b719d14b84"),
+        ("pull:ultimate", "8445"),
+        ("pull:collectors", "a265"),
+        ("pull:ghost", "8121095f"),
+        ("pull:quarter-century", "cd0b"),
+        ("pull:starlight", "b0617a37"),
+        ("pull:opponent", "918e8360513feb6264082df587b28ce1f55f"),
+        ("pull:opponent:old-gus", "3652"),
+        ("pull:opponent:vera", "37b1"),
+        ("pull:opponent:hollis", "2f0a"),
+        ("pull:opponent:tink", "b72c"),
+        ("pull:recipe", "a6ff1774"),
+        ("pull:deck", "05ef29b5"),
+        ("prize-pull", "eb520759"),
+        ("arrival:2005", "be30"),
+        ("arrival:2011", "b874"),
+        ("arrival:2015", "7074"),
+        ("arrival:2019", "abae"),
+        ("arrival:2023", "77a0"),
+        ("arrival:2026", "41fd"),
+        ("arrival", "5ca2430c1221"),
+        ("shelf:Beginner Circuit", "74b1"),
+        ("shelf:Rookie Cup", "c621"),
+        ("shelf:Town Tournament", "6435"),
+        ("shelf:Regional Qualifier", "98fb"),
+        ("shelf:Underdog Open", "4688"),
+        ("shelf:Trap Masters Cup", "246e"),
+        ("shelf:Small Engines Invitational", "b79e"),
+        ("shelf:Synchro Dawn Classic", "c187"),
+        ("shelf:Xyz and Link Regionals", "2804"),
+        ("shelf:Link Age Open", "d92f"),
+        ("shelf:Golden Age Championship", "760d"),
+        ("shelf:Control Kings Cup", "0b3b"),
+        ("shelf:Hybrid Engines Invitational", "4f89"),
+        ("shelf:Expert Series: Shadows and Storms", "d7a2"),
+        ("shelf:Expert Series: Rituals and Fire", "98d4"),
+        ("shelf:Expert Series: The New Wave", "919b"),
+        ("shelf:Expert Series: Fall Format", "7f7f"),
+        ("shelf:Master League: Link Wars", "d63d"),
+        ("shelf:Master League: Graveyard Kings", "230a"),
+        ("shelf:Master League: Houston 2026", "1cf0"),
+        ("shelf:Master League: October 2026", "dcac"),
+        ("shelf:Tier 0 Gauntlet", "cb8c"),
+        ("back-shelves", "d330"),
+        ("box", "b0df51482845"),
+        ("box-best", "8830"),
+        ("odds", "8cbe2b70"),
+        ("dayturn", "e5e7d2fc987faf418149ea7869332280539ccfe19ba498f6c5ad43f20da5293ed0d5d99a76c3d8f8fff6"),
+        ("slotturn", "1ac27fd274df8a1982d8613bc6fc31ec998b55bee5987c76"),
+        ("lastcall:one-short", "779aa973bfd1"),
+        ("lastcall:box-end", "575a5e74abd1"),
+        ("lastcall:bag", "d8885c8ed49d"),
+        ("lastcall:binder", "c7a9b6e3b683"),
+        ("lastcall:last-tp", "c6d8fb059cb9"),
+        ("overtime", "628cd72451ea"),
+        ("weekend:enter", "63f06649e05a"),
+        ("weekend:cut", "5e9531d348d3"),
+        ("weekend:board", "56ed2c669d84"),
+    };
+
+    /// <summary>The same for the 21 footers the secrets brought, "shopline:footer+#0" first (shop.txt's numbered:). New ones go after them.</summary>
+    private const string LateRecord = "63b8b34f6ba187e34aff4e46ff759d9c1ee8e1cd35f705cdd6ac21bc2b99c701d62e4da62b38bfa4dcce";
 
     public static int Run(string root, string[] args) =>
         Run(SqliteCardDatabase.LoadFolder(Path.Combine(root, "vendor", "BabelCDB")), root, args);
@@ -219,10 +315,13 @@ public static class SecretsTest
     }
 
     /// <summary>A won one-on-one duel's stats from scripted core messages (its tally watched too).</summary>
-    private static DuelStats Scripted(ICardDataProvider cards, params byte[][] messages)
+    private static DuelStats Scripted(ICardDataProvider cards, params byte[][] messages) => Scripted(cards, null, messages);
+
+    /// <summary>The same for a tag duel when <paramref name="youActive"/> is given (false: your partner is playing).</summary>
+    private static DuelStats Scripted(ICardDataProvider cards, Func<bool>? youActive, params byte[][] messages)
     {
         var tally = new DuelTally(cards, 0);
-        var stats = new DuelStats(tally, cards);
+        var stats = new DuelStats(tally, cards, youActive);
         foreach (var m in new[] { M.NewTurn(0), M.NewPhase(Phase.Main1) }.Concat(messages)) { tally.Observe(m); stats.Observe(m); }
         tally.FirstPlayer = 0;
         tally.Turns = 10;
@@ -248,11 +347,48 @@ public static class SecretsTest
         return c;
     }
 
-    private static void Finisher(DuelStats s, uint code)
+    private const int DamageStepStart = 113, Battle = 111;   // the core's messages Msg has no names for
+
+    /// <summary>A monster (or a face-up card in the Spell/Trap Zone) already on a side's field.</summary>
+    private static byte[] Place(uint code, int c, uint seq, uint loc = Location.MZone) => M.Move(code, c, Location.Hand, 0, M.FD, c, loc, seq, M.FU, 0);
+
+    /// <summary>
+    /// A battle as the core sends it: the attack, what chains to it, the damage step, the damage calculation (MSG_BATTLE), the damage
+    /// and the step's end. <paramref name="target"/> -1: a direct attack. <paramref name="after"/>: chained after the calculation.
+    /// </summary>
+    private static IEnumerable<byte[]> Fight(int c, uint seq, int target, int loser, int damage, IEnumerable<byte[]>? before = null, IEnumerable<byte[]>? after = null)
     {
-        s.Tally.FinisherCode = code;
-        s.Tally.Finisher = DuelTally.Finish.Effect;
+        int tc = target < 0 ? 0 : 1 - c;
+        uint tloc = target < 0 ? 0 : Location.MZone, tseq = target < 0 ? 0 : (uint)target;
+        yield return M.Attack(c, seq, tc, tloc, tseq);
+        foreach (var m in before ?? Enumerable.Empty<byte[]>()) yield return m;
+        yield return M.Done((byte)DamageStepStart);
+        yield return new CareerTest.W((byte)Battle).Loc(c, Location.MZone, seq, M.FU).U32(0).U32(0).U8(0)
+            .Loc(tc, tloc, tseq, target < 0 ? 0 : M.FU).U32(0).U32(0).U8(0).B;
+        if (damage > 0) yield return M.Damage(loser, damage);
+        foreach (var m in after ?? Enumerable.Empty<byte[]>()) yield return m;
+        yield return M.StepEnd();
     }
+
+    /// <summary>A chain of effects from the Spell/Trap Zone, link 1 first; each does its messages as it resolves, the last link first.</summary>
+    private static IEnumerable<byte[]> Chained(params (uint code, int c, byte[][] does)[] links)
+    {
+        for (int i = 0; i < links.Length; i++) yield return M.Chain(links[i].code, links[i].c, Location.SZone, (uint)i, M.FU, i + 1);
+        for (int i = links.Length; i >= 1; i--)
+        {
+            yield return M.Solving(i);
+            foreach (var m in links[i - 1].does) yield return m;
+            yield return M.Solved(i);
+        }
+        yield return M.ChainEnd();
+    }
+
+    private static byte[][] Hits(params int[] damage) => damage.Select(d => M.Damage(1, d)).ToArray();
+
+    /// <summary>A quiet win (hits of 900 or less, a new turn, then the end) finished by your monster's direct attack or your card's effect.</summary>
+    private static DuelStats Ended(ICardDataProvider cards, uint code, bool battle) => Scripted(cards,
+        Enumerable.Repeat(M.Damage(1, 900), 8).Prepend(M.Damage(0, 100)).Append(M.NewTurn(1)).Append(M.NewTurn(0))
+            .Concat(battle ? Fight(0, 2, -1, 1, 2600).Prepend(Place(code, 0, 2)) : Chained((code, 0, Hits(2600)))).ToArray());
 
     private static void MarkFound(Profile p, string id)
     {
@@ -281,8 +417,8 @@ public static class SecretsTest
             ("second-cup", _ => (Plain(cards), Won("ryo", run: 1))),
             ("plain-truth", _ => (With(s => s.Monsters = s.NormalMonsters = 5), Won("ryo"))),
             ("fortress", _ => (With(s => s.Attacks = 0), Won("old-gus"))),
-            ("keychain", _ => (With(s => Finisher(s, signatureOf("vera"))), Won("vera"))),
-            ("patience-weapon", _ => (With(s => Finisher(s, signatureOf("hollis"))), Won("ryo"))),
+            ("keychain", _ => (Ended(cards, signatureOf("vera"), battle: true), Won("vera"))),
+            ("patience-weapon", _ => (Ended(cards, signatureOf("hollis"), battle: false), Won("ryo"))),
             ("exact-change", _ => (Scripted(cards, Enumerable.Repeat(M.Damage(1, 900), 8).Prepend(M.Damage(0, 100)).Append(M.NewTurn(1)).Append(M.NewTurn(0))
                 .Append(M.Damage(1, 800)).ToArray()), Won("ryo"))),
             ("one-to-spare", _ => (Scripted(cards, M.Damage(0, 7999)), Won("ryo"))),
@@ -324,6 +460,9 @@ public static class SecretsTest
             if (d.HiddenHint.Length == 0 || d.HiddenWhere.Length == 0) bad.Add($"{t.id} has no note or place");
         }
         Check($"each of the 14 has the spec's scope, name, need, tag, pays and find{Short(bad)}", bad.Count == 0);
+        var worded = TextTable.Select(t => (t.id, want: t.text + (Br("data") && t.id == "overkill" ? "." : ""), got: data.Find(t.id)?.Text ?? "")).Where(t => t.got != t.want)
+            .Select(t => $"{t.id} \"{t.got}\" (want \"{t.want}\")").ToList();
+        Check($"each of the 14 text: lines is the spec's{Short(worded)}", worded.Count == 0 && TextTable.Select(t => t.id).SequenceEqual(Table.Select(t => t.id)));
         Check("none pays or repeats DP", hidden.All(d => d.Repeat.Count == 0 && !d.Pays.Any(g => g.Any(r => r.Kind == "dp"))));
 
         var paidTitles = hidden.SelectMany(d => d.Pays.SelectMany(g => g)).Where(r => r.Kind == "title").Select(r => r.Id).ToHashSet();
@@ -395,6 +534,168 @@ public static class SecretsTest
             }
         }
         Check($"in every band at most 1 hint line to 4 plain ones ({string.Join(", ", rows)})", rare && bands.Count > 0);
+
+        // The numbers old saves know the lines by.
+        var hoursText = File.ReadAllText(Path.Combine(campaign, "shop-hours.txt"));
+        string Inserted(string text)
+        {
+            int at = text.IndexOf("\npool: footer\n", StringComparison.Ordinal);
+            return text.Substring(0, at) + "\n\npool: footer\nold-gus: A line put in the middle of the file.\n" + text.Substring(at);
+        }
+        shopText = shopText.Replace("\r", "");
+        hoursText = hoursText.Replace("\r", "");
+        HeardNumbers(Check, env, Br("data") ? Inserted(shopText) : shopText, hoursText, out _);
+        foreach (var (what, shop, hours) in new[] { ("shop.txt", Inserted(shopText), hoursText), ("shop-hours.txt", shopText, Inserted(hoursText)) })
+        {
+            HeardNumbers(null, env, shop, hours, out int moved);
+            Check($"a footer put in the middle of {what} is caught ({moved} old numbers name another line)", moved > 0);
+        }
+    }
+
+    /// <summary>A shop line's four digits in <see cref="HeardRecord"/>: FNV-1a over "speaker|text", digits and {packs} left out.</summary>
+    private static string LineHash(string speaker, string text)
+    {
+        uint h = 2166136261;
+        foreach (var b in System.Text.Encoding.UTF8.GetBytes(speaker + "|" + Regex.Replace(text.Replace("{packs}", ""), "[0-9]", ""))) h = unchecked((h ^ b) * 16777619);
+        return ((h ^ (h >> 16)) & 0xffff).ToString("x4");
+    }
+
+    /// <summary>
+    /// The heard keys against <see cref="HeardRecord"/>, through <see cref="ShopVoice.Pick"/> alone, so however the engine numbers
+    /// its lines: each line of both files is picked on a save where its pool plays, and the key the pick adds is what names it. An
+    /// old key names the line it always did, and a line the record doesn't have has a key no old save can hold.
+    /// </summary>
+    private static void HeardNumbers(Action<string, bool>? Check, Env env, string shopText, string hoursText, out int moved)
+    {
+        var circuits = env.Camp.Circuits;
+        var known = new Dictionary<string, string>();
+        foreach (var (hook, lines) in HeardRecord)
+            for (int i = 0; i * 4 < lines.Length; i++) if (lines.Substring(i * 4, 4) != "----") known[$"shopline:{hook}#{i}"] = lines.Substring(i * 4, 4);
+        var old = known.GroupBy(k => k.Key.Substring(0, k.Key.LastIndexOf('#'))).ToDictionary(g => g.Key, g => g.Select(k => k.Value).ToHashSet());
+
+        var pools = VoicePools(shopText).Concat(VoicePools(hoursText)).ToList();
+        int? day = null;
+        string? slot = null;
+        var found = new List<string>();
+        ShopVoice Voice()
+        {
+            var v = ShopVoice.Parse(shopText);
+            v.Merge(ShopVoice.Parse(hoursText));
+            v.Weekday = () => day;
+            v.Slot = () => slot;
+            v.SecretFound = id => found.Contains(id);
+            return v;
+        }
+        // A save where a pool plays: its scenes seen, its band reached, its day, part of the day and secrets.
+        Profile Where(VoicePool pool, bool era)
+        {
+            var p = CareerTest.Fresh();
+            p.EraLimited = era;
+            p.Seen.Add("shop:" + ShopVoice.KitHello);
+            foreach (var s in pool.After) p.Seen.Add(s);
+            if (pool.Band.Length > 0)
+                for (int c = 0; c < circuits.All.Count && circuits.All[c].Band != pool.Band.TrimEnd('+'); c++)
+                    for (int m = 0; m < circuits.All[c].Matches.Count; m++) p.MatchWins[Profile.MatchKey(c, m)] = 1;
+            day = pool.Day.Length > 0 ? GameCalendar.ParseWeekday(pool.Day) : null;
+            slot = pool.Slot.Length > 0 ? pool.Slot : null;
+            found = pool.Found;
+            return p;
+        }
+        // Every unheard line a hook has on a save, with the key that marks it heard.
+        List<(string key, VoiceLine line)> Hear(ShopVoice voice, string hook, Profile p)
+        {
+            var heard = new List<(string, VoiceLine)>();
+            for (int i = 0; i < 2000; i++)
+            {
+                var before = p.Seen.ToHashSet();
+                var line = voice.Pick(hook, p, circuits, new Dictionary<string, string>());
+                var key = p.Seen.FirstOrDefault(s => !before.Contains(s) && s.StartsWith("shopline:", StringComparison.Ordinal));
+                if (line == null || key == null) break;
+                heard.Add((key, line));
+            }
+            return heard;
+        }
+
+        var voice = Voice();
+        var names = new Dictionary<string, (string hash, string text)>();
+        var twice = new HashSet<string>();
+        var states = pools.Where(p => p.Lines.Any(l => l.speaker != "-")).GroupBy(p => p.State).Select(g => g.First()).ToList();
+        foreach (var pool in states)
+            foreach (bool era in new[] { true, false })
+                foreach (var (key, line) in Hear(voice, pool.Hook, Where(pool, era)))
+                {
+                    var hash = LineHash(line.Speaker, line.Text);
+                    if (names.TryGetValue(key, out var had) && had.hash != hash) twice.Add(key);
+                    names[key] = (hash, line.Text);
+                }
+        string Cut(string t) => t.Length > 40 ? t.Substring(0, 40) + "..." : t;
+        var wrong = known.Where(k => names.TryGetValue(k.Key, out var n) && n.hash != k.Value).Select(k => $"{k.Key} is now {names[k.Key].hash} \"{Cut(names[k.Key].text)}\"").ToList();
+        var gone = known.Keys.Where(k => !names.ContainsKey(k)).ToList();
+        moved = wrong.Count + gone.Count;
+        if (Check == null) return;
+        Check($"each of the {known.Count} lines saves already number (shopline:<hook>#<n>, both files) keeps its number: {wrong.Count} name another line, {gone.Count} name none; "
+              + $"{twice.Count} keys name two lines{Short(wrong.Concat(gone).Concat(twice).ToList(), 3)}", moved == 0 && twice.Count == 0);
+
+        // An old save that has heard every line there was: each line added since is still new to it.
+        var added = pools.SelectMany(p => p.Lines.Where(l => l.speaker != "-").Select(l => (pool: p, l.speaker, l.text, l.mode, hash: LineHash(l.speaker, l.text))))
+            .Where(l => !(old.TryGetValue("shopline:" + l.pool.Hook, out var set) && set.Contains(l.hash))).ToList();
+        var dead = new List<string>();
+        foreach (var line in added)
+        {
+            var p = Where(line.pool, line.mode == "era");
+            foreach (var key in known.Keys) p.Seen.Add(key);
+            if (!Hear(voice, line.pool.Hook, p).Any(x => LineHash(x.line.Speaker, x.line.Text) == line.hash)) dead.Add($"{line.speaker}: {Cut(line.text)}");
+        }
+        // The engine's own list of its keys agrees (ShopVoice.LineKeys), and the lines added since have numbers of their own.
+        var listed = voice.LineKeys;
+        var fresh = listed.Where(l => l.speaker != "-" && !(old.TryGetValue("shopline:" + l.hook, out var set) && set.Contains(LineHash(l.speaker, l.text)))).ToList();
+        var strays = fresh.Where(l => known.ContainsKey(l.key) || !l.key.StartsWith("shopline:footer+#", StringComparison.Ordinal)).Select(l => $"{l.key} {Cut(l.text)}").ToList();
+        var late = Enumerable.Range(0, LateRecord.Length / 4).Where(i => !listed.Any(l => l.key == $"shopline:footer+#{i}" && LineHash(l.speaker, l.text) == LateRecord.Substring(i * 4, 4))).ToList();
+        var apart = known.Where(k => !listed.Any(l => l.key == k.Key && LineHash(l.speaker, l.text) == k.Value)).Select(k => k.Key).ToList();
+        Check($"LineKeys: {listed.Count} keys, all different; the {known.Count} old ones on their old lines{Short(apart, 3)}; the {fresh.Count} added since on shopline:footer+# and on no old key{Short(strays, 3)}; "
+              + $"footer+#0 to #{LateRecord.Length / 4 - 1} in their order ({late.Count} moved)",
+            listed.Select(l => l.key).Distinct().Count() == listed.Count && apart.Count == 0 && fresh.Count >= 21 && strays.Count == 0 && late.Count == 0);
+        Check($"a save that has heard all of those still hears each of the {added.Count} lines added since (want 21 or more) as new; {dead.Count} start out heard{Short(dead, 3)}", added.Count >= 21 && dead.Count == 0);
+    }
+
+    /// <summary>A pool of shop.txt or shop-hours.txt read on its own: its gates (the first day and slot) and lines.</summary>
+    private sealed class VoicePool
+    {
+        public string Hook = "", Band = "", Day = "", Slot = "", Hint = "";
+        public List<string> After = new(), Before = new(), Found = new();
+        public List<(string speaker, string text, string mode)> Lines = new();
+        public string State => string.Join("|", Hook, Band, Day, Slot, string.Join(",", After), string.Join(",", Before), string.Join(",", Found), Hint);
+    }
+
+    private static List<VoicePool> VoicePools(string text)
+    {
+        var pools = new List<VoicePool>();
+        foreach (var raw in text.Split('\n'))
+        {
+            var line = raw.Trim();
+            int colon = line.IndexOf(':');
+            if (line.Length == 0 || line[0] == '#' || colon <= 0) continue;
+            string key = line.Substring(0, colon).Trim(), value = line.Substring(colon + 1).Trim();
+            if (key == "pool") { pools.Add(new VoicePool { Hook = value }); continue; }
+            if (pools.Count == 0) continue;   // a key for the whole file
+            var now = pools[^1];
+            switch (key)
+            {
+                case "band": now.Band = value; break;
+                case "day": now.Day = value.Split(',')[0].Trim(); break;
+                case "at": now.Slot = value.Split(',')[0].Trim(); break;
+                case "after": now.After.Add(value); break;
+                case "before": now.Before.Add(value); break;
+                case "hint": now.Hint = value; break;
+                case "found": now.Found.Add(value); break;
+                case "unfound": break;
+                default:
+                    var m = Regex.Match(key, @"^(.*?)\s*\[(era|open)\]$");
+                    now.Lines.Add((m.Success ? m.Groups[1].Value : key, value, m.Groups[2].Value));
+                    break;
+            }
+        }
+        return pools;
     }
 
     private sealed class FooterPool
@@ -521,9 +822,9 @@ public static class SecretsTest
             ("plain-truth", "one of 5 with an effect", p => Near(p, "plain-truth", (s, c) => { s.NormalMonsters = 4; s.EffectMonsters = 1; })),
             ("fortress", "1 attack", p => Near(p, "fortress", (s, c) => s.Attacks = 1)),
             ("fortress", "another opponent", p => Near(p, "fortress", (s, c) => c.Opponent = "ryo")),
-            ("keychain", "another finisher", p => Near(p, "keychain", (s, c) => Finisher(s, OtherFinisher))),
+            ("keychain", "another finisher", _ => (Ended(cards, OtherFinisher, battle: true), Won("vera"))),
             ("keychain", "no finishing card", p => Near(p, "keychain", (s, c) => s.Tally.FinisherCode = 0)),
-            ("patience-weapon", "another finisher", p => Near(p, "patience-weapon", (s, c) => Finisher(s, OtherFinisher))),
+            ("patience-weapon", "another finisher", _ => (Ended(cards, OtherFinisher, battle: false), Won("ryo"))),
             ("exact-change", "1 LP over", _ => (Scripted(cards, M.Damage(1, 7200), M.Damage(1, 801)), Won("ryo"))),
             ("exact-change", "exact, but a hit of 1,001", _ => (Scripted(cards, M.Damage(1, 6999), M.Damage(1, 1001)), Won("ryo"))),
             ("one-to-spare", "2 LP", _ => (Scripted(cards, M.Damage(0, 7998)), Won("ryo"))),
@@ -563,6 +864,136 @@ public static class SecretsTest
         var deckOut = Scripted(cards, M.Damage(1, 800));
         Check($"a deck-out win: exact {deckOut.Value("exact")}, lasthit {deckOut.Value("lasthit")} (want 0, 0), nothing found",
             deckOut.Value("exact") == 0 && deckOut.Value("lasthit") == 0 && env.Data.AfterDuel(CareerTest.Fresh(), deckOut, Won("ryo")).Finds.Count == 0);
+        Finishers(Check, Br, env);
+        Endings(Check, Br, env);
+    }
+
+    /// <summary>Whose card ended the duel, from the core's messages: attack, chain, battle and damage, never a field set by hand.</summary>
+    private static void Finishers(Action<string, bool> Check, Func<string, bool> Br, Env env)
+    {
+        var cards = env.Cards;
+        uint sword = env.Unlocks.SignatureOf("vera"), cannon = env.Unlocks.SignatureOf("hollis");
+        const uint SZ = Location.SZone, MZ = Location.MZone;
+        // The same two checks for a tag duel (no shipped secret with a finisher counts in one).
+        var tagged = env.Parse(string.Concat(new[] { ("keychain", "vera"), ("patience-weapon", "hollis") }.Select(x =>
+            $"acc: {x.Item1} | duel | X\ntext: t\ntag: yes\nneed: won tag finisher:sig:{x.Item2}\npays: title:t\nhidden: note | place\nfind: few\n")) + "title: t | T\n");
+        Check($"the tag copies of the two finisher checks parse{Short(tagged.Problems.ToList())}; Gearfried is {sword}, Wave-Motion Cannon {cannon}", tagged.Problems.Count == 0 && sword == 57046845 && cannon != 0);
+
+        // One duel: the messages, and whether it finds the secret (one line each).
+        void Duel(string id, bool want, string what, IEnumerable<byte[]> messages, bool? partner = null)
+        {
+            bool tag = partner != null;
+            var s = Scripted(cards, tag ? () => partner == false : null, messages.ToArray());
+            var c = Won(id == "keychain" ? "vera" : "ryo", tag: tag, partner: tag ? "kit" : "");
+            bool found = (tag ? tagged : env.Data).AfterDuel(CareerTest.Fresh(), s, c).Finds.Any(e => e.Def.Id == id);
+            if (Br("edges")) want = !want;
+            Check($"{what}: {id} {(found ? "found" : "not found")} (want {(want ? "found" : "not found")}); finisher {s.Tally.FinisherCode} {cards.Get(s.Tally.FinisherCode)?.Name ?? "none"}", found == want);
+        }
+        byte[] To(int lp) => M.Damage(1, 8000 - lp);   // their LP, before the last battle or chain
+        IEnumerable<byte[]> Burn(uint code, int damage, int c = 0) => Chained((code, c, Hits(damage)));
+
+        Duel("keychain", false, "she attacks with her own Gearfried into your bigger monster and dies", new[] { To(300), Place(sword, 1, 1), Place(BlueEyes, 0, 2), M.NewTurn(1) }.Concat(Fight(1, 1, 2, 1, 400)));
+        Duel("keychain", true, "she attacks into your Gearfried and dies", new[] { To(300), Place(MysticalElf, 1, 1), Place(sword, 0, 2), M.NewTurn(1) }.Concat(Fight(1, 1, 2, 1, 1800)));
+        Duel("keychain", true, "your Gearfried attacks for the end", new[] { To(300), Place(sword, 0, 2) }.Concat(Fight(0, 2, -1, 1, 2600)));
+        Duel("keychain", true, "her own Gearfried, taken, attacks for you", new[] { To(300), Place(sword, 1, 1), M.Move(sword, 1, MZ, 1, M.FU, 0, MZ, 2, M.FU, 0) }.Concat(Fight(0, 2, -1, 1, 2600)));
+        Duel("keychain", false, "your other monster attacks her Gearfried for the end", new[] { To(300), Place(sword, 1, 1), Place(BlueEyes, 0, 2) }.Concat(Fight(0, 2, 1, 1, 400)));
+        Duel("keychain", false, "another card's effect ends it while your Gearfried attacks", new[] { To(300), Place(sword, 0, 2), Place(OtherFinisher, 0, 0, SZ) }.Concat(Fight(0, 2, -1, 1, 0, before: Burn(OtherFinisher, 400))));
+        Duel("keychain", true, "your Gearfried's attack ends it after a chain in the same battle", new[] { To(1000), Place(sword, 0, 2), Place(OtherFinisher, 0, 0, SZ) }.Concat(Fight(0, 2, -1, 1, 2600, before: Burn(OtherFinisher, 400))));
+
+        Duel("patience-weapon", true, "your Wave-Motion Cannon ends it outside battle", new[] { To(300), Place(cannon, 0, 0, SZ) }.Concat(Burn(cannon, 1000)));
+        Duel("patience-weapon", true, "your Wave-Motion Cannon ends it during your monster's attack", new[] { To(300), Place(BlueEyes, 0, 2), Place(cannon, 0, 0, SZ) }.Concat(Fight(0, 2, -1, 1, 0, before: Burn(cannon, 1000))));
+        Duel("patience-weapon", true, "the same after the battle's own damage", new[] { To(1300), Place(BlueEyes, 0, 2), Place(MysticalElf, 1, 1), Place(cannon, 0, 0, SZ) }.Concat(Fight(0, 2, 1, 1, 1000, after: Burn(cannon, 1000))));
+        Duel("patience-weapon", false, "her Wave-Motion Cannon hits her", new[] { To(300), Place(cannon, 1, 0, SZ) }.Concat(Burn(cannon, 1000, c: 1)));
+        Duel("patience-weapon", false, "your other card in the Cannon's chain ends it first", new[] { To(300), Place(cannon, 0, 0, SZ), Place(OtherFinisher, 0, 1, SZ) }.Concat(Chained((cannon, 0, Hits(1000)), (OtherFinisher, 0, Hits(400)))));
+        Duel("patience-weapon", true, "the Cannon ends it first in the other's chain", new[] { To(300), Place(cannon, 0, 1, SZ), Place(OtherFinisher, 0, 0, SZ) }.Concat(Chained((OtherFinisher, 0, Hits(400)), (cannon, 0, Hits(1000)))));
+
+        // A tag duel: the team's side, whoever of the two is playing.
+        Duel("patience-weapon", true, "tag: your partner's Wave-Motion Cannon ends it", new[] { To(300), Place(cannon, 0, 0, SZ) }.Concat(Burn(cannon, 1000)), partner: true);
+        Duel("keychain", true, "tag: they attack into your partner's Gearfried", new[] { To(300), Place(MysticalElf, 1, 1), Place(sword, 0, 2), M.NewTurn(1) }.Concat(Fight(1, 1, 2, 1, 1800)), partner: true);
+        Duel("patience-weapon", false, "tag: their own Wave-Motion Cannon hits them", new[] { To(300), Place(cannon, 1, 0, SZ) }.Concat(Burn(cannon, 1000, c: 1)), partner: false);
+
+        // Their LP reaches 0 and comes back in the same chain: that hit didn't end it, the later one did.
+        foreach (var (how, back) in new (string, Func<int, byte[]>)[] { ("a gain", n => M.Recover(1, n)), ("a \"set your LP\"", n => M.Lp(1, n)) })
+        {
+            IEnumerable<byte[]> Comeback(uint first, int hit, int lp, int now) => new[] { To(lp), Place(first, 0, 0, SZ), Place(MysticalElf, 1, 1, SZ) }
+                .Concat(Chained((MysticalElf, 1, new[] { back(now) }), (first, 0, Hits(hit))));
+            Duel("patience-weapon", false, $"the Cannon takes them to 0, {how} brings them back, another card ends it", Comeback(cannon, 1000, 300, 700).Concat(Burn(OtherFinisher, 900)));
+            Duel("patience-weapon", true, $"another card takes them to 0, {how} brings them back, the Cannon ends it", Comeback(OtherFinisher, 400, 300, 700).Concat(Burn(cannon, 1000)));
+            Duel("keychain", true, $"another card takes them to 0, {how} brings them back, your Gearfried ends it", Comeback(OtherFinisher, 400, 300, 700).Append(Place(sword, 0, 2)).Concat(Fight(0, 2, -1, 1, 2600)));
+            Duel("patience-weapon", false, $"the Cannon takes them to 0, {how} brings them back, they deck out", Comeback(cannon, 1000, 300, 700));
+
+            void Hit(string what, IEnumerable<byte[]> messages, int last, int exact)
+            {
+                var s = Scripted(cards, messages.ToArray());
+                bool found = env.Data.AfterDuel(CareerTest.Fresh(), s, Won("ryo")).Finds.Any(e => e.Def.Id == "exact-change");
+                if (Br("edges")) exact = 1 - exact;
+                Check($"{what}: lasthit {s.Value("lasthit")}, exact {s.Value("exact")} (want {last}, {exact}), exact-change {(found ? "found" : "not found")}",
+                    s.Value("lasthit") == last && s.Value("exact") == exact && found == (exact == 1));
+            }
+            Hit($"400 over their 300, {how} to 700, then 700", Comeback(OtherFinisher, 400, 300, 700).Concat(Burn(OtherFinisher, 700)), 700, 1);
+            Hit($"exactly their 300, {how} to 700, then 900", Comeback(OtherFinisher, 300, 300, 700).Concat(Burn(OtherFinisher, 900)), 900, 0);
+            Hit($"exactly their 300, {how} to 700, then a deck-out", Comeback(OtherFinisher, 300, 300, 700), 0, 0);
+        }
+    }
+
+    /// <summary>A win by the turn cap or a concession finds nothing; LP, a deck-out (a Yata-lock too) and a card's own win condition do.</summary>
+    private static void Endings(Action<string, bool> Check, Func<string, bool> Br, Env env)
+    {
+        // What each duel finds when it ended so: the runner's reason, as the app reads it.
+        List<string> Found(int reason, CareerMode? mode = null, int turns = 0)
+        {
+            var found = new List<string>();
+            foreach (var (id, make) in env.Duels)
+            {
+                var p = CareerTest.Fresh();
+                var (s, c) = make(p);
+                int before = Secrets.FoundCount(p, env.Data);
+                c.End = CareerContext.EndOf(reason);
+                if (mode is CareerMode m && !c.Tag) c.Mode = m;
+                if (turns > 0) s.Tally.Turns = turns;
+                var r = env.Data.AfterDuel(p, s, c);
+                if (r.Finds.Count > 0 || Secrets.FoundCount(p, env.Data) != before) found.Add(id);
+            }
+            return found;
+        }
+        int ends = Br("edges") ? 14 : 0;
+        void None(string what, List<string> found) => Check($"{what}: {found.Count} of the 14 found (want {ends}){Short(found)}", found.Count == ends);
+        var cap = Scripted(env.Cards, M.Damage(0, 7999), M.Damage(1, 7999));
+        var capped = Won("ryo");
+        capped.End = CareerContext.EndOf(DuelRunner.ReasonTurnCap);
+        cap.Tally.Turns = 40;
+        bool spare = env.Data.AfterDuel(CareerTest.Fresh(), cap, capped).Finds.Any();
+        Check($"a turn-cap win at 1 LP ({cap.Value("endlp")}): One to Spare {(spare ? "found" : "not found")} (want {(Br("edges") ? "found" : "not found")})", cap.Value("endlp") == 1 && spare == Br("edges"));
+        None("won by the turn cap", Found(DuelRunner.ReasonTurnCap));
+        None("the alley's decision after turn 40", Found(DuelRunner.ReasonTurnCap, CareerMode.Alley, 40));
+        {
+            // What isn't a secret still counts on a turn-cap win.
+            List<string> Listed(int reason)
+            {
+                var c = CareerTest.Ctx(opponent: "kit");
+                c.End = CareerContext.EndOf(reason);
+                return env.Data.AfterDuel(CareerTest.Fresh(), CareerTest.Full(env.Cards), c).Earned.Where(e => !e.Def.Hidden).Select(e => e.Def.Id).ToList();
+            }
+            var natural = Listed(1);
+            var atCap = Listed(DuelRunner.ReasonTurnCap);
+            Check($"a full duel won by the turn cap still earns {atCap.Count} listed accomplishments (by LP {natural.Count}, want {(Br("edges") ? "none" : "the same")})", natural.Count > 0 && (Br("edges") ? atCap.Count == 0 : atCap.SequenceEqual(natural)));
+        }
+        None("the other side conceding", Found(DuelRunner.ReasonConceded));
+
+        // The core's reasons: LP 0 (1), no cards left (2), Exodia (0x10). Only the first has a finishing hit.
+        var byLp = new[] { "keychain", "patience-weapon", "exact-change" };
+        foreach (var (what, reason, want) in new[] { ("their LP at 0", 1, env.Duels.Select(d => d.id).ToList()), ("a deck-out", 2, env.Duels.Select(d => d.id).Except(byLp).ToList()),
+                     ("Exodia", 0x10, env.Duels.Select(d => d.id).Except(byLp).ToList()), ("a Yata-lock (a deck-out called early)", DuelRunner.ReasonYataLock, env.Duels.Select(d => d.id).Except(byLp).ToList()) })
+        {
+            var found = Found(reason).Where(want.Contains).ToList();
+            Check($"won by {what}: {found.Count} of {want.Count} found (want {(Br("edges") ? 0 : want.Count)})", found.Count == (Br("edges") ? 0 : want.Count));
+        }
+        Check($"in the alley by LP: {Found(1, CareerMode.Alley).Count} of the 14 found (want {(Br("edges") ? 0 : 14)})", Found(1, CareerMode.Alley).Count == (Br("edges") ? 0 : 14));
+        var decked = Scripted(env.Cards, M.Damage(1, 800));
+        var context = Won("ryo", run: 1);
+        context.End = CareerContext.EndOf(2);
+        var got = env.Data.AfterDuel(CareerTest.Fresh(), decked, context).Finds.Select(e => e.Def.Id).ToList();
+        Check($"a deck-out at 7,200 LP after a loss finds [{string.Join(", ", got)}] (want {(Br("edges") ? "nothing" : "second-cup")})", got.SequenceEqual(Br("edges") ? Array.Empty<string>() : new[] { "second-cup" }));
     }
 
     // ---------------- 4. once ----------------
@@ -734,6 +1165,44 @@ public static class SecretsTest
             }
             var wanted = Br("losses") ? new[] { 1, 0 } : new[] { 0, 1 };
             Check($"Weekend Cup final, a game lost then one won: {string.Join(", ", got)} (want {string.Join(", ", wanted)}); then {rig.P.TakeLossRunBefore()}", got.SequenceEqual(wanted));
+        }
+
+        // A duel left mid-way is settled as a conceded loss at the next load (LiveDuels.Settle): it counts in the run, and AfterDuel takes
+        // the run it leaves, so nothing waits for the next duel.
+        {
+            var guest = camp.Guests.All[0];
+            var kinds = new (string what, Profile p, LiveDuel live, Action<Profile> win)[]
+            {
+                ("circuit", CareerTest.Fresh(), new LiveDuel { Kind = LiveDuels.Circuit, Event = 0, Match = 0 }, p => circuits.Record(p, 0, 0, 0)),
+                ("Tag Cup", CareerTest.Fresh(), new LiveDuel { Kind = LiveDuels.TagCup, Event = 0, Match = 0 }, p => circuits.RecordTag(p, 0, 0, 0)),
+                ("guest", CareerTest.Fresh(), new LiveDuel { Kind = LiveDuels.Guest, Guest = guest.Character.Id }, p => GuestList.Record(p, circuits, guest, false, 0)),
+                ("Library cup", Veteran(), new LiveDuel { Kind = LiveDuels.Cup, Event = 0, Match = 0 }, p => library.Record(p, 0, 0, 0, loaner: false, built: true)),
+                ("Every Era", Veteran(), new LiveDuel { Kind = LiveDuels.Round, Event = 0 }, p => library.RecordFinal(p, 0, 0, "classic")),
+                ("Ladder", Veteran(), new LiveDuel { Kind = LiveDuels.Ladder, Guest = seat.Key }, p => ladder.Record(p, p.Ladder, library, seat, 0)),
+            };
+            foreach (var (what, p, live, win) in kinds)
+            {
+                if (what == "Ladder" && ladder.Opener != null) p.Wins[ladder.Opener.Id] = 1;
+                p.TakeLossRunBefore();
+                var left = new List<string>();
+                for (int i = 0; i < 5; i++)
+                {
+                    p.LiveDuel = new LiveDuel { Kind = live.Kind, Event = live.Event, Match = live.Match, Guest = live.Guest };
+                    var s = LiveDuels.Settle(p, circuits, library, camp.Guests, ladder: ladder, career: env.Data);
+                    int waiting = p.TakeLossRunBefore();
+                    if (s?.Career == null || s.Career.Finds.Count > 0 || waiting != -1 || p.LiveDuel != null)
+                        left.Add($"settle {i + 1}: {(s?.Career == null ? "not counted" : $"found [{Ids(s.Career.Finds)}]")}, {waiting} waiting");
+                }
+                win(p);
+                var context = Won("ryo");
+                context.LostRun = -1;
+                context.Mode = CareerMode.Circuit;
+                context.Reward = new DuelReward();
+                var finds = env.Data.AfterDuel(p, Plain(env.Cards), context).Finds.Select(e => e.Def.Id).ToList();
+                int wantRun = Br("losses") ? 4 : 5;
+                Check($"{what} left mid-way five times, then won: the settling finds nothing and leaves no run{Short(left, 2)}; the win's LostRun {context.LostRun} (want {wantRun}) finds [{string.Join(", ", finds)}]",
+                    left.Count == 0 && context.LostRun == wantRun && finds.SequenceEqual(new[] { "second-cup", "stubborn" }));
+            }
         }
 
         // AfterDuel takes it: no part of the app has to pass it on.

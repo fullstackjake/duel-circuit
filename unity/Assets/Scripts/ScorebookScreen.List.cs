@@ -330,7 +330,7 @@ namespace YgoCampaign.Game
         private IEnumerator Glow(Image back, Color was)
         {
             var T = UiTheme.Current;
-            back.color = Color.Lerp(was, T.Good, 0.55f);
+            back.color = Color.Lerp(was, T.Good, 0.25f); // (light enough that the row's own Good words, "Found 3 Dec 2026", still read on it)
             yield return new WaitForSecondsRealtime(1.5f);
             if (back != null) back.color = was;
             _highlighted = null;

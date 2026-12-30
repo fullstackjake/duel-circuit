@@ -47,8 +47,17 @@ namespace Ygo.Engine.Campaign
         public int MostDamageInATurn, MostSummonsInATurn;
         /// <summary>Trap cards you activated (each activation counts).</summary>
         public int TrapsActivated;
-        /// <summary>What took the opponent's last LP: the card (0 when unknown), and the kind.</summary>
+        /// <summary>
+        /// What took the opponent's last LP: the card (0 when unknown), and the kind. In battle, the monster on your side that
+        /// battled (attacking or attacked), else the attacker; from an effect, a battle's included, the card whose effect was
+        /// resolving. Cleared when their LP comes back above 0, as <see cref="DuelStats.LastHit"/> is.
+        /// </summary>
         public uint FinisherCode;
+        /// <summary>
+        /// That card was the opponent's (their own effect, or their attacker's damage turned back on them), so it isn't your play.
+        /// Yours is by control when it hit, and in a tag duel the team's.
+        /// </summary>
+        public bool FinisherTheirs;
         public Finish Finisher = Finish.None;
 
         public bool WentSecond => FirstPlayer >= 0 && FirstPlayer != Seat;
@@ -57,10 +66,15 @@ namespace Ygo.Engine.Campaign
         private readonly int[] _lp = { 8000, 8000 };
         private int _damageThisTurn, _summonsThisTurn;
         private bool _inBattle;
-        private uint _attacker;
+        /// <summary>The core's MSG_BATTLE and MSG_SWAP (two monsters trade places; no two Moves).</summary>
+        private const byte MsgBattle = 111, MsgSwap = 55;
+        /// <summary>Damage is being worked out (since MSG_BATTLE): what comes next is battle damage, even inside a resolving effect that made them battle.</summary>
+        private bool _damageDue;
+        /// <summary>The battling monsters (seat -1: none, a direct attack).</summary>
+        private (int seat, uint code) _attacker = (-1, 0), _defender = (-1, 0);
         private readonly Dictionary<(int controller, uint sequence), uint> _monsters = new Dictionary<(int, uint), uint>();
-        private readonly List<uint> _chain = new List<uint>();
-        private uint _resolving;
+        private readonly List<(int player, uint code)> _chain = new List<(int, uint)>();
+        private (int player, uint code)? _resolving;
 
         /// <param name="cards">Card data, to tell traps, Normal Monsters and Extra Deck monsters apart (null: those facts stay 0).</param>
         /// <param name="seat">Your seat (0 in the game; the campaign sim's player can sit at 1).</param>
@@ -86,16 +100,48 @@ namespace Ygo.Engine.Campaign
                     if (p > 1) return;
                     _lp[p] = (int)r.U32();
                     if (p == Seat) LowestLp = Math.Min(LowestLp, _lp[p]);
+                    else ClearFinisherIfBack();
                     return;
                 }
+                case MsgBattle:
+                {
+                    // Who really battles: the target may have changed since the attack, and a face-down one is face up now.
+                    if (message.Length < 30) return;
+                    var r = new MessageReader(message, 1);
+                    var a = r.LocInfo(0);
+                    r.U32(); r.U32(); r.U8();
+                    var d = r.LocInfo(0);
+                    _attacker = At(a.Controller, a.Location, a.Sequence);
+                    _defender = At(d.Controller, d.Location, d.Sequence);
+                    _damageDue = true;
+                    return;
+                }
+                case MsgSwap:
+                {
+                    if (message.Length < 29) return;
+                    var r = new MessageReader(message, 1);
+                    uint code1 = r.U32();
+                    var at1 = r.LocInfo(code1);
+                    uint code2 = r.U32();
+                    var at2 = r.LocInfo(code2);
+                    if ((at1.Location & 0x7f) != Location.MZone || (at2.Location & 0x7f) != Location.MZone) return;
+                    _monsters[(at2.Controller, at2.Sequence)] = code1;
+                    _monsters[(at1.Controller, at1.Sequence)] = code2;
+                    return;
+                }
+                case Msg.DamageStepEnd:
+                    _damageDue = false;
+                    break;
                 case Msg.ChainSolving:
                 {
+                    _damageDue = false;
                     int link = message.Length > 1 ? message[1] : 0;
-                    _resolving = link >= 1 && link <= _chain.Count ? _chain[link - 1] : 0;
+                    _resolving = link >= 1 && link <= _chain.Count ? _chain[link - 1] : ((int, uint)?)null;
                     return;
                 }
                 case Msg.ChainSolved:
-                    _resolving = 0;
+                    _resolving = null;
+                    _damageDue = false;
                     return;
             }
             var e = DuelEvent.Parse(message);
@@ -106,10 +152,10 @@ namespace Ygo.Engine.Campaign
                     Turns++;
                     if (FirstPlayer < 0) FirstPlayer = e.Player;
                     _damageThisTurn = _summonsThisTurn = 0;
-                    _inBattle = false;
+                    _inBattle = _damageDue = false;
                     break;
                 case DuelEventKind.Phase:
-                    _inBattle = false;
+                    _inBattle = _damageDue = false;
                     break;
                 case DuelEventKind.Move:
                     if ((e.From.Location & 0x7f) == Location.MZone && (e.From.Location & Location.Overlay) == 0) _monsters.Remove((e.From.Controller, e.From.Sequence));
@@ -122,17 +168,19 @@ namespace Ygo.Engine.Campaign
                     if (e.Player == Seat) MostSummonsInATurn = Math.Max(MostSummonsInATurn, ++_summonsThisTurn);
                     break;
                 case DuelEventKind.Activate:
-                    while (_chain.Count < e.ChainLink - 1) _chain.Add(0);
-                    if (e.ChainLink >= 1 && e.ChainLink <= _chain.Count) _chain[e.ChainLink - 1] = e.Code; else _chain.Add(e.Code);
+                    while (_chain.Count < e.ChainLink - 1) _chain.Add((-1, 0));
+                    if (e.ChainLink >= 1 && e.ChainLink <= _chain.Count) _chain[e.ChainLink - 1] = (e.Player, e.Code); else _chain.Add((e.Player, e.Code));
                     if (e.Player == Seat && _cards?.Get(e.Code) is CardInfo info && (info.Type & CardType.Trap) != 0) TrapsActivated++;
                     break;
                 case DuelEventKind.ChainEnd:
                     _chain.Clear();
-                    _resolving = 0;
+                    _resolving = null;
                     break;
                 case DuelEventKind.Attack:
                     _inBattle = true;
-                    _attacker = _monsters.TryGetValue((e.From.Controller, e.From.Sequence), out var code) ? code : 0;
+                    _damageDue = false;
+                    _attacker = At(e.From.Controller, e.From.Location, e.From.Sequence);
+                    _defender = At(e.To.Controller, e.To.Location, e.To.Sequence);
                     break;
                 case DuelEventKind.AttackOver:
                     _inBattle = false;
@@ -140,7 +188,8 @@ namespace Ygo.Engine.Campaign
                 case DuelEventKind.Damage:
                 {
                     if (e.Player > 1) break;
-                    _lp[e.Player] = Math.Max(0, _lp[e.Player] - e.Amount);
+                    int before = _lp[e.Player];
+                    _lp[e.Player] = Math.Max(0, before - e.Amount);
                     if (e.Player == Seat)
                     {
                         DamageTaken += e.Amount;
@@ -149,10 +198,14 @@ namespace Ygo.Engine.Campaign
                     }
                     BiggestHit = Math.Max(BiggestHit, e.Amount);
                     MostDamageInATurn = Math.Max(MostDamageInATurn, _damageThisTurn += e.Amount);
-                    if (_lp[e.Player] == 0 && Finisher == Finish.None)
+                    if (before > 0 && _lp[e.Player] == 0)
                     {
-                        FinisherCode = _inBattle ? _attacker : _resolving != 0 ? _resolving : _chain.Count > 0 ? _chain[_chain.Count - 1] : 0;
-                        Finisher = !_inBattle ? Finish.Effect : Kind(FinisherCode);
+                        bool battle = _damageDue || (_inBattle && _resolving == null);
+                        var (seat, code) = !battle ? _resolving ?? (_chain.Count > 0 ? _chain[_chain.Count - 1] : (-1, 0u))
+                            : _attacker.seat != Seat && _defender.seat == Seat ? _defender : _attacker;
+                        FinisherCode = code;
+                        FinisherTheirs = seat >= 0 && seat != Seat;
+                        Finisher = battle ? Kind(code) : Finish.Effect;
                     }
                     break;
                 }
@@ -162,8 +215,22 @@ namespace Ygo.Engine.Campaign
                     break;
                 case DuelEventKind.Recover:
                     if (e.Player <= 1) _lp[e.Player] += e.Amount;
+                    ClearFinisherIfBack();
                     break;
             }
+        }
+
+        /// <summary>The monster in a Monster Zone, with its controller; seat -1 for anywhere else.</summary>
+        private (int seat, uint code) At(int controller, uint location, uint sequence) =>
+            (location & 0x7f) != Location.MZone ? (-1, 0u) : (controller, _monsters.TryGetValue((controller, sequence), out var code) ? code : 0);
+
+        /// <summary>Their LP is above 0 again: the hit that took it there didn't end the duel.</summary>
+        private void ClearFinisherIfBack()
+        {
+            if (Finisher == Finish.None || _lp[1 - (Seat & 1)] <= 0) return;
+            Finisher = Finish.None;
+            FinisherCode = 0;
+            FinisherTheirs = false;
         }
 
         private Finish Kind(uint code)

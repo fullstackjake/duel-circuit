@@ -153,38 +153,72 @@ public static partial class Arbitrage
             Liquidate(p);
             baseNet = Ledger.Net(p) - n;
         }
-        var tries = new (string what, Action<Profile, CardCopy> act)[]
+        // A copy Orvel has a match for, with the secret's flag set by hand: he'd take it, were it not a keepsake (an Elf may be too cheap).
+        CardCopy Match(Profile p)
         {
-            ("sell", (p, k) => SellDesk.Sell(p, k, none)),
-            ("the van", (p, k) => MothsVan.Sell(p, k, none)),
-            ("sell spares", (p, k) => SellDesk.SellSpares(p, p.Collection.Spares(none, new HashSet<int>()).Append(k).ToList())),
-            ("grade", (p, k) => GradingDesk.Submit(p, k, false, none)),
-            ("grade express, sell", (p, k) => { GradingDesk.Submit(p, k, true, none); SellDesk.Sell(p, k, none); }),
-            ("stake and lose", (p, k) => AlleyTest.OrvelDuel(p, s, k, 1)),
-            ("stake and win", (p, k) => AlleyTest.OrvelDuel(p, s, k, 0)),
-            ("bond trade, sell what came", (p, k) =>
+            var c = AlleyTest.SpareFor(p, s, 1.0);
+            p.Collection.Remove(c);
+            c.Keepsake = Keepsakes.SecretPrefix + "last-line";
+            p.Collection.Insert(c);
+            return c;
+        }
+        CardCopy Ordinary(Profile p, CardCopy c)
+        {
+            p.Collection.Remove(c);
+            c.Keepsake = "";
+            p.Collection.Insert(c);
+            return c;
+        }
+        // Each route, and whether it took the copy: paid for it, had it at the desk, at stake or in trade.
+        var tries = new (string what, Func<Profile, CardCopy> copy, Func<Profile, CardCopy, bool> takes)[]
+        {
+            ("sell", Find, (p, k) => SellDesk.Sell(p, k, none) > 0),
+            ("the van", Find, (p, k) => MothsVan.Sell(p, k, none) > 0),
+            ("sell spares", Find, (p, k) => SellDesk.SellSpares(p, new List<CardCopy> { k }) > 0),
+            ("sell among the spares", Find, (p, k) => { SellDesk.SellSpares(p, p.Collection.Spares(none, new HashSet<int>()).Append(k).ToList()); return !p.Collection.All.Contains(k); }),
+            ("grade", Find, (p, k) => { GradingDesk.Submit(p, k, false, none); return k.AtDesk; }),
+            ("grade express, sell", Find, (p, k) => { bool took = GradingDesk.Submit(p, k, true, none) > 0 || k.AtDesk || k.IsSlab; SellDesk.Sell(p, k, none); return took; }),
+            ("stake the Elf and lose", Find, (p, k) => AlleyTest.OrvelDuel(p, s, k, 1) != null),
+            ("stake a match and lose", Match, (p, k) => AlleyTest.OrvelDuel(p, s, k, 1) != null),
+            ("stake a match and win", Match, (p, k) => AlleyTest.OrvelDuel(p, s, k, 0) != null),
+            ("bond trade, sell what came", Find, (p, k) =>
             {
                 var who = Trader(p);
-                if (env.Unlocks.Trade(p, who, env.Unlocks.TradeOffers(p, who).Last(), k, none, out _) is Grant g && g.Copy != null) SellDesk.Sell(p, g.Copy, none);
+                var g = env.Unlocks.Trade(p, who, env.Unlocks.TradeOffers(p, who).Last(), k, none, out _);
+                if (g?.Copy != null) SellDesk.Sell(p, g.Copy, none);
+                return g != null;
             }),
         };
         var rows = new List<string>();
         bool ok = true;
         foreach (int paid in new[] { 0, 5000 })   // 5,000: raised by hand, as a fee would
-            foreach (var (what, act) in tries)
+            foreach (var (what, copy, takes) in tries)
             {
                 var p = Fresh();
                 int n = Ledger.Net(p);
-                var k = Find(p);
+                var k = copy(p);
                 k.Paid = paid;
-                act(p, k);
+                bool took = takes(p, k);
                 bool desk = k.AtDesk;
                 Liquidate(p);
                 int back = Ledger.Net(p) - n - baseNet;
                 bool kept = p.Collection.All.Any(c => c.Id == k.Id && Keepsakes.IsSecret(c));
-                if (back != 0 || !kept || desk) ok = false;
-                rows.Add($"{what}{(paid > 0 ? " (Paid 5,000)" : "")} {back:+#,0;-#,0;0}{(kept ? "" : " GONE")}{(desk ? " AT THE DESK" : "")}");
+                if (back != 0 || !kept || desk || took) ok = false;
+                rows.Add($"{what}{(paid > 0 ? " (Paid 5,000)" : "")} {back:+#,0;-#,0;0}{(took ? " TAKEN" : "")}{(kept ? "" : " GONE")}{(desk ? " AT THE DESK" : "")}");
             }
+        // The control: the same copy without the flag, Paid 5,000 (a copy with nothing paid is a gift, which no one buys), is taken on every
+        // route, so the flag alone refuses the keepsake. The Elf is too cheap for Orvel either way: the match is his route's control.
+        var taken = new List<string>();
+        var refused = new List<string>();
+        foreach (var (what, copy, takes) in tries.Where(t => t.what != "stake the Elf and lose"))
+        {
+            var p = Fresh();
+            var k = Ordinary(p, copy(p));
+            k.Paid = 5000;
+            int dp = p.Dp;
+            (takes(p, k) ? taken : refused).Add($"{what} {p.Dp - dp:+#,0;-#,0;0} DP");
+        }
+        Verdict($"X6 control: the same copy with no keepsake flag is taken on {taken.Count} of {tries.Length - 1} routes ({string.Join(", ", taken)}){(refused.Count > 0 ? "; REFUSED: " + string.Join(", ", refused) : "")}", refused.Count == 0 && taken.Count == tries.Length - 1);
         // The keepsake as a set's last missing card: the set pays its poster and framed card, never DP (against a plain Elf's completion).
         (int dp, bool done, int waste) Complete(bool keepsake)
         {

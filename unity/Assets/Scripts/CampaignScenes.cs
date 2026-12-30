@@ -1257,7 +1257,9 @@ namespace YgoCampaign.Game
                 chips.Add(("BIGGEST HIT", $"{t.BiggestHit:N0}", false));
                 var finisher = t.FinisherCode != 0 ? _cards.Get(t.FinisherCode)?.Name ?? "" : "";
                 if (finisher.Length > 0 && r.FinisherEcho.Length > 0) finisher += $" {r.FinisherEcho}";
-                if (finisher.Length > 0) chips.Add(("FINISHER", t.Finisher == DuelTally.Finish.Effect ? $"Burn: {finisher}" : finisher, false));
+                if (finisher.Length > 0)
+                    // (Their own card, turned on them: said so, since it isn't your play.)
+                    chips.Add(("FINISHER", t.FinisherTheirs ? $"Their {finisher}" : t.Finisher == DuelTally.Finish.Effect ? $"Burn: {finisher}" : finisher, false));
                 else chips.Add(("MOST IN ONE TURN", $"{t.MostDamageInATurn:N0}", false));
                 if (comeback) chips.Add(("LOWEST LP", $"{t.LowestLp:N0}", true));
                 else chips.Add(("DAMAGE TAKEN", $"{t.DamageTaken:N0}", flawless));
@@ -1337,6 +1339,7 @@ namespace YgoCampaign.Game
             DebugBadgeMore = all.Count > 3 ? $"+{all.Count - 3} more" : "";
             DebugSeal = null;
             DebugSealCount = "";
+            DebugSealCountText = null;
             int finds = r.Career is CareerResult counted ? CampaignState.FindsOf(counted).Count : 0;
             if (all.Count == 0 && finds == 0) return;
             float y = facts.Count > 0 ? 892 : 816;
@@ -1345,8 +1348,7 @@ namespace YgoCampaign.Game
             float x = 600;
             if (finds > 0)
             {
-                Seal(row, finds, count);
-                x -= SealSize + 8;
+                x = Seal(row, finds, count) - 8;
             }
             if (DebugBadgeMore.Length > 0)
             {
@@ -1373,22 +1375,27 @@ namespace YgoCampaign.Game
 
         private const float SealSize = 40;
 
-        /// <summary>One seal for however many secrets the duel found ("×2" over its corner); its hover names none of them.</summary>
-        private void Seal(RectTransform row, int finds, CountUp count)
+        /// <summary>
+        /// One seal for however many secrets the duel found ("×2" beside it, on its left); its hover names none of them. Returns the
+        /// row's x where it begins.
+        /// </summary>
+        private float Seal(RectTransform row, int finds, CountUp count)
         {
             var T = CampaignState.SecretColors;
-            var seal = Centered(SecretSeal.Draw(row, 600 - SealSize, -4, SealSize));
+            float x = 600 - SealSize;
+            var seal = Centered(SecretSeal.Draw(row, x, -4, SealSize));
             count.Seal = seal.gameObject.AddComponent<SealPress>();
             seal.Find("Wax").GetComponent<Image>().raycastTarget = true; // (the hover's)
             var tip = seal.gameObject.AddComponent<TipOnHover>();
             tip.Title = "Something for the back pages";
             seal.gameObject.AddComponent<PadHoverStop>(); // as a badge's
             DebugSeal = seal;
-            if (finds < 2) return;
+            if (finds < 2) return x;
             DebugSealCount = $"×{finds}";
-            var plate = Ui.Box(seal, SealSize - 24, -6, 24, 18);
-            Ui.Image(plate, T.Deep).raycastTarget = false;
-            Typography.Strong(Ui.Text(plate, DebugSealCount, TextRole.Caption, T.Gold));
+            var times = Ui.Text(Ui.Box(row, x - 4 - 40, 0, 40, 44), DebugSealCount, TextRole.Small, T.Gold, TextAnchor.MiddleRight);
+            Typography.Strong(times);
+            DebugSealCountText = times.rectTransform;
+            return x - 4 - Mathf.Min(40, times.preferredWidth + 2);
         }
 
         /// <summary>A Leveling level and the EXP into it, as a total from level 1.</summary>
@@ -1517,6 +1524,8 @@ namespace YgoCampaign.Game
         /// <summary>The seal on the results (null: this duel found no secret), and its "×2" ("" for one).</summary>
         public RectTransform? DebugSeal { get; private set; }
         public string DebugSealCount { get; private set; } = "";
+        /// <summary>The "×2" itself (null for one), to measure it clear of the seal.</summary>
+        public RectTransform? DebugSealCountText { get; private set; }
 
         private static RectTransform Centered(RectTransform rt)
         {

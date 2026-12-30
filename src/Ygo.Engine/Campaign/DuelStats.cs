@@ -44,6 +44,8 @@ namespace Ygo.Engine.Campaign
         public int EndLp = 8000;
         /// <summary>The Damage amount that took their LP to 0; 0 when none did.</summary>
         public int LastHit;
+        /// <summary>Their LP just before that hit (<see cref="LastHit"/> less this is the overshoot); 0 when none did. Not a key, not saved.</summary>
+        public int LpBeforeLastHit;
         /// <summary>That amount equalled their LP just before it.</summary>
         public bool ExactFinish;
 
@@ -301,7 +303,7 @@ namespace Ygo.Engine.Campaign
                     _lp[e.Player] = Math.Max(0, before - e.Amount);
                     if (e.Player != Seat)
                     {
-                        if (before > 0 && _lp[e.Player] == 0) { LastHit = e.Amount; ExactFinish = e.Amount == before; }
+                        if (before > 0 && _lp[e.Player] == 0) { LastHit = e.Amount; LpBeforeLastHit = before; ExactFinish = e.Amount == before; }
                         Dealt += e.Amount;
                         if (_inBattle) BattleDamage += e.Amount;
                         EffectDamage = Dealt - BattleDamage;
@@ -342,7 +344,7 @@ namespace Ygo.Engine.Campaign
             int me = Seat & 1;
             EndLp = _lp[me];
             // Their LP came back (a gain or a "set your LP" in the same chain): that hit didn't finish them.
-            if (_lp[1 - me] > 0) { LastHit = 0; ExactFinish = false; }
+            if (_lp[1 - me] > 0) { LastHit = LpBeforeLastHit = 0; ExactFinish = false; }
             LowestLpDamage = Math.Min(LowestLpDamage, _lp[me] + Paid);
             BiggestGap = Math.Max(BiggestGap, _lp[1 - me] - _lp[me]);
         }

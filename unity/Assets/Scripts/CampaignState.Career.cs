@@ -206,7 +206,8 @@ namespace YgoCampaign.Game
         {
             var feats = new List<(string line, string id, string text)>();
             int tokens = 0;
-            bool merged = SecretsMutant("merge");
+            // (The mutant merges only a circuit duel's find, and only with a listed one: a find on its own keeps its card.)
+            bool merged = SecretsMutant("merge") && DebugLastContext?.Mode == CareerMode.Circuit && result.Earned.Any(e => !e.Def.Hidden && (e.First || e.Tier > 0));
             foreach (var e in result.Earned.Where(e => (e.First || e.Tier > 0) && (!e.Def.Hidden || merged)))
             {
                 var d = e.Def;

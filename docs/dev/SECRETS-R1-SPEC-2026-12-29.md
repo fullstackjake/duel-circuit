@@ -669,3 +669,42 @@ The 13 decisions of 2026-12-01 stand. Secrets don't count toward Variety Show: t
 - The hint density in step 1 was not counted band by band. If a band is short, B adds plain lines, not fewer hints.
 - Which `CareerTest` steps beyond those listed meet a secret by accident. C finds out by running it.
 - How often players find each one. `find:` is a judgment, not a measurement.
+
+## 11. Fix round (2026-12-29)
+
+What the code review changed. Where this section and an earlier one disagree, this one and the code win.
+
+**Engine.**
+
+- **The finisher has a side.** `DuelTally` now reads `MSG_BATTLE` and `MSG_SWAP`: the finishing card is the monster on the winner's side of the
+  battle, or the effect that was resolving when the LP reached 0. `DuelTally.FinisherTheirs` is true when that card was the opponent's own (they
+  attacked into your monster and the damage was theirs to take, or their own effect burned them). `finisher:` never matches a `FinisherTheirs`
+  card. The finisher is cleared when the loser's LP comes back above 0.
+- **This changes shipped behaviour.** The results chip, finish bounties and the card table's finish counts all read the same tally: an opponent
+  who attacks into your monster and dies now credits your monster, and effect damage during a battle is an effect finish. No test covers the
+  finish kind directly (the bounty and count tests set the finisher by hand).
+- **Only a real ending finds a secret.** `Accomplishments` checks hidden entries only when the duel ended `Natural` or `YataLock` (LP to 0,
+  deck-out, a card's own win condition). A win by turn cap or by decision finds nothing.
+- **`DuelStats.LpBeforeLastHit`** is the loser's LP before the last hit. It replaces the Unity board read (`TheirLpBeforeHit`, removed) behind
+  the "(they had N)" chip. `LastHit`, `LpBeforeLastHit` and `ExactFinish` reset if the loser's LP rises again.
+- **Old saves keep their heard lines.** `campaign/shop.txt` starts with `numbered: footer 70`: the first 70 footer lines keep the numbers a
+  save remembers, and every footer after them is keyed on its own (`shopline:footer+#0` and up). New lines for a numbered hook go at the end
+  of the file's late block, never in the middle. `ShopVoice` reports a second `numbered:` for one hook, or a malformed one, as a problem.
+
+**Harness.** `--secrets-test` has 128 checks (was 74); 22 of the new ones fail on the code before this round. `--calendar-test`'s source scan
+knows `DuelController.TableContext`. `--arbitrage --only Secrets` has a control for X6.
+
+**Unity.**
+
+- `DuelController.TableContext(DuelReward? reward = null)` builds the `CareerContext` for circuit and tag-cup endings.
+- The chip says "Their <card>" when `Tally.FinisherTheirs`.
+- The seal's "×N" is plain gold text to the left of the seal, with no plate.
+- Debug reads for the check: `CampaignState.DebugSecretSignature`, `DebugSecretBaseCode`, `DebugSecretVoice`, `DebugLastContext`;
+  `CampaignScenes.DebugSealCountText`, `DebugSeal`, `DebugFacts`, `LastResults.FinisherEcho`.
+- `-secretsmutant merge` now fails row 2 alone. New mutants: `unbindsig`, `unbindbase`, `unbindvoice` (row 10), `unbindkeep` (row 4),
+  `echo` (row 13), `overlap` (row 7), `roadname` (row 9), `context` (row 11), `capsulename` (row 12), `turncap` (row 14). 22 mutants in all.
+- New rows: 10 bindings on a reloaded save, 11 the real `CareerContext` of a circuit, guest, guest tag and tag cup duel, 12 the Time Capsule
+  result line, 13 the finisher chip, 14 a turn-cap win (no seal, no card). `context`, `turncap` and `overlap` change what the check feeds in,
+  not game code: the engine's turn-cap rule is proved by `--secrets-test`, not by row 14.
+- The Scorebook row flash mixes in 25% of the palette's Good colour (was 55%).
+- `-secretscheck` sets Classic itself; only row 8 draws Ink black. `-palette ink` on the command line does not make it an Ink black run.

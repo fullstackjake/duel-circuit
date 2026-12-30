@@ -565,12 +565,12 @@ namespace Ygo.Engine.Campaign
             || (SplitCheck(check, out var key, out _, out _) && (ContextKeys.Contains(key) || DuelStats.SecretKeys.Contains(key)));
 
         /// <summary>
-        /// <c>finisher:code:&lt;n&gt;</c> or <c>finisher:sig:&lt;character&gt;</c>: the card that took their last LP, by base code. A win with
-        /// no finishing card, or a character with no signature (the default <see cref="Facts"/>), never meets it.
+        /// <c>finisher:code:&lt;n&gt;</c> or <c>finisher:sig:&lt;character&gt;</c>: the card that took their last LP, by base code, on
+        /// your side (your team's in a tag duel: <see cref="DuelTally.FinisherTheirs"/>). A win with no finishing card, or a character with no signature (the default <see cref="Facts"/>), never meets it.
         /// </summary>
         private bool FinishedBy(string check, DuelStats? s)
         {
-            if (s == null || s.Tally.FinisherCode == 0) return false;
+            if (s == null || s.Tally.FinisherCode == 0 || s.Tally.FinisherTheirs) return false;
             uint Same(uint code) => Facts.BaseCode(s.Base(code));
             var card = check.Substring(FinisherPrefix.Length);
             uint want = card.StartsWith("sig:", StringComparison.Ordinal) ? Facts.SignatureOf(card.Substring(4))
@@ -848,8 +848,12 @@ namespace Ygo.Engine.Campaign
             {
                 var amounts = new List<int>();
                 var repeats = new List<AccEarned>();
+                // A secret needs a win the duel itself reached: LP, a deck-out, a card's own win, or the Yata-lock (a deck-out called
+                // early). The alley's turn cap only compares LP.
+                bool secrets = context.End == DuelEnd.Natural || context.End == DuelEnd.YataLock;
                 foreach (var d in _all)
                 {
+                    if (d.Hidden && !secrets) continue;
                     if (d.Scope != AccScope.Duel || (context.Tag && !d.Tag) || !Met(profile, d, stats!, context, facts)) continue;
                     // Not a secret: the week's set feeds a weekly challenge, and a secret never leads to DP.
                     if (!d.Hidden) metDuel.Add(d.Id);

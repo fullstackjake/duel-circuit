@@ -9,10 +9,15 @@
 #   found: <secret id>     only once that secret is found; repeatable, all must hold
 #   unfound: <secret id>   only while it is unfound; repeatable
 #   <speaker>: <text>      a line, as in story.txt: a character id, or "-" for a shop label; [era] / [open] work too
+#   numbered: <hook> <n>   at the top, before any pool: this hook's first <n> lines here keep their old numbers (a save remembers
+#                          the lines it has heard by number, and shop-hours.txt's come after these), and every later line gets
+#                          a number of its own. So add new lines of that hook below all of them, and never raise <n>
 # Text can use {card}, {rarity}, {opponent}, {opponents}, {deck}, {year}, {packs} and {circuit}.
 # Hook dayturn: one line from Gus (or whoever the pool names) each time the campaign screen shows a new day.
 # A hook with several eligible pools draws from all of them. A more specific hook (pull:opponent:old-gus) wins over
 # the general one (pull:opponent).
+
+numbered: footer 70
 
 pool: header
 -: GUS'S CARDS
@@ -496,8 +501,9 @@ after: tag-night
 day: sun
 kit: Sundays I sort my spares. Gus says I sort them wrong. Gus doesn't know my system.
 
-# Any time, the same as the pool near the top. Down here so the footers above keep their numbers (a save remembers the
-# lines it has heard by number). They also keep the hints below rare: at most 1 hint line to 4 plain ones in every band.
+# Every footer from here down came after the first 70 (numbered: at the top): they have numbers of their own, so a save's heard
+# lines, here and in shop-hours.txt, still name the same lines. Keep new footers below this one.
+# Any time, the same as the pool near the top. They also keep the hints below rare: at most 1 hint line to 4 plain ones in every band.
 pool: footer
 old-gus: Kettle's older than the shop. Both of them whistle when it rains.
 old-gus: Ryo asked me to sign a common. I signed the sleeve. The card's his.
