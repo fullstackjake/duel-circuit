@@ -727,7 +727,7 @@ namespace YgoCampaign.Game
             Seen();
             var spines = album.DebugSpreadSpines;
             var ctx = album.DebugSpreadContext;
-            int shutLaunch = ctx == null ? -1 : cat.All.Count(s => s.Id != AlbumRoad.SpreadId && !AlbumSpreads.IsOpen(p, s, ctx));
+            int shutLaunch = ctx == null ? -1 : cat.All.Count(s => s.Id != AlbumRoad.SpreadId && !s.Hidden && !AlbumSpreads.IsOpen(p, s, ctx)); // (a hidden spread is no "more later")
             string summary = album.DebugSummary;
             Report($"the Spreads shelf: {spines.Count(s => s.kind == "SpreadSpine")} open spines, no Road spine ({spines.Count(s => s.kind == "RoadSpine")}), no \"RR\"; the summary \"{summary}\" counts only the {shutLaunch} shut launch spreads",
                 album.DebugShelfKind == 2 && spines.All(s => s.kind != "RoadSpine") && !spines.Any(s => s.words.Split(" | ").Contains("RR"))

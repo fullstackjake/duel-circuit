@@ -1047,6 +1047,8 @@ namespace YgoCampaign.Game
                 bool atFinal = open != null && open.YourMatch() == open.Final && open.FinalBestOf == 3;
                 Action? next = null;
                 bool lostFirst = false;
+                // ("repeat" shows old finds after game 1's loss, between "Game 2" and its versus screen: row 3's rule, so it rests here too.)
+                if (mutant == "repeat") CampaignState.DebugSecretsMutant = "";
                 if (atFinal)
                 {
                     yield return RealWin(() => ShowBracketVersus(), 0, "r2-final-game1", lose: true);
@@ -1057,6 +1059,7 @@ namespace YgoCampaign.Game
                 Report(16, $"the Midnight Open's final (reached {atFinal}), game 1 lost {lostFirst}, game 2 from its results {next != null} (live {live}, toss {LastTossKind}): last match {last?.Boss}, chose second {last?.ChoseSecond}",
                     atFinal && lostFirst && next != null && live && last != null && last.Mode == CareerMode.Bracket && last.Winner == 0 && LastTossKind == TossKind.Series && !last.Boss
                     && last.TheirMain.Count >= 40 && last.ChoseSecond);
+                CampaignState.DebugSecretsMutant = mutant;
                 TakeLook(Palette.Classic, Place.MainStreet);
                 _scenes.Close();
                 _library.Delete(alleyDeck.Name);
