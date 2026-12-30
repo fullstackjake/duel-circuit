@@ -192,6 +192,9 @@ namespace Ygo.Engine
                     if (!LoadScript(bootstrap))
                         throw new InvalidOperationException($"Could not load {bootstrap}. Check the CardScripts path.");
                 }
+                // Ours, on top of them: the same answers sooner (JAK-132).
+                if (LinkSearch.On && !RunLua(LinkSearch.Name, LinkSearch.Source))
+                    throw new InvalidOperationException($"Could not run {LinkSearch.Name} after the shared scripts.");
             }
             catch
             {
