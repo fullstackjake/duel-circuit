@@ -518,8 +518,9 @@ Rules the signatures don't show:
   Since JAK-121 also: a pack line that isn't a full 9 cards, a tape above the save's open level, a free seat above tape 0, a box
   the save has no `capsulebox` line for, and a `capsulerunmet` that isn't the box's own `capsulemet` (it only changes when a
   sitting ends). The open level itself is lowered to the number of finishes on the Log (one finish opens at most one tape).
-  **A sitting begun since JAK-121 is signed.** Its `capsulerun` line ends in `paid=<n> check=<8 hex>`: what the ledger said
-  sittings had paid when this one last changed (`earned` round, finish and deposit.back together), and a hash of every value in its block and the live token, except the cards (a
+  **A sitting begun since JAK-121 is signed.** Its `capsulerun` line ends in `paid=<n> check=<8 hex>`: the DP the
+  ledger said sittings had moved when this one last changed (`spent` entry and deposit, `earned` round, finish and deposit.back,
+  added together), and a hash of every value in its block and the live token, except the cards (a
   card data update may renumber those in the save). A value typed over fails the check and the sitting is dropped at load. Its
   seed is `Hash.Mix(<the formula above>, 0x121)`, so one whose `paid=` and `check=` were deleted doesn't pass for an older one.
   A sitting an earlier version saved has neither field and is written back without them. (An older build given a newer save
@@ -530,7 +531,7 @@ Rules the signatures don't show:
   - Any sitting: a `seed` that isn't this save's for that box and pool, and, while the vault has the stamp the sitting was paid
     under, packs that aren't the pool's.
   - A signed one: `paid=` that isn't what the ledger says now (its lines copied earlier and pasted back after a round, a finish or
-    a deposit was paid).
+    a deposit was paid, or a later sitting paid for; or put into the save from before this one was paid for).
   - One that isn't signed, from the data (`FitsData`, at the seat): a deposit no larger than a lower tape's (the tape was
     raised); under the same stamp, a `par` that isn't the pool's, a `gus` the rules don't pick, and seats met that the pairing,
     replayed over `results`, doesn't give.
@@ -544,9 +545,9 @@ Rules the signatures don't show:
   Signed sittings don't depend on any of it. `--capsule-test` loads ten sittings saved by the versions that shipped
   (`fixtures/capsule/sitting-*.txt`, written by 502c571's and v0.3.0's own code) and fails if one no longer loads.
   Still loaded, on any save (each needs a hand edit):
-  - The sitting's lines copied and pasted back with nothing paid in between: a round lost for nothing, or a sitting given up
-    before a round paid. The same as putting back a copy of the whole save.
-  - The same with the ledger's `earned capsule.*` lines typed back to match `paid=`: no easier than typing the `dp` line, which nothing
+  - The sitting's lines copied and pasted back with no capsule DP moved in between: a round lost for nothing, or a sitting
+    given up. The same as putting back a copy of the whole save.
+  - The same with the ledger's `earned capsule.*` lines and `spent capsule.*` lines typed back to match `paid=`: no easier than typing the `dp` line, which nothing
     checks.
   - An open level raised no further than the finishes on the Log, or raised along with the Log; and a `capsulemet` edited while
     no sitting is open (it steers who sits next).

@@ -253,7 +253,7 @@ namespace Ygo.Engine.Campaign
             {
                 Box = box, Pool = pool, Level = level, Round = 1, Opened = 0, Replays = 0, Counter = s.Counter,
                 Seed = SeedOf(p, box, pool), Free = free, Par = vp.Elo, Deposit = deposit,
-                Signed = true, PaidThen = PaidOut(p),
+                Signed = true, PaidThen = LedgerSum(p),
                 Stamp = StampOf(b.Vault), Phase = CapsulePhase.Open,
                 Packs = vp.Packs.Select(k => new VaultPack { Set = k.Set, Pulls = k.Pulls.Select(x => new VaultPull { Code = x.Code, Rarity = x.Rarity }).ToList() }).ToList(),
                 MetAtStart = new Dictionary<int, int>(s.BoxState(box).Met),
@@ -371,22 +371,26 @@ namespace Ygo.Engine.Campaign
             return true;
         }
 
-        /// <summary>All that sittings have paid this save, by the ledger: round pay, finishes with their prizes, and deposits back.</summary>
-        private static int PaidOut(Profile p) => (int)Math.Clamp((long)p.DpEarned.GetValueOrDefault(Ledger.CapsuleRound)
+        /// <summary>
+        /// All the DP sittings have moved on this save, by the ledger, either way: seats and deposits paid, round pay, finishes with their
+        /// prizes, and deposits back. Added up, never netted, so it only grows: each of them changes it for good.
+        /// </summary>
+        private static int LedgerSum(Profile p) => (int)Math.Clamp((long)p.DpSpent.GetValueOrDefault(Ledger.CapsuleEntry)
+            + p.DpSpent.GetValueOrDefault(Ledger.CapsuleDeposit) + p.DpEarned.GetValueOrDefault(Ledger.CapsuleRound)
             + p.DpEarned.GetValueOrDefault(Ledger.CapsuleFinish) + p.DpEarned.GetValueOrDefault(Ledger.CapsuleDepositBack), 0L, int.MaxValue);
 
         /// <summary>
         /// Whether a loaded sitting is this profile's, as it stands. Its seed is the one its box and pool give on this save, by the formula of
         /// the build that began it: a signed sitting with its check deleted doesn't pass for an older one. A signed one also has the
-        /// ledger's capsule pay as it left it, so lines copied earlier and pasted back after a round, a finish or a deposit paid are seen. For one that isn't
-        /// signed: a paid seat's price was spent, its deposit is still out (spent and not returned), and with a deposit held its rounds'
+        /// ledger's capsule lines as it left them, so lines copied earlier and pasted back after a round, a finish or a deposit was paid, or
+        /// copied into the save as it was before this sitting (or a later one) was paid for, are seen. For one that isn't signed: a paid seat's price was spent, its deposit is still out (spent and not returned), and with a deposit held its rounds'
         /// pay was earned; with none, it is from before JAK-153, so on a save that has never paid a deposit. Those are lifetime totals, so
         /// earlier sittings can cover for an edit there.
         /// </summary>
         private static bool FitsProfile(Profile p, CapsuleRun a, Capsules data)
         {
             if (a.Seed != (a.Signed ? SeedOf(p, a.Box, a.Pool) : UnsignedSeedOf(p, a.Box, a.Pool))) return false;
-            if (a.Signed) return PaidOut(p) == a.PaidThen;
+            if (a.Signed) return LedgerSum(p) == a.PaidThen;
             if (a.Free) return true;
             int paid = p.DpSpent.GetValueOrDefault(Ledger.CapsuleDeposit);
             if (p.DpSpent.GetValueOrDefault(Ledger.CapsuleEntry) < Entry(data, a.Level)) return false;
@@ -638,7 +642,7 @@ namespace Ygo.Engine.Campaign
                 a.Results += letter;
                 a.Round++;
                 a.Replays = 0;
-                if (landed > 0) { res.RoundPay = landed; p.Earn(Ledger.CapsuleRound, landed); a.PaidThen = PaidOut(p); }
+                if (landed > 0) { res.RoundPay = landed; p.Earn(Ledger.CapsuleRound, landed); a.PaidThen = LedgerSum(p); }
                 if (a.Results.Length >= data.Rules.Rounds) Finish(p, data, a, res);
             }
             res.Round = a.Round; res.Wins = a.Wins; res.Losses = a.Losses;

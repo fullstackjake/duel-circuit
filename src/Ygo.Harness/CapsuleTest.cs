@@ -2664,7 +2664,8 @@ public static class CapsuleTest
             {
                 var freeSat = CapsuleCheck.NewSave(0x1228u); freeSat.Spend(Ledger.Mats, freeSat.Dp - 600);
                 freeSat = Sit(freeSat, fixture, box, 0, 0, "WWWW");
-                foreach (var (what, p, lost) in new[] { ("a paid seat", Now(0x1229u, 0, "WWWW"), false), ("tape 4, the last round conceded", Now(0x122Au, 4, "WWWW"), true), ("the free seat", freeSat, false) })
+                foreach (var (what, p, lost) in new[] { ("a paid seat", Now(0x1229u, 0, "WWWW"), false), ("tape 4, the last round conceded", Now(0x122Au, 4, "WWWW"), true),
+                    ("tape 4, every round conceded (only the deposit back is paid)", Now(0x122Bu, 4, "CCCC"), true), ("the free seat", freeSat, false) })
                 {
                     var block = Text(p).Split('\n').Where(l => l.StartsWith("capsule")).ToList();
                     CapsuleCheck.Play(p, fixture, lost ? 1 : 0, lost ? DuelEnd.Conceded : DuelEnd.Natural);
@@ -2678,6 +2679,36 @@ public static class CapsuleTest
                     bool good = there && p.Capsule.Active == null && !CapsulePlay.RecordDuel(q, fixture, 0, DuelEnd.Natural).Recorded && q.Capsule.Active == null && q.Dp == p.Dp;
                     ok &= good;
                     rows.Add($"finished, then every capsule line from before pasted back, {what}: {(good ? "dropped" : "NOT DROPPED")}");
+                }
+            }
+            // A paid sitting's capsule lines put into the save as it was before it was paid for (its seat and deposit would be free), and a
+            // sitting given up unplayed, pasted back once a later one was paid for.
+            {
+                string Pasted(string text, List<string> block)
+                {
+                    var lines = text.Split('\n').ToList();
+                    int at = lines.FindIndex(l => l.StartsWith("capsule"));
+                    lines.RemoveAll(l => l.StartsWith("capsule"));
+                    lines.InsertRange(at, block);
+                    return string.Join("\n", lines);
+                }
+                List<string> Block(Profile p) => Text(p).Split('\n').Where(l => l.StartsWith("capsule")).ToList();
+                var p1 = Now(0x122Cu, 0, "WWWWW");
+                string before = Text(p1);
+                Sit(p1, fixture, box, 4, 0, "");
+                var p2 = Now(0x122Du, 4, "");
+                var given = Block(p2);
+                CapsulePlay.Forfeit(p2, fixture);
+                Sit(p2, fixture, box, 0, 0, "");
+                foreach (var (what, text, dp) in new[] { ("a paid sitting pasted into the save from before it was paid for", Pasted(before, Block(p1)), LoadText(before).Dp),
+                    ("one given up, pasted back after a later one was paid for", Pasted(Text(p2), given), p2.Dp) })
+                {
+                    var q = LoadText(text);
+                    bool there = q.Capsule.Active != null;
+                    CapsulePlay.BeginDuel(q.Capsule, fixture);
+                    bool good = there && !CapsulePlay.RecordDuel(q, fixture, 0, DuelEnd.Natural).Recorded && q.Capsule.Active == null && q.Dp == dp;
+                    ok &= good;
+                    rows.Add($"{what}: {(good ? "dropped" : "NOT DROPPED")}");
                 }
             }
             Check($"a hand-edited sitting that would gain is dropped, nothing recorded, no DP moved, and the save it was made from goes on ({string.Join("; ", rows)})", ok != Br("editedruns"));

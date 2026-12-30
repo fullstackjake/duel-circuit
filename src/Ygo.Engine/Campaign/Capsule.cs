@@ -37,7 +37,7 @@ namespace Ygo.Engine.Campaign
         /// <summary>Your deck, once saved from the pile (Main and Extra in id order).</summary>
         public Deck? Deck;
         /// <summary>
-        /// Begun by a build that signs its sittings (JAK-121): the run line ends in what the ledger showed sittings had paid when this one
+        /// Begun by a build that signs its sittings (JAK-121): the run line ends in the DP the ledger showed sittings had moved when this one
         /// last changed (<see cref="PaidThen"/>, "paid=") and a check over everything in the block but the cards ("check="). False for a
         /// sitting an earlier version saved: it is written back as it was, without them, and <see cref="CapsulePlay"/> recomputes what it can.
         /// </summary>
