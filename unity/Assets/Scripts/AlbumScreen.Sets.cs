@@ -295,7 +295,7 @@ namespace YgoCampaign.Game
             if (c.Archetype == 0 && Profile.SetsDone.TryGetValue(c.Set.Info.Code, out var framed) && Profile.Seen.Add(StampKey(c.Set.Info.Code)))
             {
                 _stampFor = c.Set.Info.Code;
-                _stampStart = Time.unscaledTime;
+                _stampStart = MomentNow;
                 _stampBurst = false;
                 DebugStampLandings++;
                 _state.Save();
@@ -428,7 +428,7 @@ namespace YgoCampaign.Game
         private void AnimateStamp()
         {
             if (_stampAnim == null || _stampFor == null) return;
-            float t = FxSettings.ReducedMotion ? 1 : (Time.unscaledTime - _stampStart);
+            float t = FxSettings.ReducedMotion ? 1 : (MomentNow - _stampStart);
             var group = _stampAnim.GetComponent<CanvasGroup>() ?? _stampAnim.gameObject.AddComponent<CanvasGroup>();
             group.blocksRaycasts = false;
             if (t < 0.18f)

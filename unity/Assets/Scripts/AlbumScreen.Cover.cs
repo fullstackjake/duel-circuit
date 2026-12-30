@@ -287,7 +287,7 @@ namespace YgoCampaign.Game
                     var landing = _landing.FirstOrDefault(l => l.id == def.Id);
                     if (landing.id == null) RestStamp(cell);
                     // A cell still waiting for its contact is drawn at its start (clear, 1.6x, no date): no flash of ink.
-                    else if (_landingT0 < 0 || Time.unscaledTime - _landingT0 < landing.start + 0.18f)
+                    else if (_landingT0 < 0 || MomentNow - _landingT0 < landing.start + 0.18f)
                     {
                         cell.Group.alpha = 0;
                         cell.Stamp.localScale = Vector3.one * 1.6f;
@@ -329,13 +329,29 @@ namespace YgoCampaign.Game
         private int _landingLastStop = -1;
         private (string who, string line)? _landingLine;
 
-        /// <summary>The landing's clock starts, and its sounds are set off: `stamp` at each contact, the chime 0.08 s after the first.</summary>
+        /// <summary>How many of the landing's `stamp` sounds have been played or set off, and whether its chime has.</summary>
+        private int _landingStamps;
+        private bool _landingChimed;
+
         private void StartLandingClock()
         {
             if (_landingT0 >= 0) return;
-            _landingT0 = Time.unscaledTime;
-            for (int k = 0; k < _landing.Count; k++) Sounds.PlayLater(_landing[k].start + 0.18f, "stamp");
-            Sounds.PlayLater(0.18f + 0.08f, "rare", 0.7f);
+            _landingT0 = MomentNow;
+            _landingStamps = 0;
+            _landingChimed = false;
+        }
+
+        /// <summary>
+        /// The landing's sounds by its own clock: `stamp` at each contact, the chime 0.08 s after the first. With
+        /// <paramref name="all"/> (the landing ends early) those still to come are set off for when they were due.
+        /// </summary>
+        private void LandingSounds(float now, bool all)
+        {
+            while (_landingStamps < _landing.Count && (all || now >= _landing[_landingStamps].start + 0.18f))
+                Sounds.PlayLater(_landing[_landingStamps++].start + 0.18f - now, "stamp");
+            if (_landingChimed || !all && now < 0.26f) return;
+            _landingChimed = true;
+            Sounds.PlayLater(0.26f - now, "rare", 0.7f);
         }
 
         /// <summary>For checks: stamps landed by the last landing, and whether one is running.</summary>
@@ -391,7 +407,8 @@ namespace YgoCampaign.Game
             if (_landing.Count == 0) return;
             if (_landingT0 < 0 && Time.frameCount <= _landingFrame) return;
             StartLandingClock();
-            float now = Time.unscaledTime - _landingT0;
+            float now = MomentNow - _landingT0;
+            LandingSounds(now, all: false);
             foreach (var (id, start) in _landing)
             {
                 var cell = VisibleCell(id);
@@ -422,10 +439,11 @@ namespace YgoCampaign.Game
             if (now >= _landingEnd) EndLandings();
         }
 
-        /// <summary>Any input during a landing: every stamp drawn landed at once (the sounds already set off still play).</summary>
+        /// <summary>Any input during a landing: every stamp drawn landed at once (its sounds still play, once each, when they were due).</summary>
         private void FinishLandings()
         {
-            StartLandingClock(); // the sounds still play, once each (reduced motion, or a key before the first frame)
+            StartLandingClock(); // (reduced motion, or a key before the first frame)
+            LandingSounds(MomentNow - _landingT0, all: true);
             foreach (var (id, _) in _landing)
                 if (VisibleCell(id) is StampCell cell) { cell.Stamp.gameObject.SetActive(true); cell.Outline.gameObject.SetActive(false); RestStamp(cell); }
             EndLandings();
@@ -466,6 +484,27 @@ namespace YgoCampaign.Game
         }
 
         // ---- Moments: the closed cover, landings, the reveal (any input finishes them) ----------------------------------------
+
+        /// <summary>
+        /// The moments' clock: each frame adds its own time, but never more than 0.05 s. Opening the Album takes one long frame
+        /// (about half a second), and Unity counts it in the next frame's time or in the one after: on the real clock an
+        /// animation just started would jump to its end (JAK-227, JAK-202). Every moment and its sounds run on this clock.
+        /// </summary>
+        private float MomentNow
+        {
+            get
+            {
+                if (DebugOldClock) return Time.unscaledTime;
+                if (_momentFrame == Time.frameCount) return _momentNow;
+                _momentFrame = Time.frameCount;
+                return _momentNow += Mathf.Min(Time.unscaledDeltaTime, LongestMomentStep);
+            }
+        }
+        private const float LongestMomentStep = 0.05f;
+        private float _momentNow;
+        private int _momentFrame = -1;
+        /// <summary>For `-albummutant oldclock` (JAK-227): the moments run on the real clock, so a long frame skips them.</summary>
+        internal static bool DebugOldClock;
 
         /// <summary>The Album is closing: a moment it finishes starts nothing after it.</summary>
         private bool _closing;
@@ -610,9 +649,9 @@ namespace YgoCampaign.Game
 
         private void AnimateClosed()
         {
-            // The clock starts the frame after the one that opened it (that frame's work is in the next frame's time).
-            if (_closedStart < 0) { if (Time.frameCount <= _closedFrame) return; _closedStart = Time.unscaledTime; }
-            float t = Time.unscaledTime - _closedStart;
+            // The clock starts the frame after the one that opened it; a long frame counted later can't skip it (MomentNow).
+            if (_closedStart < 0) { if (Time.frameCount <= _closedFrame) return; _closedStart = MomentNow; }
+            float t = MomentNow - _closedStart;
             if (t < 0.25f) return;
             if (!_closedSwung) { _closedSwung = true; Sounds.Play("pageturn"); _closedShadow?.gameObject.SetActive(false); }
             if (t < 0.40f)
@@ -1259,8 +1298,8 @@ namespace YgoCampaign.Game
         {
             var g = _revealPart;
             if (g == null) { _revealAt = -1; return; }
-            if (_revealT0 < 0) { if (Time.frameCount <= _revealFrame) return; _revealT0 = Time.unscaledTime; Sounds.PlayLater(0.5f, "prize_glint"); }
-            float t = Time.unscaledTime - _revealT0;
+            if (_revealT0 < 0) { if (Time.frameCount <= _revealFrame) return; _revealT0 = MomentNow; }
+            float t = MomentNow - _revealT0;
             if (t < 0.12f)
             {
                 float k = t / 0.12f;
@@ -1284,7 +1323,8 @@ namespace YgoCampaign.Game
         /// <summary>The reveal's end (any input jumps here): the slip gone, the keepsake shown, the page's words after.</summary>
         private void FinishReveal()
         {
-            if (_revealT0 < 0 && _revealPart != null && !FxSettings.ReducedMotion) Sounds.Play("prize_glint");
+            // Its glint: now at the reveal's own end, or when it was due if an input ends it early.
+            if (_revealPart != null && !FxSettings.ReducedMotion) Sounds.PlayLater(_revealT0 < 0 ? 0 : 0.5f - (MomentNow - _revealT0), "prize_glint");
             _revealT0 = 0;
             var g = _revealPart;
             _revealAt = -1;
