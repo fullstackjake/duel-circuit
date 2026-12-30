@@ -76,6 +76,18 @@ namespace YgoCampaign.Game
                 // `-albummutant oldclock` (JAK-227): the Album's moments on the real clock, so a long frame skips them.
                 AlbumScreen.DebugOldClock = AlbumMutant == "oldclock";
                 if (AlbumScreen.DebugOldClock) Debug.Log("album check: MUTANT \"oldclock\" (the Album's moments run on the real clock)");
+                // JAK-205, JAK-206, JAK-207 (DuelController.AlbumCheck.Display): the waits as first built, a cover slow to draw, one
+                // that jerks, no arrival sweep, a late one, a sweep that doesn't wait for the closed cover, a cover that never opens.
+                AlbumScreen.DebugNoArrivalSweep = AlbumMutant == "noarrival";
+                AlbumScreen.DebugSweepUnderCover = AlbumMutant == "sweepunder";
+                AlbumScreen.DebugStuckCover = AlbumMutant == "stuckcover";
+                AlbumScreen.DebugSweepLate = AlbumMutant == "latesweep" ? 0.2f : 0;
+                var display = AlbumMutant switch
+                {
+                    "oldwaits" => "the display rows' waits as first built", "slowcover" => "the worn cover drawn 600 times over", "jerkycover" => "40 ms lost four times a second under the worn cover",
+                    "noarrival" => "no arrival sweep", "latesweep" => "the arrival sweep sets off 0.2 s late", "sweepunder" => "the sweep doesn't wait for the closed cover", "stuckcover" => "the closed cover never opens", _ => "",
+                };
+                if (display.Length > 0) Debug.Log($"album check: MUTANT \"{AlbumMutant}\" ({display})");
                 if (AlbumMutant == "oldquote") Debug.Log("album check: MUTANT \"oldquote\" (the Find in packs rows expect the shelf price under the set's sink)");
             }
             yield return new WaitForSecondsRealtime(1.5f);
@@ -86,6 +98,7 @@ namespace YgoCampaign.Game
                 yield break;
             }
             Debug.Log($"album check: window {Screen.width}x{Screen.height}");
+            yield return AlbumPace();
             // JAK-162: the rows that count sweeps and lusters need foils on, and the sweep is (by design) skipped with them off. The
             // check build's saved setting is whatever a run left (a random click on the board's Foils button saves it): this run
             // uses foils on, as a fresh install does, and leaves the saved setting alone. Rows that test foils off still set it.
@@ -128,6 +141,15 @@ namespace YgoCampaign.Game
                 yield break;
             }
             var keys = InputSystem.AddDevice<Keyboard>("AlbumCheckKeys");
+            // `-displayrowsonly`: only the rows that used to depend on the display's pace (JAK-205, JAK-206, JAK-207), then quit.
+            if (Array.IndexOf(Environment.GetCommandLineArgs(), "-displayrowsonly") >= 0)
+            {
+                yield return AlbumDisplayRows(folder, Report, keys);
+                Debug.Log($"album check: done, {bad} failed");
+                yield return new WaitForSecondsRealtime(0.5f);
+                Application.Quit();
+                yield break;
+            }
             // `-coverrowsonly`: only the JAK-41 rows (covers, stamps, the closed cover, Gus's page), then quit.
             if (Array.IndexOf(Environment.GetCommandLineArgs(), "-coverrowsonly") >= 0)
             {
@@ -1185,24 +1207,15 @@ namespace YgoCampaign.Game
             AlbumScreen.DebugHoldSpreads = true;
             FxSettings.ReducedMotionOverride = false;
             CardFoil.Override = CardFoil.Display.On;
-            _campaign.Start(CampaignState.Starters[0]);
-            var profile = _campaign.Profile!;
+            var profile = AlbumPolishSave();
             var c = profile.Collection;
             var printings = _campaign.Printings!;
-            profile.AlbumOpened = true;
-            profile.AlbumLastSeen = c.All.Select(x => x.Id).DefaultIfEmpty(0).Max();
-            profile.Seen.Add("album-tip:front");
             CardCopy Add(uint code, Rarity rarity, int grade, int paid, int slab = 0)
             {
                 var copy = new CardCopy { Code = code, Rarity = rarity, Grade = grade, Slab = slab, Floor = slab, Seed = (uint)(c.NextId * 7919 + 17), Id = c.NextId++, Source = CopySource.Pack, Paid = paid, Printed = "2002-03" };
                 c.Insert(copy);
                 return copy;
             }
-            // 240 more cards (13+ spreads): every third a Rare or better, a few slabs and Secret Rares.
-            var fill = _cardPack!.All.Where(k => k.Alias == 0 && k.Code < 100000000 && !c.Owns(k.Code)).Select(k => k.Code).Take(240).ToList();
-            var looks = new[] { Rarity.Common, Rarity.Common, Rarity.SuperRare, Rarity.Common, Rarity.ShortPrint, Rarity.UltraRare, Rarity.Common, Rarity.Rare, Rarity.SecretRare };
-            for (int i = 0; i < fill.Count; i++) Add(fill[i], looks[i % looks.Length], 6 + i % 4, 30, slab: i % 17 == 0 ? 8 : 0);
-            _campaign.Save();
             List<(string kind, uint code, int copy, string theme)> Cards() => album.DebugPockets.Where(p => p.kind == "Card").ToList();
 
             // ---- The page-turn sounds (AUDIO 4.3) ---------------------------------------------------------------------------
@@ -1305,50 +1318,7 @@ namespace YgoCampaign.Game
             FxSettings.ReducedMotionOverride = false;
 
             // ---- The arrival sweep (ART 5) ------------------------------------------------------------------------------------
-            CardFoil.FixedLight = CardFoil.IdleLight; // the light holds still: only the sweep moves a pixel
-            album.DebugSelectIndex(0);
-            yield return new WaitForSecondsRealtime(1.0f);
-            yield return Press(Key.E);
-            for (int i = 0; i < 60 && album.DebugTurning; i++) yield return null;
-            // Mid-sweep for every pocket: the last starts 255 ms after the arrival, the first ends at 480 ms.
-            yield return new WaitForSecondsRealtime(0.33f);
-            var sweep = album.DebugLastSweep.ToList();
-            var view = album.DebugPockets;
-            var onSpread = Enumerable.Range(18, 18).Where(i => i < view.Count && view[i].kind == "Card").ToList();
-            Rarity RarityAt(int i) => c.All.First(x => x.Id == view[i].copy).Rarity;
-            var rare = onSpread.Where(i => RarityAt(i) >= Rarity.Rare).ToList();
-            var plain = onSpread.Where(i => RarityAt(i) < Rarity.Rare).ToList();
-            bool stagger = sweep.All(x => { int local = x.index - 18, page = local / 9, slot = local % 9; float want = 0.045f * (slot % 3 + 3 * page) + 0.015f * (slot / 3); return Mathf.Abs(x.delay - want) < 0.001f; });
-            Report($"a turn's arrival sweeps the {rare.Count} Rare-or-better pockets only (swept {string.Join(",", sweep.Select(x => x.index))}; not the {plain.Count} Common / Short Print), staggered 45 ms a column and 15 a row (last {(sweep.Count > 0 ? sweep.Max(x => x.delay) * 1000 : 0):0} ms)",
-                rare.Count > 0 && plain.Count > 0 && sweep.Select(x => x.index).OrderBy(i => i).SequenceEqual(rare) && stagger && sweep.Max(x => x.delay) <= 0.2551f);
-            // Pixels: mid-sweep against settled, inside each card.
-            yield return new WaitForEndOfFrame();
-            var mid = ScreenCapture.CaptureScreenshotAsTexture();
-            var rects = album.DebugPocketRects.ToDictionary(r => r.index, r => r.screen);
-            ScreenCapture.CaptureScreenshot(Path.Combine(folder, "album-sweep.png"));
-            yield return new WaitForSecondsRealtime(1.0f);
-            yield return new WaitForEndOfFrame();
-            var settled = ScreenCapture.CaptureScreenshotAsTexture();
-            ScreenCapture.CaptureScreenshot(Path.Combine(folder, "album-sweep-settled.png"));
-            float Diff(Rect r)
-            {
-                int x0 = Mathf.Clamp((int)r.xMin + 3, 0, mid.width - 1), x1 = Mathf.Clamp((int)r.xMax - 3, 0, mid.width - 1);
-                int y0 = Mathf.Clamp((int)r.yMin + 3, 0, mid.height - 1), y1 = Mathf.Clamp((int)r.yMax - 3, 0, mid.height - 1);
-                float sum = 0;
-                for (int y = y0; y <= y1; y += 2) for (int x = x0; x <= x1; x += 2)
-                {
-                    var a = mid.GetPixel(x, y); var b = settled.GetPixel(x, y);
-                    sum += Mathf.Abs(a.r - b.r) + Mathf.Abs(a.g - b.g) + Mathf.Abs(a.b - b.b);
-                }
-                return sum;
-            }
-            var rareDiff = rare.Where(rects.ContainsKey).Select(i => Diff(rects[i])).ToList();
-            var plainDiff = plain.Where(rects.ContainsKey).Select(i => Diff(rects[i])).ToList();
-            Report($"the screenshots: every Rare-or-better card changes mid-sweep (least {(rareDiff.Count > 0 ? rareDiff.Min() : -1):0.00}) and no Common or Short Print does (most {(plainDiff.Count > 0 ? plainDiff.Max() : -1):0.000})",
-                rareDiff.Count == rare.Count && rareDiff.All(d => d > 0.05f) && plainDiff.Count == plain.Count && plainDiff.All(d => d == 0));
-            UnityEngine.Object.Destroy(mid);
-            UnityEngine.Object.Destroy(settled);
-            Report($"the {sweep.Count} sweeps ran out and left no key behind ({CardFoil.AlbumSweeps} live)", sweep.Count > 0 && CardFoil.AlbumSweeps == 0);
+            yield return AlbumMidSweepRows(folder, Report, keys);
             // Input never waits: E during a sweep turns at once.
             yield return Press(Key.Q);
             yield return new WaitForSecondsRealtime(0.25f);
@@ -1386,7 +1356,7 @@ namespace YgoCampaign.Game
             // A redraw mid-sweep (the wishlist star) keeps the sweep running and doesn't start it again.
             yield return new WaitForSecondsRealtime(1.0f);
             yield return Press(Key.E);
-            for (int i = 0; i < 60 && album.DebugTurning; i++) yield return null;
+            yield return AlbumUntil(() => !album.DebugTurning, 2);
             yield return new WaitForSecondsRealtime(0.1f);
             int sweepsMid = album.DebugSweeps, liveMid = CardFoil.AlbumSweeps;
             yield return Press(Key.W);
@@ -1621,72 +1591,9 @@ namespace YgoCampaign.Game
                 Report($"DebugRevealLog is gone ({typeof(AlbumScreen).GetField("DebugRevealLog") == null})", typeof(AlbumScreen).GetField("DebugRevealLog") == null);
             }
             // ---- The Front tab sweeps on arrival too: the showcase and the hero, the stands; it waits for the closed cover -------
-            {
-                CardFoil.FixedLight = CardFoil.IdleLight;
-                AlbumScreen.DebugNewSession();
-                album.Open();
-                yield return Frames(1);
-                bool openWaits = album.DebugSweepPending && CardFoil.AlbumSweeps == 0;
-                for (int i = 0; i < 60 && album.DebugSweepPending; i++) yield return null;
-                var show = album.DebugShowcase;
-                Rarity? RarityOfId(int id) => id == 0 ? (Rarity?)null : c.All.FirstOrDefault(x => x.Id == id)?.Rarity;
-                var wantStops = show.Select((s2, i) => (stop: 1000 + i, r: RarityOfId(s2.copy))).Where(x => x.r >= Rarity.Rare).Select(x => x.stop).OrderBy(x => x).ToList();
-                var plainStops = show.Select((s2, i) => (stop: 1000 + i, r: RarityOfId(s2.copy))).Where(x => x.r != null && x.r < Rarity.Rare).Select(x => x.stop).ToList();
-                var frontSwept = album.DebugLastSweep.Select(x => x.index).OrderBy(x => x).ToList();
-                Report($"the Album's opening waits past its first frames ({openWaits}), then the Front's first spread sweeps its Rare-or-better hero and showcase cards only (swept {string.Join(",", frontSwept)}; want {string.Join(",", wantStops)}; {plainStops.Count} plain)",
-                    album.DebugTab == AlbumScreen.Tab.Front && wantStops.Count > 0 && frontSwept.SequenceEqual(wantStops) && openWaits);
-                int liveFront = CardFoil.AlbumSweeps;
-                yield return new WaitForSecondsRealtime(0.3f);
-                int liveFront2 = CardFoil.AlbumSweeps;
-                yield return new WaitForEndOfFrame();
-                var fMid = ScreenCapture.CaptureScreenshotAsTexture();
-                var fRects = album.DebugArrivalRects.ToDictionary(r => r.index, r => r.screen);
-                ScreenCapture.CaptureScreenshot(Path.Combine(folder, "album-sweep-front.png"));
-                yield return new WaitForSecondsRealtime(1.0f);
-                yield return new WaitForEndOfFrame();
-                var fSettled = ScreenCapture.CaptureScreenshotAsTexture();
-                float FDiff(Rect r)
-                {
-                    int x0 = Mathf.Clamp((int)r.xMin + 3, 0, fMid.width - 1), x1 = Mathf.Clamp((int)r.xMax - 3, 0, fMid.width - 1);
-                    int y0 = Mathf.Clamp((int)r.yMin + 3, 0, fMid.height - 1), y1 = Mathf.Clamp((int)r.yMax - 3, 0, fMid.height - 1);
-                    float sum = 0;
-                    for (int y = y0; y <= y1; y += 2) for (int x = x0; x <= x1; x += 2)
-                    { var a = fMid.GetPixel(x, y); var b = fSettled.GetPixel(x, y); sum += Mathf.Abs(a.r - b.r) + Mathf.Abs(a.g - b.g) + Mathf.Abs(a.b - b.b); }
-                    return sum;
-                }
-                var fRare = wantStops.Where(fRects.ContainsKey).Select(st => FDiff(fRects[st])).ToList();
-                var fPlain = plainStops.Where(fRects.ContainsKey).Select(st => FDiff(fRects[st])).ToList();
-                Debug.Log($"album check: (front sweep: live {liveFront} then {liveFront2}; rects {string.Join(" ", fRects.Select(kv => $"{kv.Key}@{kv.Value.xMin:0},{kv.Value.yMin:0}"))}; diffs {string.Join(" ", wantStops.Select(st => fRects.ContainsKey(st) ? $"{st}:{FDiff(fRects[st]):0.00}" : $"{st}:none"))})");
-                Report($"...and on screen: the swept Front cards change mid-sweep (least {(fRare.Count > 0 ? fRare.Min() : -1):0.00}), the plain ones don't (most {(fPlain.Count > 0 ? fPlain.Max() : -1):0.000})",
-                    fRare.Count == wantStops.Count && fRare.All(d => d > 0.05f) && fPlain.All(d => d == 0));
-                UnityEngine.Object.Destroy(fMid);
-                UnityEngine.Object.Destroy(fSettled);
-                album.DebugFrontJump(album.DebugShelfSpread);
-                yield return Frames(2);
-                var stands = album.DebugStands;
-                var standRare = stands.Select((s2, i) => (stop: 2000 + i, r: RarityOfId(s2.copy))).Where(x => x.r >= Rarity.Rare).Select(x => x.stop).OrderBy(x => x).ToList();
-                var standSwept = album.DebugLastSweep.Select(x => x.index).Where(x => x >= 2000 && x < 3000).OrderBy(x => x).ToList();
-                var standShown = standRare.Where(album.DebugFrontStops.Contains).ToList();
-                Report($"the shelf spread sweeps its Rare-or-better slabs (swept {string.Join(",", standSwept)}; want {string.Join(",", standShown)})",
-                    standShown.Count > 0 && standSwept.SequenceEqual(standShown));
-                album.Close();
-                yield return Frames(2);
-                // The closed cover: the sweep waits under it and runs once it's open.
-                AlbumScreen.DebugNewSession();
-                AlbumScreen.DebugSkipCoverMoment = false;
-                album.Open();
-                yield return Frames(3);
-                bool cover = album.DebugCoverShown, waiting = album.DebugSweepPending;
-                int sweepsUnder = CardFoil.AlbumSweeps;
-                for (int i = 0; i < 120 && album.DebugCoverShown; i++) yield return null;
-                yield return Frames(3);
-                Report($"under the closed cover ({cover}) the Front's sweep waits ({waiting}, {sweepsUnder} running) and runs once it's open ({CardFoil.AlbumSweeps} running)",
-                    cover && waiting && sweepsUnder == 0 && CardFoil.AlbumSweeps > 0);
-                AlbumScreen.DebugSkipCoverMoment = true;
-                album.Close();
-                yield return Frames(2);
-                CardFoil.FixedLight = null;
-            }
+            yield return AlbumFrontSweepRows(folder, Report);
+            yield return AlbumUnderCoverRow(Report);
+            CardFoil.FixedLight = null;
             // ---- Another save in the same run reads its own view (never the last save's) ---------------------------------------
             {
                 album.Open();
@@ -2319,21 +2226,21 @@ namespace YgoCampaign.Game
             // Frame time: the case spread and the shelf spread idle, then turns between them.
             {
                 var times = new List<float>();
-                IEnumerator Sample(int n) { for (int i = 0; i < n; i++) { yield return null; times.Add(Time.unscaledDeltaTime * 1000); } }
+                IEnumerator Sample(float seconds) { float from = Time.realtimeSinceStartup; do { yield return null; times.Add(Time.unscaledDeltaTime * 1000); } while (Time.realtimeSinceStartup - from < seconds); }
                 string Stats(List<float> t) { var o = t.OrderBy(x => x).ToList(); return $"p50 {o[o.Count / 2]:0.0} ms, p95 {o[(int)(o.Count * 0.95f)]:0.0} ms, max {o.Last():0.0} ms over {o.Count} frames"; }
-                yield return Sample(120);
+                yield return Sample(2);
                 var caseIdle = Stats(times);
                 times.Clear();
                 album.DebugFrontJump(album.DebugShelfSpread);
                 yield return Frames(5);
-                yield return Sample(120);
+                yield return Sample(2);
                 var shelfIdle = Stats(times);
                 times.Clear();
                 FxSettings.ReducedMotionOverride = false;
                 for (int i = 0; i < 10; i++)
                 {
                     yield return Press(i % 2 == 0 ? Key.E : Key.Q);
-                    yield return Sample(14);
+                    yield return Sample(0.23f); // (a turn takes 0.2 s)
                 }
                 FxSettings.ReducedMotionOverride = null;
                 var turns = Stats(times);
@@ -2833,25 +2740,8 @@ namespace YgoCampaign.Game
             Report($"wearing covers back and forth moves no DP ({dpAfterBuy} -> {profile.Dp}), worn {album.DebugWornCover}", profile.Dp == dpAfterBuy && album.DebugWornCover == "tooled-leather");
             album.DebugFinishMoments();
 
-            // ---- Frame time with a premium cover worn (the art doc's budget: p95 <= 16.6 ms) -------------------------------
-            {
-                album.DebugSwitchTab(AlbumScreen.Tab.Front);
-                yield return Frames(10);
-                var times = new List<float>();
-                float t0 = Time.realtimeSinceStartup;
-                // The light sweeps across the screen as a pointer would (the check's own mouse never moves).
-                while (Time.realtimeSinceStartup - t0 < 2f)
-                {
-                    float k = (Time.realtimeSinceStartup - t0) / 2f;
-                    AlbumMaterials.FixedLight = new Vector3(0.1f + 0.8f * k, 0.3f + 0.5f * Mathf.Sin(k * 6.28f) * 0.5f + 0.25f, 1);
-                    yield return null;
-                    times.Add(Time.unscaledDeltaTime * 1000);
-                }
-                times.Sort();
-                float p50 = times[times.Count / 2], p95 = times[(int)(times.Count * 0.95f)];
-                Report($"frame time on Front wearing Tooled Leather, the light moving: p50 {p50:0.0} ms, p95 {p95:0.0} ms over {times.Count} frames (budget p95 16.6)", times.Count >= 10 && p95 <= 16.6f);
-                AlbumMaterials.FixedLight = new Vector3(0.28f, 0.82f, 0.6f);
-            }
+            // ---- What a frame costs with a premium cover worn (the art doc's budget: 16.6 ms) -------------------------------
+            yield return AlbumCoverCostRow(Report);
             album.Close();
             yield return Frames(2);
 
@@ -3369,7 +3259,7 @@ namespace YgoCampaign.Game
             Sounds.ClearLog();
             AlbumScreen.DebugLandAt = 0.1f; // the landing held 0.1 s in (before the contact) for the mid-landing look
             InputSystem.QueueStateEvent(keys, new KeyboardState(Key.Enter));
-            for (int i = 0; i < 20 && !album.DebugSpreadLanding; i++) yield return null;
+            yield return AlbumUntil(() => album.DebugSpreadLanding, 1);
             InputSystem.QueueStateEvent(keys, new KeyboardState());
             yield return Frames(3);
             bool landing = album.DebugSpreadLanding;
@@ -3819,7 +3709,7 @@ namespace YgoCampaign.Game
             Sounds.ClearLog();
             AlbumScreen.DebugLandAt = 0.2f; // past the contact (`stamp` heard), before the burst
             album.DebugOpenSpread("first-pages");
-            for (int i = 0; i < 20 && Sounds.Log.Count(e => e.Name == "stamp") == 0; i++) yield return null;
+            yield return AlbumUntil(() => Sounds.Log.Any(e => e.Name == "stamp"), 1);
             int stampsBeforeClose = Sounds.Log.Count(e => e.Name == "stamp");
             closedAt = Time.unscaledTime;
             album.Close();

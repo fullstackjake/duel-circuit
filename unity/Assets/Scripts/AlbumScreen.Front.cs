@@ -515,7 +515,7 @@ namespace YgoCampaign.Game
         private void FrontArrive(bool force = false)
         {
             if (_tab != Tab.Front) return;
-            if (MomentRunning) { _pendingArrive = () => FrontArrive(force: true); _sweepSig = ""; return; }
+            if (SweepMustWait) { _pendingArrive = () => FrontArrive(force: true); _sweepSig = ""; return; }
             var held = HeldNow();
             if (_frontTurnEnded == Time.frameCount && (held == Held.TurnOn || held == Held.TurnBack)) { TurnArrival(() => FrontArrive(force: true)); return; }
             var items = new List<SweepItem>();
