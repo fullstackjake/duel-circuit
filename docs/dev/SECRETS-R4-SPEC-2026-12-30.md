@@ -468,6 +468,12 @@ Two facts to keep: the clear scene plays in any part of a Sunday, and a player w
 | `CalendarCheck.cs:112` at 11 events; `ScorebookScreen.Career.cs` "Guests beaten" beside "Tag Cups cleared" | in progress | |
 | `UI/DuelController.cs`, `CampaignScreen.cs`, `ShopScreen.cs` committed before D1 and D2 start | in progress | **start D only after R3's Unity commit** |
 
+### Added after the review (2026-12-30)
+
+- **A bad `hidden:` line fails closed only after the check has run.** `Circuits.HiddenCupProblems(data)` remembers the cups it names, and `IsTagCupListed` refuses them whatever the save has earned. Whoever loads both files must call it once, before a save is read. In the app that is `BindSecrets` in `CampaignState.Secrets.cs`: call `Circuits.HiddenCupProblems(Career)` and log each line, **above** the early `if (ReferenceEquals(Career, Accomplishments.Empty)) return;` (below it, a mod with no `accomplishments.txt` would skip the check). `-secretscheck` needs a row, with a mutant that removes the call, showing a cup behind `hidden: secret:trapsmith` staying off the map on a save that earned everything.
+- **`all-week` counts a day won by the alley's turn cap.** `week.windays` is shipped and feeds the weekly challenges, so it is left as it is: seven cap-won days alone find nothing, and one real win in that week then finds the secret. Owner decision D5 below.
+- **`kozmo` has a hand-written scouting entry** (`campaign/scouting.txt`), which also shows for Captain Mae's circuit match.
+
 ## 8. Verify
 
 ```bash
@@ -561,6 +567,8 @@ The same as the design's three figures.
 
   A lost match is played again and matches won stay won, so 5% is the chance of a clean sweep, not of ever winning. The cup is optional and never closes. The easier roster is `kozmo + six-samurai`, `radiant-typhoon + magistus-fairy-tail`, `chaos-ritual + zombies`: it drops the decks of Brask, Hollis and Gus.
   Opening it after Fall Format (`after: Expert Series: Fall Format`) makes a player who has the secret wait six circuits, and raises the first clear from 7,100 to 10,475 DP (calculated), so section 2.6 and X5 would change with it.
+
+- **D5. A day won by the alley's turn cap counts for All Week Long.** Recommended: **yes, as built** (the day counter is shipped and shared with the weekly challenges; the finding duel itself must still be a real win). Alternative: only days with a real win count, which needs a second counter beside `week.windays`.
 
 **Decided (owner, 2026-12-29).** Fresh Off the Counter is for a Weekend Cup Saturday; four stages, of which this is the last.
 

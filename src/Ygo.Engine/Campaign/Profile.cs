@@ -2675,19 +2675,39 @@ namespace Ygo.Engine.Campaign
         public bool IsTagCupOpen(int cup, Profile profile) => IsTagCupListed(cup, profile)
             && (IsCleared(TagCups[cup].After, profile) || Enumerable.Range(0, TagCups[cup].Matches.Count).Any(m => profile.MatchWins.ContainsKey(TagKey(cup, m))));
 
-        /// <summary>Whether the cup shows on this save (the map, the counts, the news): an ordinary cup, or a hidden one whose secret is found.</summary>
+        /// <summary>
+        /// Whether the cup shows on this save (the map, the counts, the news): an ordinary cup, or a hidden one whose secret is found. A
+        /// hidden cup whose secret the loaded accomplishments don't have never shows, whatever the save has earned (<see cref="HiddenCupProblems"/>).
+        /// </summary>
         public bool IsTagCupListed(int cup, Profile profile) => cup >= 0 && cup < TagCups.Count
-            && (!TagCups[cup].Hidden || Secrets.Found(profile, TagCups[cup].HiddenUntil));
+            && (!TagCups[cup].Hidden || (!_noSecret.Contains(cup) && Secrets.Found(profile, TagCups[cup].HiddenUntil)));
+
+        /// <summary>The hidden cups <see cref="HiddenCupProblems"/> last found to name no secret.</summary>
+        private readonly HashSet<int> _noSecret = new HashSet<int>();
 
         /// <summary>The cups that show on this save (<see cref="IsTagCupListed"/>), as indexes into <see cref="TagCups"/>, in order.</summary>
         public IReadOnlyList<int> ListedTagCups(Profile profile) =>
             Enumerable.Range(0, TagCups.Count).Where(t => IsTagCupListed(t, profile)).ToList();
 
-        /// <summary>One line for each cup whose "hidden:" names no secret of <paramref name="data"/> (a mod removed or misnamed it).</summary>
-        public IReadOnlyList<string> HiddenCupProblems(Accomplishments data) =>
-            TagCups.Where(t => t.Hidden && data.Find(t.HiddenUntil)?.Hidden != true)
-                .Select(t => $"{t.Name}: hidden: {(t.HiddenUntil == "?" ? "(empty)" : t.HiddenUntil[0] == '?' ? t.HiddenUntil.Substring(1) : "secret:" + t.HiddenUntil)} names no secret")
-                .ToList();
+        /// <summary>
+        /// Checks the hidden cups against the loaded accomplishments: one line for each cup whose "hidden:" names no secret of
+        /// <paramref name="data"/> (an ordinary entry isn't one; a mod may have removed it), and that cup stays hidden on every save from
+        /// here on. The circuits load before the accomplishments, so whoever loads both must call this once, before a save is read, with
+        /// <see cref="Accomplishments.Empty"/> too. Each call checks afresh: only the last one's data counts.
+        /// </summary>
+        public IReadOnlyList<string> HiddenCupProblems(Accomplishments data)
+        {
+            var problems = new List<string>();
+            _noSecret.Clear();
+            for (int t = 0; t < TagCups.Count; t++)
+            {
+                var until = TagCups[t].HiddenUntil;
+                if (!TagCups[t].Hidden || data.Find(until)?.Hidden == true) continue;
+                _noSecret.Add(t);
+                problems.Add($"{TagCups[t].Name}: hidden: {(until == "?" ? "(empty)" : until[0] == '?' ? until.Substring(1) : "secret:" + until)} names no secret");
+            }
+            return problems;
+        }
 
         public bool IsTagCupCleared(int cup, Profile profile) =>
             cup >= 0 && cup < TagCups.Count && Enumerable.Range(0, TagCups[cup].Matches.Count).All(m => profile.MatchWins.ContainsKey(TagKey(cup, m)));

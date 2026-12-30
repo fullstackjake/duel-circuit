@@ -1216,11 +1216,13 @@ public static class SecretsTest
         var lines = souvenirs.Select(x => (x.what, x.want, got: RoadProblems(x.line))).Where(x => x.got.Count != x.want).Select(x => $"{x.what}: {x.got.Count} (want {x.want}) {string.Join(" / ", x.got)}").ToList();
         Check($"road.txt's souvenirs: {souvenirs.Count(x => x.want == 0)} good lines are clean and {souvenirs.Count(x => x.want == 1)} bad ones are one problem each{Short(lines)}", lines.Count == 0);
         // circuits.txt's hidden: line on a cup: a bad one is one problem, and the cup stays hidden whatever is found.
+        // The broken rule (--break grammar): the problem is told, but of another reading of the file, so the cup in play isn't held back.
+        IReadOnlyList<string> Told(Circuits circuits, Circuits twin, Accomplishments data) => (Br("grammar") ? twin : circuits).HiddenCupProblems(data);
         {
             string circuitsText = CircuitsText(env.Root);
             var everything = CareerTest.Fresh();
             for (int c = 0; c < env.Camp.Circuits.All.Count; c++) Clear(everything, env.Camp.Circuits, c);
-            foreach (var d in Secrets.All(env.Data)) MarkFound(everything, d.Id);
+            foreach (var d in env.Data.All) MarkFound(everything, d.Id);   // the ordinary entries too: Trapsmith is one
             var faults = new List<string>();
             var said = new List<string>();
             var badLines = new[] { "hidden: secret:nobody", "hidden: yes", "hidden:", "hidden: secret:", "hidden: secret:Old Timers!", "hidden: old-timers", "hidden: secret:trapsmith" };
@@ -1228,14 +1230,67 @@ public static class SecretsTest
             {
                 var got = Circuits.Parse(CupLine(circuitsText, line + "\n"), env.Camp.Roster);
                 int cup = CupOf(got);
-                var told = got.HiddenCupProblems(env.Data);
+                var told = Told(got, Circuits.Parse(CupLine(circuitsText, line + "\n"), env.Camp.Roster), env.Data);
                 said.AddRange(told);
                 bool shows = got.IsTagCupListed(cup, everything), open = got.IsTagCupOpen(cup, everything);
                 if (told.Count != 1 || !told[0].StartsWith(OldTimersCup, StringComparison.Ordinal) || !got.TagCups[cup].Hidden || shows || open) faults.Add($"\"{line}\": {told.Count} problems, hidden {got.TagCups[cup].Hidden}, listed {shows}, open {open}");
             }
             var shipped = env.Camp.Circuits.HiddenCupProblems(env.Data);
-            Check($"a cup with each of {badLines.Length} bad hidden: lines is one problem (\"{said.FirstOrDefault()}\") and neither listed nor open with everything found and cleared; the shipped file gives {shipped.Count}{Short(faults.Concat(shipped).ToList(), 3)}",
+            Check($"a cup with each of {badLines.Length} bad hidden: lines is one problem (\"{said.FirstOrDefault()}\") and neither listed nor open with every one of the {env.Data.All.Count} entries earned and every circuit cleared; the shipped file gives {shipped.Count}{Short(faults.Concat(shipped).ToList(), 3)}",
                 faults.Count == 0 && shipped.Count == 0 && env.Camp.Circuits.IsTagCupOpen(CupOf(env.Camp.Circuits), everything));
+        }
+        // The secret found, then its entry gone from the data (a mod took it out): the cup goes too, and leaves nothing behind.
+        {
+            string entries = env.Text.Replace("\r", ""), circuitsText = CircuitsText(env.Root);
+            int from = entries.IndexOf("acc: old-timers |", StringComparison.Ordinal), to = entries.IndexOf("\n\n", from, StringComparison.Ordinal) + 2;
+            var gone = env.Parse(entries.Remove(from, to - from));
+            var roster = env.Camp.Roster;
+            Circuits with = Circuits.Parse(circuitsText, roster), without = Circuits.Parse(WithoutCup(circuitsText), roster);
+            int cup = CupOf(with);
+            Profile Ready(Circuits circuits, bool champion)
+            {
+                var p = CareerTest.Fresh();
+                circuits.Migrate(p);
+                foreach (var d in env.Data.All) MarkFound(p, d.Id);
+                foreach (var who in roster) p.AddWin(who.Id, new DuelReward());
+                if (champion) p.NewGamePlus(circuits);
+                for (int c = 0; c < circuits.All.Count; c++) Clear(p, circuits, c);
+                if (champion) p.Unlocks.Add(Circuits.ChampionKey);
+                return p;
+            }
+            // Before the check the cup is there, so the rows below aren't empty; after it, on the same save, it isn't.
+            bool before = with.HiddenCupProblems(env.Data).Count == 0 && with.IsTagCupListed(cup, Ready(with, false)) && with.IsTagCupOpen(cup, Ready(with, false));
+            var told = Told(with, Circuits.Parse(circuitsText, roster), gone);
+            string only = $"{OldTimersCup}: hidden: secret:old-timers names no secret";
+            Check($"old-timers taken out of the data ({env.Data.All.Count} entries, then {gone.All.Count}): the cup was listed and open {before}; now {told.Count} problem{Short(told)}",
+                before && gone.All.Count == env.Data.All.Count - 1 && gone.Find("old-timers") == null && told.SequenceEqual(new[] { only }));
+            foreach (bool champion in new[] { false, true })
+            {
+                Profile x = Ready(with, champion), y = Ready(without, champion);
+                bool listed = with.IsTagCupListed(cup, x), open = with.IsTagCupOpen(cup, x);
+                x.MatchWins[Circuits.TagKey(cup, 0)] = 1;   // a match won there before the entry went
+                bool still = with.IsTagCupListed(cup, x) || with.IsTagCupOpen(cup, x);
+                Check($"a save that found it{(champion ? ", in a champion lap" : "")}: the cup listed {listed}, open {open}, with a match won there {still} (want False three times), {with.ListedTagCups(x).Count} cups listed (want 7), found on the save still {Secrets.Found(x, "old-timers")}",
+                    !listed && !open && !still && with.ListedTagCups(x).SequenceEqual(Enumerable.Range(0, 7)) && Secrets.Found(x, "old-timers") && Circuits.IsChampionLap(x) == champion);
+                var decks = Directory.GetFiles(Path.Combine(env.Root, "decks"), "*.ydk", SearchOption.AllDirectories).Select(f => Path.GetFileNameWithoutExtension(f)!).Distinct().ToList();
+                CardUnlocks a = UnlocksOf(env.Cards, env.Root, env.Camp.Printings, env.Camp.Catalog, roster, with), b = UnlocksOf(env.Cards, env.Root, env.Camp.Printings, env.Camp.Catalog, roster, without);
+                var apart = new List<string>();
+                void Same(string what, Func<Circuits, Profile, CardUnlocks, IEnumerable<string>> read)
+                {
+                    var (l, r) = (read(with, x, a).ToList(), read(without, y, b).ToList());
+                    if (l.Count == 0 || !l.SequenceEqual(r)) apart.Add($"{what} ({l.Count}, {r.Count})");
+                }
+                Same("recipes", (c, p, u) => RecipeBook.All(c).Select(q => $"{q.Key} {q.Circuit} {q.Where}"));
+                Same("unlocked recipes", (c, p, u) => RecipeBook.Unlocked(c, p).Select(q => q.Key));
+                Same("prices", (c, p, u) => decks.Select(d => $"{d} {RecipeShop.PackPriceFor(d, c)} {SelectionPacks.PriceFor(d, c)}"));
+                Same("partners", (c, p, u) => c.Partners(p).Select(q => q.Id));
+                Same("partners' decks", (c, p, u) => roster.Select(q => $"{q.Id} {c.ChampionDeckOf(p, q)} {string.Join(",", TagPartners.DeckChoices(q, c, p, Array.Empty<string>()))}"));
+                Same("meetings", (c, p, u) => roster.Select(q => $"{q.Id} {u.MeetCircuit(q.Id)} {u.SignatureOf(q.Id)} {string.Join(",", u.DecksOf(q.Id).OrderBy(d => d, StringComparer.Ordinal))}"));
+                Check($"... and its recipes, prices, partners and meetings are those of a campaign without the cup: {apart.Count} apart{Short(apart)}", apart.Count == 0);
+            }
+            bool none = Told(with, Circuits.Parse(circuitsText, roster), Accomplishments.Empty).Count == 1 && !with.IsTagCupListed(cup, Ready(with, false));
+            bool back = with.HiddenCupProblems(env.Data).Count == 0 && with.IsTagCupOpen(cup, Ready(with, false));
+            Check($"with no accomplishments at all it's one problem and hidden ({none}); checked against the whole data again it's back ({back})", none && back);
         }
         var token = Problems(Entry("won sparkle"));
         int want = Br("grammar") ? 0 : 1;
