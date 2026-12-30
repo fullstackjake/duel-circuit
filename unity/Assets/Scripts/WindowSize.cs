@@ -179,7 +179,7 @@ namespace YgoCampaign.Game
         /// <summary>For checks: the last size and mode asked for (also when the change was dropped), and how many were asked for.</summary>
         public static (int w, int h, FullScreenMode mode) LastAsked;
         public static int Asks;
-        /// <summary>For checks: `-resmutant &lt;name&gt;` on a check run, one behaviour broken on purpose: `altenter`, `altstuck`, `f11dead`, `mactwice` ("" without one).</summary>
+        /// <summary>For checks: `-resmutant &lt;name&gt;` on a check run, one behaviour broken on purpose: `altenter`, `altstuck`, `f11dead`, `mactwice`, `scrolltop`, `rowlost`, `bindpress` ("" without one).</summary>
         public static readonly string DebugMutant = ReadMutant();
         private static string ReadMutant()
         {
