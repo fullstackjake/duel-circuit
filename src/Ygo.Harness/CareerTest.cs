@@ -255,7 +255,7 @@ public static class CareerTest
     {
         Console.WriteLine("\n 1. Data (campaign/accomplishments.txt, spec 3.5-3.8 and 5):");
         Check($"the shipped file parses with 0 problems{(data.Problems.Count > 0 ? ": " + string.Join(" | ", data.Problems.Take(8)) : "")}", data.Problems.Count == 0 && data.All.Count > 0);
-        // Listed entries and what they pay; the secrets (SECRETS-R1-SPEC 2, JAK-60: 14 hidden) are SecretsTest's.
+        // Listed entries and what they pay; the secrets (SECRETS-R1-SPEC 2 and SECRETS-R2-SPEC 2, JAK-60: 27 hidden) are SecretsTest's.
         var listed = data.All.Where(d => !d.Hidden).ToList();
         int duels = listed.Count(d => d.Scope == AccScope.Duel), careers = listed.Count(d => d.Scope == AccScope.Career);
         int tiers = listed.Where(d => d.Scope == AccScope.Career).Sum(d => d.Tiers.Count);
@@ -264,8 +264,8 @@ public static class CareerTest
         int days = data.All.Count(d => d.Scope == AccScope.Day), weeks = data.All.Count(d => d.Scope == AccScope.Week), hidden = data.All.Count(d => d.Hidden);
         int wantDuels = Br("data") ? 30 : 29;
         Check($"{duels} duel and {careers} career entries ({tiers} tiers), {titles} titles, {posters} posters, {days} day, {weeks} week, {hidden} hidden "
-              + $"(want {wantDuels}, 24 (97), 26, 24, 10, 5, 14; the first four listed ones only)",
-            duels == wantDuels && careers == 24 && tiers == 97 && titles == 26 && posters == 24 && days == 10 && weeks == 5 && hidden == 14);
+              + $"(want {wantDuels}, 24 (97), 26, 24, 10, 5, 27; the first four listed ones only)",
+            duels == wantDuels && careers == 24 && tiers == 97 && titles == 26 && posters == 24 && days == 10 && weeks == 5 && hidden == 27);
         var bad = new List<string>();
         foreach (var (id, need, first, repeat) in DuelTable)
         {

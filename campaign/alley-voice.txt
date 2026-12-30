@@ -3,6 +3,7 @@
 # Phase A (docs/dev/ALLEY-SPEC-2026-11-01.md section 16): the alley's pools as written in docs/dev/ALLEY-STORY-2026-11-01.md
 # section 5, plus its 31 card taunts. Penny's pools change at penny-lost (before:/after: gates). The van's pools
 # are campaign/van.txt (Phase B). Checked by ShopVoice.Problems with BackAlley.IsVoiceHook.
+# A pool can also take shop.txt's hint: <secret id> gate: it plays only while that secret (accomplishments.txt) is unfound.
 
 # ---- Regulars: their own intro, win and lose (spec: regular:intro|win|lose[:<table id>]) ----
 # [new] regular:intro:card:<card name>: a regular's taunt when that card made its handle. Most specific wins.
@@ -282,6 +283,14 @@ baz: Top of the board! Ring it twice!
 
 pool: stream:brawl:quarter-final
 mika: Streaming the Brawl. Chat's already wrong about the seeds.
+mika: Brawl bracket's up. Chat picked a winner, then picked a different one.
+mika: First round of the Brawl. Mic's on, snacks are open, nobody spoil it.
+mika: Eight decks in, one comes out. Chat wants a poll. Chat always wants a poll.
+
+# A secret's hint (accomplishments.txt, out-of-the-box): at most 1 hint line to 4 plain ones on a hook.
+pool: stream:brawl:quarter-final
+hint: out-of-the-box
+mika: Chat says nobody wins a bracket with a deck straight out of the box. Chat says a lot.
 
 pool: stream:brawl:final
 mika: Brawl final. Clip it, whatever happens.

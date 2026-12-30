@@ -229,6 +229,7 @@ namespace YgoCampaign.Game
         /// </summary>
         private void ShowBarForMode(bool campaign)
         {
+            _unsavedShown = null; // each opening writes Save's tooltip again: SaveNote's answer changes with the duels between two openings
             var T = UiTheme.Current;
             foreach (var id in new[] { "recipe", "build", "autofix" })
             {
@@ -250,11 +251,13 @@ namespace YgoCampaign.Game
         }
 
         /// <summary>Given the main deck as shown (its codes): a last line for Save's tooltip; null for none.</summary>
-        public Func<IReadOnlyList<uint>, string?>? SaveNote; // R2 stub: part D1 fills this in
+        public Func<IReadOnlyList<uint>, string?>? SaveNote;
 
-        /// <summary>Save's tooltip: what it does, then whether there are unsaved changes and whether the deck is built-in.</summary>
+        /// <summary>Save's tooltip: what it does, then whether there are unsaved changes and whether the deck is built-in; with nothing unsaved,
+        /// <see cref="SaveNote"/>'s line last (a changed deck isn't the one it speaks of, and the tooltip isn't written again at each change).</summary>
         private string SaveTipBody(bool dirty, bool builtIn) =>
-            $"Save this deck ({Cmd}+S)." + (dirty ? "\nIt has changes you haven't saved." : "") + (builtIn ? "\nBuilt-in decks are read-only: Save makes your own copy." : "");
+            $"Save this deck ({Cmd}+S)." + (dirty ? "\nIt has changes you haven't saved." : "") + (builtIn ? "\nBuilt-in decks are read-only: Save makes your own copy." : "")
+            + (!dirty && SaveNote?.Invoke(_deck.Main) is { Length: > 0 } note ? "\n" + note : "");
 
         // ---- For checks -----------------------------------------------------------------------------------------------------
 

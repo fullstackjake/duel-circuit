@@ -35,6 +35,14 @@
 #                                       finisher:code:<n> | finisher:sig:<character> (their signature card)
 #                                       seen:<scene> found:<secret>
 #   More rewards: keepsake:<card code>:<rarity> (common rare super ultra secret): a copy that can't be sold
+#   More secret checks: boss (a circuit's last match) boxdeck (your main deck is a starter or structure deck as sold)
+#                                       starterdeck (your main deck is the one your save began with) gemfinish (you own the
+#                                       finishing card as a 10 slab) ngplus; mirror (cards your main shares with theirs)
+#                                       deckrun (wins in a row with this exact main deck) partnerduels (tag duels with this
+#                                       partner); usedorplayed:code:<n><op><k> (that card played, or its effect used)
+#   Secret counters: career.sinceconcede (losses played out since you last conceded) career.assists (tag wins your partner
+#                                       finished) career.choosesecondwins (wins after choosing to go second)
+#   More rewards: back:<id> (road.txt's souvenir, opens "secret <this entry>") recipe:<deck> (a gift recipe: kit-swordsoul)
 #   title: <id> | <text>                a plate title, at most 22 characters
 #   poster: <id> | <title> | <tagline> | <#RRGGBB>   a trophy poster: ink only, no card
 # Modes for mode:: circuit tag guest cup final locals ladder alley bracket road weekend capsule.
@@ -334,6 +342,103 @@ pays: tokens:1
 hidden: Gus: I've seen bigger. Once. | the Scorebook, Records
 find: few
 
+# Stage R2 (docs/dev/SECRETS-R2-SPEC-2026-12-30.md). A back: is road.txt's souvenir that opens with the same secret.
+
+acc: plays-it-out | career | Plays It Out
+text: Play out 15 losses without conceding one in between
+count: career.sinceconcede
+tiers: 15
+pays: title:plays-it-out
+hidden: Gus: Some folks play every one out anyway. | the Concede dialog
+find: curious
+
+acc: first-dragon | duel | First Dragon
+text: Win a circuit final with Ryo's Luster Dragon
+need: won boss finisher:sig:rookie-ryo
+pays: scene:ryos-dragon poster:first-dragon
+hidden: Ryo: It should be in a deck that wins. ...For now! | story.txt gift-rookie-ryo
+find: curious
+
+acc: still-starts | duel | Still Starts
+text: Finish with Cyber Dragon after falling to 1,000 LP or less
+need: won finisher:sig:tink lowlp<=1000
+pays: back:machine-oil
+hidden: Tink: When everything else is down, it still starts. | story.txt gift-tink
+find: curious
+
+acc: no-retreat | duel | No Retreat
+text: Beat Brask after declaring ten attacks
+need: won vs:brask attacks>=10
+pays: back:dented-armor
+hidden: Brask: No retreating! | story.txt gift-brask
+find: curious
+
+acc: lend-a-hand | career | Lend a Hand
+text: Win five tag duels where your partner lands the last hit
+count: career.assists
+tiers: 5
+pays: scene:kit-corkboard
+hidden: Kit: Nice setup, partner. I just finished it. | kit.profile strike
+find: most
+
+acc: out-of-the-box | duel | Out of the Box
+text: Win a bracket duel with a starter or structure deck as sold
+need: won own boxdeck mode:locals,bracket,weekend
+pays: scene:mika-box title:out-of-the-box
+hidden: Mika: Chat says nobody wins a bracket with a deck straight out of the box. | alley-voice.txt stream:brawl:quarter-final
+find: curious
+
+acc: mirror | duel | Mirror Match
+text: Win with a deck that shares 20 cards with your opponent's
+need: won mirror>=20 seen:tag-night
+pays: title:mirror
+hidden: Kit: Ever borrowed someone's own deck to play them? It's like duelling a mirror. | shop.txt footer
+find: curious
+
+acc: gem-finish | duel | Gem Finish
+text: Finish with a card you also own as a Gem Mint 10 slab
+need: won gemfinish
+pays: scene:odile-gem poster:gem-finish
+hidden: Odile: A ten that only sits in the binder never sees a table. | the Grading Desk, a 10 comes back
+find: few
+
+acc: top-of-the-deck | duel | Top of the Deck
+text: Win after playing or using Kuriboh, once Penny let hers go
+need: won seen:penny-lost usedorplayed:code:40640057>=1
+pays: scene:penny-top poster:lucky-common
+hidden: Penny: Look after it. It likes the top of the deck. | story.txt penny-lost
+find: curious
+
+acc: after-you | career | After You
+text: Win ten times after winning the toss and choosing to go second
+count: career.choosesecondwins
+tiers: 10
+pays: title:after-you
+hidden: Sasha: After you. Please. | story.txt ladder-visit-sasha
+find: curious
+
+acc: whisperer | duel | Deck Whisperer
+text: Win ten in a row with one deck of yours, unchanged
+need: won own deckrun>=10
+pays: tokens:1
+hidden: Gus: Some decks don't need fixing. | the deck editor, Save's tooltip
+find: curious
+
+acc: kits-binder | duel | The Bottom of the Binder
+text: Play 25 tag duels with Kit, after Kit brings their own deck
+need: won tag partner:kit partnerduels>=25 seen:kit-own-deck
+pays: recipe:kit-swordsoul scene:kit-binder
+tag: yes
+hidden: Gus: Same binder of spares every night. I've never seen the bottom of it. | shop.txt footer
+find: curious
+
+acc: rookie-again | duel | Rookie Again
+text: In New Game+, beat Ryo with your starter deck, unchanged
+need: ngplus won own vs:rookie-ryo starterdeck
+pays: scene:ryo-rookie-again poster:where-it-started
+hidden: Ryo: Bet you couldn't beat me now with the deck you first walked in with. | story.txt ngplus-beginner-clear, last line
+find: few
+
 acc: trapsmith | career | Trapsmith
 text: Play Trap Cards
 count: career.traps
@@ -508,6 +613,10 @@ title: one-to-spare | One to Spare
 title: stubborn | Stubborn
 title: thousand-cuts | Thousand Cuts
 title: four-hours | Four Hours
+title: plays-it-out | Plays It Out
+title: out-of-the-box | Out of the Box
+title: mirror | Mirror Match
+title: after-you | After You
 
 poster: trapsmith | Trapsmith | Three thousand traps, sprung | #8A3FB8
 poster: spellwright | Spellwright | Six thousand spells, cast | #2F6FB8
@@ -537,6 +646,10 @@ poster: plain-truth | Plain Truth | No tricks. Just the cards. | #8A8A80
 poster: exact-change | Exact Change | Paid to the point. Some folks keep one back. | #C8A24A
 poster: keychain | The Keychain | Her sword, your swing | #B8432F
 poster: first-page | The First Page | Kept in pencil | #5A6F8A
+poster: first-dragon | First Dragon | Page one of Ryo's notebook, finally | #2F6FB8
+poster: gem-finish | Gem Finish | Out of the slab and onto the table | #3FB8A8
+poster: lucky-common | Penny's Common | It likes the top of the deck | #C8901E
+poster: where-it-started | Where It Started | The deck you walked in with | #4F8A3F
 
 # ---- The week at Gus's: daily challenges (one offered a day) ----
 

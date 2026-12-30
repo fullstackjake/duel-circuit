@@ -941,7 +941,8 @@ public static class ShopTest
             ultra.SequenceEqual(new[] { true, false, false, true, false, false, true, false, false }) && secretAfter == "-" && secret == "pull:secret"
             && priority.All(x => x.got == x.want || x.got.StartsWith(x.want + ":")) && opp[0] == "-" && opp[1] == "-" && opp[2].StartsWith("pull:opponent") && opp[3] == "-" && opp[4].StartsWith("pull:opponent"));
         var unlockedHooks = unlocked.Select(l => l?.Text ?? "").ToList();
-        var tagNightLines = file.Where(l => l.Hook == "footer" && l.Days.Count == 0 && l.After.SequenceEqual(new[] { "tag-night" })).Select(l => l.Text).ToList();
+        // No secrets are bound here, so a pool with a hint: gate (Mirror Match's, JAK-60) doesn't play.
+        var tagNightLines = file.Where(l => l.Hook == "footer" && !l.Secret && l.Days.Count == 0 && l.After.SequenceEqual(new[] { "tag-night" })).Select(l => l.Text).ToList();
         Check($"Kit: no Kit footer before Tag Night, then kit-hello first (\"{firstKit.Split(": ").Last()}\") and once; Tag Night's {freshLines} new footer lines play before any heard one; "
               + $"the same save gives the same {run1.Count} lines on a second run (another save's order differs: {(run1.SequenceEqual(other) ? "no" : "yes")})",
             !kitBefore && firstKit.EndsWith(kitHello) && kitHello.Length > 0 && run1.Count(l => l.StartsWith("save B") && l.EndsWith(kitHello)) == 1

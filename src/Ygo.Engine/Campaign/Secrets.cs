@@ -15,9 +15,9 @@ namespace Ygo.Engine.Campaign
         /// <summary><see cref="CardUnlocks.GiveKeepsake"/> with slab 0; null when it gave nothing.</summary>
         public Func<Profile, uint, Rarity, string, CardCopy?> GiveKeepsake = (profile, code, rarity, id) => null;
         /// <summary>The main decks sold ready to play (starters and structure decks), base codes. Asked for when first needed.</summary>
-        public Func<IReadOnlyList<IReadOnlyList<uint>>> BoxMains = () => Array.Empty<IReadOnlyList<uint>>(); // R2 stub: part A fills this in
+        public Func<IReadOnlyList<IReadOnlyList<uint>>> BoxMains = () => Array.Empty<IReadOnlyList<uint>>();
         /// <summary>The starter decks, both editions.</summary>
-        public Func<IReadOnlyList<StarterList>> Starters = () => Array.Empty<StarterList>(); // R2 stub: part A fills this in
+        public Func<IReadOnlyList<StarterList>> Starters = () => Array.Empty<StarterList>();
     }
 
     /// <summary>A starter deck's cards, as <see cref="SecretFacts.Starters"/> gives them.</summary>
@@ -47,13 +47,36 @@ namespace Ygo.Engine.Campaign
         /// <summary>How many are found on this save.</summary>
         public static int FoundCount(Profile profile, Accomplishments data) => data.All.Count(d => d.Hidden && Found(profile, d.Id));
 
-        /// <summary>The starters this save most likely began with: the best match, and any that tie with it; empty when none matches by half.</summary>
-        public static IReadOnlyList<StarterList> StartersOf(Profile profile, SecretFacts facts) => Array.Empty<StarterList>(); // R2 stub: part A fills this in
+        /// <summary>
+        /// The starters this save most likely began with: the best match, and any that tie with it; empty when none matches by half. A
+        /// match is the cards the save's starter copies share with the whole list, copies counted, over the larger of the two (by
+        /// distinct cards, two editions of one starter tie).
+        /// </summary>
+        public static IReadOnlyList<StarterList> StartersOf(Profile profile, SecretFacts facts)
+        {
+            var copies = profile.Collection.All.Where(c => c.Source == CopySource.Starter).Select(c => facts.BaseCode(c.Code)).ToList();
+            var best = new List<StarterList>();
+            if (copies.Count == 0) return best;
+            double top = 0.5;
+            foreach (var starter in facts.Starters())
+            {
+                double score = Shared(copies, starter.All) / (double)Math.Max(copies.Count, starter.All.Count);
+                if (score < top) continue;
+                if (score > top) best.Clear();
+                top = score;
+                best.Add(starter);
+            }
+            return best;
+        }
 
         /// <summary>Wins in a row with exactly this main deck (base codes); 0 for none.</summary>
-        public static int DeckRun(Profile profile, IEnumerable<uint> baseMain) => 0; // R2 stub: part A fills this in
+        public static int DeckRun(Profile profile, IEnumerable<uint> baseMain)
+        {
+            var main = baseMain.ToList();
+            return main.Count == 0 ? 0 : profile.Career.Total(CareerStats.DeckRunKey(CareerStats.Hash(main)));
+        }
 
         /// <summary>Cards two decks share, counting copies.</summary>
-        public static int Shared(IReadOnlyList<uint> a, IReadOnlyList<uint> b) => 0; // R2 stub: part A fills this in
+        public static int Shared(IReadOnlyList<uint> a, IReadOnlyList<uint> b) => Math.Max(a.Count, b.Count) - Accomplishments.Diff(a, b);
     }
 }

@@ -72,8 +72,9 @@ namespace YgoCampaign.Game
             var file = Path.Combine(LessonFolder, $"{recipe.Owner.Id}-{recipe.Deck}.txt");
             var cards = _cardPack!;
             var scripts = _scripts;
-            var circuit = _campaign.Circuits.All[recipe.Circuit];
-            var rivalMatch = circuit.Matches.FirstOrDefault(m => m.Character.Id != recipe.Owner.Id && _library.Contains(m.Deck));
+            // (A gift recipe is from no circuit: its owner plays Gus, the fallback below.)
+            var circuit = recipe.Circuit < 0 ? null : _campaign.Circuits.All[recipe.Circuit];
+            var rivalMatch = circuit?.Matches.FirstOrDefault(m => m.Character.Id != recipe.Owner.Id && _library.Contains(m.Deck));
             var rival = rivalMatch?.Character ?? _roster.First(p => p.Id == "old-gus");
             var rivalDeckName = rivalMatch?.Deck ?? "zombies";
             if (!_library.Contains(recipe.Deck)) return;
@@ -164,7 +165,9 @@ namespace YgoCampaign.Game
             _lessonReplay = r.lesson.Replay;
             _lessonTurn = Math.Max(1, r.lesson.Turn); // (a key turn of 0 opens at the first turn: the jump always ends, and with it the overlay)
             _lessonKeyLine = r.lesson.Summary;
-            _lessonTitle = $"{r.recipe.Owner.Name}'s {DeckTitle(r.recipe.Deck)}";
+            // (A gift's own title already says whose it is: "Kit's Swordsouls".)
+            string owner = r.recipe.Owner.Name + "'s ", title = DeckTitle(r.recipe.Deck);
+            _lessonTitle = title.StartsWith(owner, StringComparison.Ordinal) ? title : owner + title;
             _lessonSummary = $"Key {r.lesson.Summary}. Opened just before it; press Pause or Step to watch, Moments for the rest.";
             speedIndex = Mathf.Min(speedIndex, 3); // a lesson is for watching: 4 events/s at most
             var clock = System.Diagnostics.Stopwatch.StartNew();

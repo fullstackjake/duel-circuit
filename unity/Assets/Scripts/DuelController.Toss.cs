@@ -131,7 +131,11 @@ namespace YgoCampaign.Game
             _scenes.ShowCoinToss(left, right, leftWins, rightFirst, hint, leftGoesFirst =>
             {
                 _tossFirstPlayer = _nextFirstPlayer = leftGoesFirst ? 0 : 1;
+                // Yours to choose (the coin won, or the last game lost) and you went second; First Light is no such choice. For the
+                // duel this starts only (WatchCareer takes it): a start that turns back to its versus leaves nothing for a later one.
+                _choseSecond = leftWins && !leftGoesFirst && !firstLight && !CampaignState.SecretsMutant("chosesecond");
                 start();
+                _choseSecond = false;
             }, title, subtitle, won, noCoin: firstLight, subtitle2: LastTossLine2);
         }
 

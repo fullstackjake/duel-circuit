@@ -768,7 +768,8 @@ public static partial class AlleyTest
             var badSpeakers = alleyScenes.SelectMany(sc => sc.Lines).Select(l => l.Speaker).Where(sp => sp.Length > 0 && sp != "-" && sp != "opponent" && !ids.Contains(sp)).Distinct().ToList();
             var voicePath = Path.Combine(root, "campaign", "alley-voice.txt");
             var voice = ShopVoice.Load(voicePath);
-            var voiceProblems = voice.Problems(roster, story.Scenes.Select(sc => sc.Id), circuits, h => BackAlley.IsVoiceHook(h, data, cards));
+            var voiceProblems = voice.Problems(roster, story.Scenes.Select(sc => sc.Id), circuits, h => BackAlley.IsVoiceHook(h, data, cards),
+                isSecret: Secrets.All(Accomplishments.Load(Path.Combine(root, "campaign"))).Select(d => d.Id).ToHashSet().Contains);
             var cast = new[] { "baz", "moth", "odile", "penny", "yata-mags", "mass-driver-moss" }.Where(id => !ids.Contains(id)).ToList();
             // Baz's game calls: a pool per later game of a best of three, each line naming its own game and no other (the app
             // picks once a game from mc:game:<n>, plain mc:game only as a game-neutral fallback).

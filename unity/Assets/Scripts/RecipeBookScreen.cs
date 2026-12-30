@@ -171,10 +171,12 @@ namespace YgoCampaign.Game
             return string.Join(" ", r.Deck.Split('-').Select(w => w.Length == 0 ? w : char.ToUpperInvariant(w[0]) + w.Substring(1)));
         }
 
-        private Banlist List(Recipe r) => _state.ListFor(r.Circuit) ?? Banlist.None;
+        /// <summary>The ban list a recipe answers to: its circuit's; a gift, from no circuit, the current one's.</summary>
+        private Banlist List(Recipe r) => _state.ListFor(r.Gift ? _state.CurrentCircuit : r.Circuit) ?? Banlist.None;
 
-        /// <summary>A recipe pack's price: by the band you first meet the deck in.</summary>
-        private int PackPrice(Recipe r) => r.Circuit >= 0 && r.Circuit < Circuits.All.Count ? RecipeShop.PackPrice(Circuits.All[r.Circuit].Band) : RecipeShop.BasePackPrice;
+        /// <summary>A recipe pack's price: by the band you first meet the deck in; a gift's by <see cref="RecipeBook.GiftBand"/>.</summary>
+        private int PackPrice(Recipe r) => r.Gift && !CampaignState.SecretsMutant("giftprice") ? RecipeShop.PackPriceFor(r.Deck, Circuits)
+            : r.Circuit >= 0 && r.Circuit < Circuits.All.Count ? RecipeShop.PackPrice(Circuits.All[r.Circuit].Band) : RecipeShop.BasePackPrice;
 
         /// <summary>Owned copies over wanted copies of a recipe's Main and Extra Deck cards (within its ban list).</summary>
         private (int owned, int wanted) Ownership(Recipe r, Deck deck)
@@ -269,7 +271,7 @@ namespace YgoCampaign.Game
             _recipes = new List<Recipe>();
             foreach (var g in RecipeBook.Ordered(Circuits, Profile, _order, r => _state.Ratings.TryGetValue(r.Deck, out var elo) ? (int?)Mathf.RoundToInt((float)elo) : null))
             {
-                _groups.Add((g.Name, _recipes.Count, g.Rows.Count));
+                _groups.Add((g.Name == "GIFTS" && CampaignState.SecretsMutant("giftgroup") ? "UNLOCKED" : g.Name, _recipes.Count, g.Rows.Count));
                 _recipes.AddRange(g.Rows);
             }
         }
@@ -313,11 +315,10 @@ namespace YgoCampaign.Game
                 for (int i = start; i < start + count; i++)
                 {
                     var r = _recipes[i];
-                    // Circuit order keeps today's band headings.
-                    var circuit = Circuits.All[r.Circuit];
-                    if (name.Length == 0 && circuit.Band != band)
+                    // Circuit order keeps today's band headings (its group "" holds circuit recipes only: a gift's Circuit is -1).
+                    if (name.Length == 0 && Circuits.All[r.Circuit].Band != band)
                     {
-                        band = circuit.Band;
+                        band = Circuits.All[r.Circuit].Band;
                         var heading = Ui.Text(Ui.Box(_list, 6, y + 8, 620, 28), band.ToUpperInvariant(), TextRole.Small, Ui.Hex("#FFC940"), TextAnchor.MiddleLeft);
                         Typography.Strong(heading);
                         y += 40;
@@ -504,7 +505,6 @@ namespace YgoCampaign.Game
             if (_mine != null) { ShowMine(_mine); return; }
             if (_recipes.Count == 0) return;
             var r = _recipes[Mathf.Clamp(_selected, 0, _recipes.Count - 1)];
-            var circuit = Circuits.All[r.Circuit];
             bool open = Unlocked(r);
             var figure = Ui.Box(_detail, 16, 16, 230, 330);
             if (Portraits.Place(figure, r.Owner.Id) && figure.GetChild(figure.childCount - 1).GetComponent<RawImage>() is RawImage body && !open)
@@ -514,7 +514,7 @@ namespace YgoCampaign.Game
             {
                 Typography.Strong(Ui.Text(Ui.Box(_detail, 270, 30, 880, 50), "Locked recipe", TextRole.Title, Color.white, TextAnchor.MiddleLeft));
                 var how = Ui.Text(Ui.Box(_detail, 270, 90, 880, 120),
-                    $"Beat <b>{r.Owner.DisplayName}</b> in <b>{r.Where}</b> ({circuit.Band}) to unlock the deck they play there.\n\n"
+                    $"Beat <b>{r.Owner.DisplayName}</b> in <b>{r.Where}</b> ({Circuits.All[r.Circuit].Band}) to unlock the deck they play there.\n\n"
                     + (Circuits.IsUnlocked(r.Circuit, Profile) ? "That circuit is open now." : $"That circuit opens later on the map."),
                     TextRole.Body, new Color(0.82f, 0.85f, 0.92f), TextAnchor.UpperLeft);
                 how.supportRichText = true;
@@ -848,7 +848,7 @@ namespace YgoCampaign.Game
         public bool DebugSelect(string deck)
         {
             // The deck's first recipe in circuit order (whose deck it is when several duelists play it), whatever the order shown.
-            var first = RecipeBook.All(Circuits).FirstOrDefault(r => r.Deck == deck && (!r.Former || Unlocked(r)));
+            var first = RecipeBook.All(Circuits).Concat(RecipeBook.Gifts(Circuits, Profile)).FirstOrDefault(r => r.Deck == deck && (!r.Former || Unlocked(r)));
             _selected = Math.Max(0, first == null ? -1 : _recipes.FindIndex(r => r.Key == first.Key));
             _scrollToSelected = true;
             Refresh();

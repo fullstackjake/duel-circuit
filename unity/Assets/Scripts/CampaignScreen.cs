@@ -512,8 +512,9 @@ namespace YgoCampaign.Game
 
         private RectTransform? _newGame;
         private RectTransform? _locker;
-        // The Locker's tab (posters, the Library's era mats, or your titles) and its note line (what a click just did).
-        private bool _lockerMats, _lockerTitles;
+        // The Locker's tab (the one last opened; Posters when a save hasn't it) and its note line (what a click just did).
+        private const int LockerPosters = 0, LockerMats = 1, LockerTitles = 2, LockerBacks = 3;
+        private int _lockerTab;
         private Text? _lockerNote;
         private Text _lockerLabel = null!;
         private GameObject _lockerButton = null!;
@@ -760,33 +761,43 @@ namespace YgoCampaign.Game
             var panel = Ui.Box(_locker, 300, 130, 1320, 820);
             Ui.Pane(panel, T.Panel);
             Typography.Strong(Ui.Text(Ui.Box(panel, 40, 18, 600, 50), "Locker", TextRole.Title, T.Text, TextAnchor.MiddleLeft));
-            // A title owned (Gus's Scorebook) adds a Titles tab after Mats (CAREER-SPEC 9.5).
-            bool hasTitles = _state.Career.TitlesOwned(profile).Count > 0;
-            bool titles = _lockerTitles && hasTitles;
-            bool mats = !titles && _lockerMats && profile.LibraryOpen;
-            _lockerDrawnTab = titles ? 2 : mats ? 1 : 0;
+            // Tabs once there's more than the posters: the poster on your plate, the mat on your side (the Library open), your title (one
+            // owned, from Gus's Scorebook: CAREER-SPEC 9.5), your cards' back (one owned: the Road's, or a secret's, which nothing names before).
+            var tabs = new List<(string label, int tab)> { ("Posters", LockerPosters) };
+            if (profile.LibraryOpen) tabs.Add(("Mats", LockerMats));
+            if (_state.Career.TitlesOwned(profile).Count > 0) tabs.Add(("Titles", LockerTitles));
+            if (LockerBackItems(profile).Count > 0 || CampaignState.SecretsMutant("backtab")) tabs.Add(("Backs", LockerBacks));
+            if (!tabs.Any(t => t.tab == _lockerTab)) _lockerTab = LockerPosters;
+            _lockerDrawnTab = _lockerTab;
+            bool titles = _lockerTab == LockerTitles, mats = _lockerTab == LockerMats, backs = _lockerTab == LockerBacks;
             _lockerNote = Ui.Text(Ui.Box(panel, 40, 66, 1240, 30), titles
                     ? "A title from Gus's Scorebook, by your name on your plate in a one-on-one duel."
+                    : backs ? "A card back for your deck."
                     : mats
                     ? $"The mat on your half of the duel board; your opponent brings their own. A cleared Library cup sells its era's mat: {Cosmetics.MatPrice:N0} DP."
                     : "Your plate shows this in a duel, where your opponent has a portrait. Clearing a band pins a new poster.", TextRole.Small,
                 T.TextSoft, TextAnchor.MiddleLeft);
             _lockerNote.supportRichText = true;
             Ui.BoxButton(panel, 1140, 24, 140, 44, "Close", CloseLocker, TextRole.Label);
-            // Tabs once there's more than the posters: the poster on your plate, the mat on your side (the Library open), your title.
-            var tabs = new List<(string label, Action act, bool on)> { ("Posters", () => { _lockerMats = _lockerTitles = false; ShowLocker(); }, !mats && !titles) };
-            if (profile.LibraryOpen) tabs.Add(("Mats", () => { _lockerMats = true; _lockerTitles = false; ShowLocker(); }, mats));
-            if (hasTitles) tabs.Add(("Titles", () => { _lockerTitles = true; ShowLocker(); }, titles));
+            DebugLockerTabs.Clear();
+            DebugLockerTabs.AddRange(tabs.Select(t => t.label));
             if (tabs.Count > 1)
                 for (int i = 0; i < tabs.Count; i++)
                 {
-                    var tab = tabs[i];
-                    Ui.BoxButton(panel, 1110 - tabs.Count * 170 - (tabs.Count - 1) * 10 + i * 180, 24, 170, 44, tab.label, tab.act, TextRole.Label).targetGraphic.color = tab.on ? T.TabOn : T.Button;
+                    var (label, tab) = tabs[i];
+                    Ui.BoxButton(panel, 1110 - tabs.Count * 170 - (tabs.Count - 1) * 10 + i * 180, 24, 170, 44, label, () => { _lockerTab = tab; ShowLocker(); }, TextRole.Label)
+                        .targetGraphic.color = tab == _lockerTab ? T.TabOn : T.Button;
                 }
             _lockerTitleRows.Clear();
             if (titles)
             {
                 TitleGrid(panel, profile);
+                return;
+            }
+            _lockerBackRows.Clear();
+            if (backs)
+            {
+                BackGrid(panel, profile);
                 return;
             }
             if (mats)
@@ -997,6 +1008,92 @@ namespace YgoCampaign.Game
                 ? Playmat.Painted(era.Theme, 0, era.Motif) : Playmat.Painted(Playmat.SpaceYou, 0, "space");
         }
 
+        // ---- The Locker's Backs tab (JAK-60) ------------------------------------------------------------------------------
+
+        /// <summary>The Backs tab's tiles as last drawn (name, worn), "None" first; for checks.</summary>
+        private readonly List<(string text, bool worn)> _lockerBackRows = new List<(string, bool)>();
+
+        /// <summary>The card backs you own, in road.txt's order. Only those: a count or a locked tile would tell of a secret one.</summary>
+        private List<Souvenir> LockerBackItems(Profile profile)
+        {
+            var state = profile.Road;
+            if (CampaignState.SecretsMutant("backleak") && state.Souvenirs.Count > 0)
+            {
+                // (The catalogue leaves out a secret's back you don't own, so the leak is a stand that owns them all.)
+                state = new RoadState();
+                state.Souvenirs.UnionWith(_state.Career.All.SelectMany(d => d.Pays).SelectMany(g => g).Where(r => r.Kind == "back").Select(r => r.Id));
+            }
+            return Souvenirs.Catalogue(_state.Road, state).Where(s => s.Kind == "back" && s.Owned).ToList();
+        }
+
+        /// <summary>The Backs tab: "None" (the game's own back) first, then every back you own; a click wears it in your duels.</summary>
+        private void BackGrid(RectTransform panel, Profile profile)
+        {
+            var T = UiTheme.Current;
+            var items = new List<Souvenir?> { null };
+            items.AddRange(LockerBackItems(profile));
+            var worn = profile.Road.Equipped.TryGetValue("back", out var on) && items.Any(s => s?.Id == on) ? on : "";
+            var viewport = Ui.Box(panel, 30, 104, 1270, 700);
+            Ui.Image(viewport, T.Scrim.WithAlpha(0.001f));
+            viewport.gameObject.AddComponent<RectMask2D>();
+            var grid = Ui.Rect("Backs", viewport);
+            grid.anchorMin = new Vector2(0, 1);
+            grid.anchorMax = new Vector2(1, 1);
+            grid.pivot = new Vector2(0.5f, 1);
+            grid.sizeDelta = new Vector2(0, 16 + (items.Count + 4) / 5 * 292);
+            var scroll = viewport.gameObject.AddComponent<ScrollRect>();
+            scroll.viewport = viewport;
+            scroll.content = grid;
+            scroll.horizontal = false;
+            scroll.movementType = ScrollRect.MovementType.Clamped;
+            scroll.scrollSensitivity = 40;
+            for (int i = 0; i < items.Count; i++)
+            {
+                var item = items[i];
+                bool chosen = (item?.Id ?? "") == worn;
+                float tx = 10 + (i % 5) * 250, ty = 8 + (i / 5) * 292;
+                if (chosen) Ui.Image(Ui.Box(grid, tx - 4, ty - 4, 244, 284), T.Highlight).raycastTarget = false;
+                var tile = Ui.Box(grid, tx, ty, 236, 276);
+                tile.name = "BackTile";
+                Ui.Image(tile, chosen ? T.GoldWash : T.Inset);
+                if (chosen) _lockerChosen = tile;
+                // (A back is 200 x 290: 131 x 190 here.)
+                if (item == null) CardView.DrawBack(Ui.Box(tile, 52.5f, 14, 131, 190)).raycastTarget = false;
+                else RoadArt.Thumb(tile, 8, 14, 220, 190, item, _state.Road, dim: false);
+                var name = Ui.Text(Ui.Box(tile, 8, 210, 220, 30), item?.Name ?? "None", TextRole.Body, T.Text);
+                Typography.Strong(name);
+                Ui.OneLine(name, UiTheme.Floor);
+                if (chosen) Ui.Text(Ui.Box(tile, 8, 242, 220, 26), "Worn", TextRole.Caption, T.Gold);
+                _lockerBackRows.Add((name.text, chosen));
+                var id = item?.Id;
+                Ui.Clickable(tile, () => WearBack(id), style: HoverStyle.Tile);
+            }
+        }
+
+        /// <summary>A Backs tile clicked: your cards wear that back from your next duel (null: the game's own), saved.</summary>
+        private void WearBack(string? id)
+        {
+            if (!Souvenirs.Equip(_state.Profile!.Road, _state.Road, "back", id)) return;
+            _state.Save();
+            ShowLocker();
+        }
+
+        /// <summary>For checks: the Locker's tabs as last drawn (one alone draws no tab bar).</summary>
+        internal readonly List<string> DebugLockerTabs = new List<string>();
+        /// <summary>For checks: the tab drawn (0 Posters, 1 Mats, 2 Titles, 3 Backs).</summary>
+        internal int DebugLockerTab => _lockerDrawnTab;
+
+        /// <summary>For checks: the Locker's Backs tab asked for; the tiles it drew (name, worn), none when the tab isn't there.</summary>
+        public List<(string text, bool worn)> DebugLockerBacks()
+        {
+            _lockerTab = LockerBacks;
+            ShowLocker();
+            return _lockerDrawnTab == LockerBacks ? _lockerBackRows.ToList() : new List<(string, bool)>();
+        }
+
+        /// <summary>For checks: the Backs tile with this name, as a click on it does.</summary>
+        public void DebugWearBack(string name) => WearBack(LockerBackItems(_state.Profile!).FirstOrDefault(s => s.Name == name)?.Id);
+
         // ---- The Locker's Titles tab (Gus's Scorebook, CAREER-SPEC 9.5) -------------------------------------------------
 
         /// <summary>The Titles tab's cells as last drawn (text, owned), "None" first; for checks.</summary>
@@ -1095,8 +1192,7 @@ namespace YgoCampaign.Game
         /// <summary>For checks: the Locker's Titles tab (false: back to Posters); the cells it drew (text, owned).</summary>
         public List<(string text, bool owned)> DebugLockerTitles(bool on)
         {
-            _lockerTitles = on;
-            if (!on) _lockerMats = false;
+            _lockerTab = on ? LockerTitles : LockerPosters;
             ShowLocker();
             return _lockerTitleRows.ToList();
         }
@@ -1155,7 +1251,7 @@ namespace YgoCampaign.Game
         /// <summary>For automated checks: the Locker on its Mats tab (false: its Posters tab).</summary>
         public void DebugLockerMats(bool on)
         {
-            _lockerMats = on;
+            _lockerTab = on ? LockerMats : LockerPosters;
             ShowLocker();
         }
 

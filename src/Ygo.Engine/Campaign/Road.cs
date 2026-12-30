@@ -71,7 +71,12 @@ namespace Ygo.Engine.Campaign
     }
 
     /// <summary>A souvenir's catalogue entry (road.txt "souvenir:"; pins are made one per rental from "pin:").</summary>
-    internal sealed class SouvenirSpec { public string Id = "", Kind = "", Name = "", Look = "", Open = "", Deck = ""; public int Price, OpenAt; }
+    internal sealed class SouvenirSpec
+    {
+        public string Id = "", Kind = "", Name = "", Look = "", Open = "", Deck = ""; public int Price, OpenAt;
+        /// <summary>opens "secret &lt;id&gt;": that secret gives it (Accomplishments' back: reward); never sold, not shown until owned.</summary>
+        public bool Secret;
+    }
 
     /// <summary>
     /// The Borrowed Road's data (docs/dev/ROAD-BUILD-SPEC-2026-11-30.md, ENDGAME-SPEC sections 2-4): campaign/road.txt (its
@@ -319,9 +324,12 @@ namespace Ygo.Engine.Campaign
                             var s = new SouvenirSpec { Kind = f[0], Id = f[1], Name = f[2], Price = price, Open = f[4], Look = f[5] };
                             if (s.Kind is not ("back" or "tint" or "frame")) { problems.Add($"{where}: kind \"{s.Kind}\" is not back, tint or frame"); break; }
                             var o = Words(s.Open);
-                            // R2 stub: part A fills this in ("secret <id>" is only accepted here; Souvenirs lists it as a locked item)
-                            if (!(o.Length == 1 && o[0] == "-") && !(o.Length == 2 && o[0] == "secret") && !(o.Length == 2 && (o[0] is "kitwins" or "clear" or "runs") && int.TryParse(o[1], out s.OpenAt)))
-                                { problems.Add($"{where}: opens \"{s.Open}\" is not \"kitwins N\", \"clear N\", \"runs N\" or \"-\""); break; }
+                            s.Secret = o.Length == 2 && o[0] == "secret" && Accomplishments.ValidId(o[1]);
+                            if (!s.Secret && !(o.Length == 1 && o[0] == "-") && !(o.Length == 2 && (o[0] is "kitwins" or "clear" or "runs") && int.TryParse(o[1], out s.OpenAt)))
+                                { problems.Add($"{where}: opens \"{s.Open}\" is not \"kitwins N\", \"clear N\", \"runs N\", \"secret <id>\" or \"-\""); break; }
+                            if (s.Secret && s.Kind != "back") { problems.Add($"{where}: a secret {s.Kind}: a secret opens a back only"); break; }
+                            if (s.Secret && price != 0) { problems.Add($"{where}: a secret item's price is 0, not {price}"); break; }
+                            if (!s.Secret && price <= 0) { problems.Add($"{where}: price {price}: only a secret item has no price"); break; }
                             road.SouvenirSpecs.Add(s);
                             break;
                         }

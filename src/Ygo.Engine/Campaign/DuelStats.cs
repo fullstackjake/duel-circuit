@@ -35,8 +35,8 @@ namespace Ygo.Engine.Campaign
         public int[] TrapKinds = new int[3];
         /// <summary>Plays this duel by base code (monsters, spells and traps played).</summary>
         public Dictionary<uint, int> Plays = new Dictionary<uint, int>();
-        /// <summary>Your activations this duel by base code, from any place.</summary>
-        public Dictionary<uint, int> Used = new Dictionary<uint, int>(); // R2 stub: part A fills this in
+        /// <summary>Your activations this duel by base code, from any place. Not in <see cref="Keys"/>, not saved.</summary>
+        public Dictionary<uint, int> Used = new Dictionary<uint, int>();
 
         // The duel's (tag: the team's).
         public int Dealt, BattleDamage, EffectDamage, Paid, Gained, LowestLpDamage = 8000, BiggestGap, LongestChain;
@@ -449,6 +449,8 @@ namespace Ygo.Engine.Campaign
             uint code = e.Code != 0 ? e.Code : place?.Code ?? 0;
             var info = Info(code);
             if (info == null) return;
+            var b = Base(code);
+            Used[b] = Used.TryGetValue(b, out var n) ? n + 1 : 1;
             if ((info.Type & CardType.Monster) != 0) { MonsterEffects++; return; }
             // A Spell or Trap activated as a card: from the hand, or the place's first Chaining since it arrived from the hand
             // face up or was flipped face up (probe items 2 and 6).
