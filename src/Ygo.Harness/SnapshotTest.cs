@@ -9,7 +9,7 @@ using Ygo.Engine.Scratch;
 namespace Ygo.Harness;
 
 /// <summary>
-/// `--snapshot-test [--row N[,N]] [--duels N] [--mutant leak|stale|drop|mismatch|nosave|query|pumpfault] [--verbose]` (JAK-122, JAK-131;
+/// `--snapshot-test [--row N[,N]] [--duels N] [--mutant leak|stale|drop|mismatch|nosave|query|pumpfault|clock] [--verbose]` (JAK-122, JAK-131, JAK-134;
 /// docs/dev/DUEL-SNAPSHOT-SPEC-2026-12-18.md "Determinism: how it is proved"): the duel snapshot's rows, each failing without
 /// its part.
 /// <list type="number">
@@ -31,14 +31,18 @@ namespace Ygo.Harness;
 /// <item>A lane whose duel cannot be made (no constant.lua; a child process): no finalizer crash, no leaked arena.</item>
 /// <item>A fault in the middle of a catch-up drops the lane (it is never rented half fed).</item>
 /// <item>Memory cap: a small cap reaches eviction and the overflow path; logs stay identical.</item>
-/// <item>ComboSearch on lanes (verify mode, a very large search budget): zero disagreements, zero fallbacks, same log.</item>
+/// <item>ComboSearch on lanes (verify mode, an unlimited search budget): zero disagreements, zero fallbacks, same log.</item>
 /// <item>Contention: more rollouts than lanes from many threads on one pool: every rollout that ran equals a plain duel's.</item>
 /// <item>Stale rebuild: a log changed under a lane: the lane is rebuilt and the rollout equals a plain duel's.</item>
 /// <item>Finalizers: pools dropped without Release: LiveLanes and LiveBytes come back after a GC.</item>
 /// </list>
+/// Row 17 (JAK-134): ComboSearch's budget is work, not time. The same duels under a clock that stands still and one that jumps
+/// 400 ms at every look give the same logs, with the default budget and with one small enough to cut searches short, and the
+/// time guard never trips; each half of the budget (steps, answers replayed) stops at the same lines on both rollout paths; a guard that does trip is counted and warned about. Mutant clock: the 900 ms time budget from
+/// before, whose logs must differ.
 /// `--mutant` (or YGO_SNAPSHOT_MUTANT, read here: the engine never reads it) breaks one part on purpose: leak (a rollout skips
-/// the restore), stale (a lane skips the catch-up), drop (the journal drops one message), mismatch, nosave, query, pumpfault
-/// must each turn a row red.
+/// the restore), stale (a lane skips the catch-up), drop (the journal drops one message), mismatch, nosave, query, pumpfault,
+/// clock (row 17) must each turn a row red.
 /// </summary>
 public static class SnapshotTest
 {
@@ -67,7 +71,7 @@ public static class SnapshotTest
         if (!string.IsNullOrEmpty(mutantArg)) ScratchPool.Mutant = mutantArg;
         if (args.Contains("--child-probe")) return ChildProbe();
         if (args.Contains("--child-badlane")) return ChildBadLane();
-        var rows = Arg("--row")?.Split(',').Select(int.Parse).ToHashSet() ?? Enumerable.Range(1, 16).ToHashSet();
+        var rows = Arg("--row")?.Split(',').Select(int.Parse).ToHashSet() ?? Enumerable.Range(1, 17).ToHashSet();
         int duels = int.TryParse(Arg("--duels"), out var d) ? d : 0;
         ScratchPool.Warning += w => { if (_verbose) Console.WriteLine($"    [warning] {w}"); };
         Console.WriteLine($"snapshot test: core {Duel.CoreVersion}, SnapshotSupported {Duel.SnapshotSupported}, RolloutThreads {TurnPlanner.RolloutThreads}"
@@ -94,6 +98,7 @@ public static class SnapshotTest
         if (rows.Contains(14)) Row14();
         if (rows.Contains(15)) Row15();
         if (rows.Contains(16)) Row16();
+        if (rows.Contains(17)) Row17();
         Console.WriteLine($"snapshot test: {(_failures == 0 ? "all rows passed" : $"{_failures} FAILED")} ({total.Elapsed.TotalSeconds:F0} s)");
         return _failures == 0 ? 0 : 1;
     }
@@ -377,7 +382,7 @@ public static class SnapshotTest
     /// <summary>
     /// A CPU-vs-CPU duel with both seats planning (the harness's expert bot: the planner, and the deck's playbook if it has one).
     /// </summary>
-    public static PlannedDuel PlayPlanned(DuelRecipe recipe, string nameA, string nameB, int seed, int maxPrompts = 4000, bool combo = false)
+    public static PlannedDuel PlayPlanned(DuelRecipe recipe, string nameA, string nameB, int seed, int maxPrompts = 4000, bool combo = false, Action<TurnPlanner>? comboSetup = null)
     {
         var outp = new PlannedDuel();
         var answers = new ResponseLog();
@@ -388,8 +393,9 @@ public static class SnapshotTest
         {
             var name = seat == 0 ? nameA : nameB;
             var planner = new TurnPlanner(recipe, answers, Personality.Balanced, () => Playbooks.ForDeck(name));
-            // Row 12: the combo search with a budget it never reaches, so its depth does not depend on speed.
-            if (combo) { planner.ComboSearch = true; planner.SearchBudgetMs = int.MaxValue; }
+            // Row 12: the combo search with a budget it never reaches. Row 17 sets its own.
+            if (combo) { planner.ComboSearch = true; planner.SearchBudgetSteps = planner.SearchBudgetReplayed = int.MaxValue; }
+            comboSetup?.Invoke(planner);
             return new SmartDuelist(name, seed * 2 + seat, ctx, null, playbook: Playbooks.ForDeck(name), planner: planner);
         }
         var runner = new DuelRunner(duel, Make(0), Make(1), answers);
@@ -805,6 +811,86 @@ public static class SnapshotTest
         }
         Check("row 12", same == total && fastAll > 0 && disAll == 0 && fbAll == 0,
             $"{same} of {total} combo-search duels byte-identical (replay path, lanes, verify); {fastAll} lane rollouts and lines checked: {disAll} disagreements, {fbAll} fallbacks");
+    }
+
+    // ------------------------------------------------------------ Row 17
+
+    private static void Row17()
+    {
+        Console.WriteLine("row 17: ComboSearch's budget is work, not time (JAK-134)");
+        bool mutant = ScratchPool.Mutant == "clock";
+        // A machine so slow that every look at the clock finds 400 ms gone (the 900 ms budget before JAK-134 stopped at the
+        // third), and one so fast that no time passes. A full search looks about 60 times: 24 s, under the guard.
+        void Setup(TurnPlanner planner, int budget, long perLook, int? guard = null)
+        {
+            planner.ComboSearch = true;
+            planner.SearchBudgetSteps = mutant ? int.MaxValue : budget;
+            if (mutant) planner.SearchBudgetReplayed = int.MaxValue;
+            planner.SearchGuardMs = mutant ? 900 : guard ?? planner.SearchGuardMs;
+            long now = 0, search = -1;
+            planner.SearchClock = () =>
+            {
+                if (search != TurnPlanner.Searches) { search = TurnPlanner.Searches; now = 0; }
+                return now += perLook;
+            };
+        }
+        int standard = new TurnPlanner(Recipe("classic", "modern", 1), new ResponseLog(), Personality.Balanced, () => null).SearchBudgetSteps;
+        var duels = new[] { ("classic", "modern", 1701), ("mekk-knight-invoked", "gadgets", 1702), ("synchron", "warriors", 1703) };
+        foreach (var budget in new[] { standard, 1500 })
+        {
+            int same = 0;
+            long trips = TurnPlanner.SearchGuardTrips, searches = TurnPlanner.Searches, cuts = TurnPlanner.SearchBudgetCuts;
+            foreach (var (a, b, seed) in duels)
+            {
+                var fast = PlayPlanned(Recipe(a, b, seed), a, b, seed, comboSetup: p => Setup(p, budget, 0));
+                var slow = PlayPlanned(Recipe(a, b, seed), a, b, seed, comboSetup: p => Setup(p, budget, 400));
+                int at = FirstDifference(fast.Log, slow.Log);
+                if (at < 0 && fast.Error == slow.Error && fast.Error.Length == 0) same++;
+                else Console.WriteLine($"    {a} vs {b} seed {seed}: the logs differ from answer {at} on ({fast.Log.Count} and {slow.Log.Count} answers) {fast.Error}{slow.Error}");
+            }
+            searches = TurnPlanner.Searches - searches;
+            cuts = TurnPlanner.SearchBudgetCuts - cuts;
+            trips = TurnPlanner.SearchGuardTrips - trips;
+            // The small budget must really cut searches short, or it proves nothing about where a search stops.
+            Check($"row 17 budget {budget}", same == duels.Length && searches > 0 && trips == 0 && (budget == standard || cuts > 0),
+                $"{same} of {duels.Length} duels the same under a slow and a fast clock; {searches} searches, {cuts} cut short by the budget, {trips} stopped by the time guard");
+        }
+        // Each half of the budget (steps; answers replayed, for long duels) stops a search at the same line on both rollout
+        // paths, and verify mode sees the same steps line by line.
+        foreach (var (what, steps, replayed) in new[] { ("1500 steps", 1500, int.MaxValue), ("4000 replayed answers", int.MaxValue, 4000) })
+        {
+            var (a, b, seed) = duels[0];
+            PlannedDuel Play() => PlayPlanned(Recipe(a, b, seed), a, b, seed, comboSetup: p => { Setup(p, steps, 0); if (!mutant) p.SearchBudgetReplayed = replayed; });
+            long cuts = TurnPlanner.SearchBudgetCuts;
+            var c0 = Counters();
+            PlannedDuel lanes = Play(), replay, verify;
+            long laneCuts = TurnPlanner.SearchBudgetCuts - cuts;
+            TurnPlanner.UseScratch = false;
+            try { replay = Play(); }
+            finally { TurnPlanner.UseScratch = true; }
+            long replayCuts = TurnPlanner.SearchBudgetCuts - cuts - laneCuts;
+            TurnPlanner.VerifyScratch = true;
+            try { verify = Play(); }
+            finally { TurnPlanner.VerifyScratch = false; }
+            var c1 = Counters();
+            bool same = FirstDifference(lanes.Log, replay.Log) < 0 && FirstDifference(lanes.Log, verify.Log) < 0
+                        && (lanes.Error + replay.Error + verify.Error).Length == 0;
+            Check($"row 17 paths, {what}", same && laneCuts > 0 && laneCuts == replayCuts && c1.disagreements == c0.disagreements && c1.fallbacks == c0.fallbacks,
+                $"on the lanes, the replay path and in verify mode: the same log {same}; {laneCuts} and {replayCuts} searches cut short, "
+                + $"{c1.disagreements - c0.disagreements} disagreements, {c1.fallbacks - c0.fallbacks} fallbacks");
+        }
+        // The guard itself: 1 s on the slow clock stops searches; each one is counted, the process warns, the duel goes on.
+        var warned = new List<string>();
+        void OnWarning(string w) { if (w.Contains("time guard")) lock (warned) warned.Add(w); }
+        ScratchPool.Warning += OnWarning;
+        long before = TurnPlanner.SearchGuardTrips;
+        PlannedDuel guarded;
+        try { guarded = PlayPlanned(Recipe("synchron", "warriors", 1703), "synchron", "warriors", 1703, comboSetup: p => Setup(p, standard, 400, guard: 1000)); }
+        finally { ScratchPool.Warning -= OnWarning; }
+        long tripped = TurnPlanner.SearchGuardTrips - before;
+        Interlocked.Add(ref TurnPlanner.SearchGuardTrips, -tripped); // tripped on purpose: SearchGuardReport leaves them out
+        Check("row 17 guard", tripped > 0 && (warned.Count == 1 || mutant) && guarded.Error.Length == 0 && guarded.Result.Winner is 0 or 1,
+            $"{tripped} searches stopped, {warned.Count} warning ({string.Join("; ", warned)}); the duel ended (winner {guarded.Result.Winner}) {guarded.Error}");
     }
 
     // ------------------------------------------------------------ Row 13

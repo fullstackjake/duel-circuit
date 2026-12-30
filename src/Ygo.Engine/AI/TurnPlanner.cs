@@ -666,7 +666,7 @@ namespace Ygo.Engine.AI
             var ctx = new DuelContext(duel, _recipe.Cards);
             bool deferCandidate = blocked != 0 && IsActivationOf(candidate.Response, current, blocked);
             var feed = new ReplayFeed(_log.Responses, candidate, current, deferCandidate);
-            IDuelist policy = new SmartDuelist("plan", 7 + me, ctx, null, _style, _playbook()) { UseRemovalTiming = RemovalTiming, UseCardIdentity = CardIdentity, UseIndestructibleSense = IndestructibleSense, UseBattleTriggerSense = BattleTriggerSense, UseDeckSetSense = DeckSetSense, UseRecoverySense = RecoverySense, UseActivationWindowSense = ActivationWindowSense, UseSelfDamageSense = SelfDamageSense };
+            IDuelist policy = new SmartDuelist("plan", 7 + me, ctx, null, _style, _playbook()) { InRollout = true, UseRemovalTiming = RemovalTiming, UseCardIdentity = CardIdentity, UseIndestructibleSense = IndestructibleSense, UseBattleTriggerSense = BattleTriggerSense, UseDeckSetSense = DeckSetSense, UseRecoverySense = RecoverySense, UseActivationWindowSense = ActivationWindowSense, UseSelfDamageSense = SelfDamageSense };
             if (blocked != 0) policy = new NegatingPolicy(policy, blocked);
             IDuelist[] seats = new IDuelist[2];
             seats[me] = new FedDuelist(feed, policy, ctx, me) { EndAtMainPhase = alone };

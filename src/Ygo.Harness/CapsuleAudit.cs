@@ -34,8 +34,7 @@ namespace Ygo.Harness;
 /// prints the same report as an uninterrupted one. A cut-off last line is dropped and replayed; another run's stamp is refused.
 /// The full idle list goes to &lt;out without .csv&gt;.idle.txt. An errored duel's counts are zeroed, and errored audit duels are
 /// left out of the idle and missed-lethal denominators (the report says how many under the gates); errors have their own gate.</para>
-/// <para>Determinism holds only on an otherwise idle machine: TurnPlanner.Combo stops on a 900 ms wall-clock budget, so under load
-/// the same arguments can play differently. The self-test's determinism and resume rows can then fail falsely.</para>
+/// <para>The same arguments play the same duels on any machine, busy or idle: no choice of the planner's depends on the clock.</para>
 /// <para>`--capsule-audit --self-test [--break name,...]`: T3's tests (see <see cref="Breaks"/>). Exit 0 every gate passes, 1 a
 /// gate flagged (or a self-test failure), 2 usage or refused input.</para>
 /// </summary>
@@ -298,7 +297,7 @@ public static class CapsuleAudit
         int n = decks.Count;
         string what = $"{(o.IsFolder ? "folder" : "box")} {o.Name}";
         Say($"--capsule-audit {what}: {n} decks, {o.Games} audit duels, {o.PilotGames} pilot duels a deck, seed {o.Seed}, {o.Threads} threads, {Environment.ProcessorCount} cores "
-            + "(TurnPlanner's search stops on a 900 ms wall-clock budget: run nothing else beside an audit)");
+            + "(the planner has no wall-clock budget: work beside an audit only slows it, the results stay the same)");
         if (n < 2) return Refuse($"{what}: {n} decks; an audit needs at least 2");
 
         var outPath = o.Out ?? Path.Combine(env.Root, "build", "capsule", o.Name, $"audit-seed{F(o.Seed)}.csv");

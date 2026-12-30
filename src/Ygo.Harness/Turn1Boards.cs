@@ -131,8 +131,8 @@ public static class Turn1Boards
                 bool verbose = Environment.GetEnvironmentVariable("TURN1_VERBOSE") != null;
                 var decisions = new List<string>();
                 var planner = new TurnPlanner(recipe, answers, style, () => Playbooks.ForDeck(name));
-                // TURN1_SEARCH=ms: the planner's deeper combo search, with that budget per decision.
-                if (int.TryParse(Environment.GetEnvironmentVariable("TURN1_SEARCH"), out var budget)) { planner.ComboSearch = true; planner.SearchBudgetMs = budget; }
+                // TURN1_SEARCH=steps: the planner's deeper combo search, with that budget of rollout steps per decision.
+                if (int.TryParse(Environment.GetEnvironmentVariable("TURN1_SEARCH"), out var budget)) { planner.ComboSearch = true; planner.SearchBudgetSteps = budget; }
                 var cpu = new SmartDuelist(style.Name, gameSeed, context, verbose ? decisions.Add : null, style, Playbooks.ForDeck(name), planner);
                 var runner = new DuelRunner(duel, cpu, new PassiveDuelist(cards), answers);
                 runner.MessageReceived += context.Observe;
