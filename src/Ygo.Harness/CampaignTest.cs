@@ -68,9 +68,9 @@ public static class CampaignTest
         var deckNames = Directory.GetFiles(Path.Combine(root, "decks"), "*.ydk", SearchOption.AllDirectories).Select(Path.GetFileNameWithoutExtension).ToHashSet();
         Check("every match's deck exists", circuits.All.All(c => c.Matches.All(m => deckNames.Contains(m.Deck))));
         // JAK-208: a character plays only decks its profile's decks: line lists, in the circuits and the Tag Cups. Not `was:` lines (a swap's
-        // past) nor `ngplus:` ones (the Champion's Circuit hands out its own decks).
+        // past) nor `ngplus:` ones (the Champion's Circuit hands out its own decks), nor a hidden Tag Cup's (Old Timers' Night: decks from home).
         var circuitSeats = circuits.All.SelectMany(c => c.Matches.Select((m, i) => (where: $"{c.Name} {i + 1}", m)))
-            .Concat(circuits.TagCups.SelectMany(t => t.Matches.SelectMany((m, i) => new[] { (where: $"{t.Name} {i + 1}", m: m.lead), (where: $"{t.Name} {i + 1}", m: m.partner) }))).ToList();
+            .Concat(circuits.TagCups.Where(t => !t.Hidden).SelectMany(t => t.Matches.SelectMany((m, i) => new[] { (where: $"{t.Name} {i + 1}", m: m.lead), (where: $"{t.Name} {i + 1}", m: m.partner) }))).ToList();
         var unlisted = circuitSeats.Where(x => !x.m.Character.Decks.Contains(x.m.Deck))
             .Select(x => $"{x.where}: {x.m.Character.Id} plays {x.m.Deck} but lists {string.Join(", ", x.m.Character.Decks)}").ToList();
         Check($"every circuit and Tag Cup deck is on its character's decks: line ({circuitSeats.Count} seats; unlisted: {(unlisted.Count == 0 ? "none" : string.Join("; ", unlisted))})",
