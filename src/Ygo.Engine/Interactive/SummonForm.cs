@@ -17,10 +17,12 @@ namespace Ygo.Engine.Interactive
         public int Zone = -1;
         /// <summary>Its RevealedCard.Index in the player's open tray, -1 = not from a tray.</summary>
         public int RevealIndex = -1;
+        /// <summary>Token entries the core asks no position for: the position it lands in (from the scratch copy); 0 = unknown.</summary>
+        public uint LandsIn;
         /// <summary>N of M: its index in the selection prompt's card list (-1 when there is no selection).</summary>
         internal int Candidate = -1;
 
-        internal SummonEntry Copy() => new SummonEntry { Code = Code, Positions = Positions, Position = Position, Zone = Zone, RevealIndex = RevealIndex, Candidate = Candidate };
+        internal SummonEntry Copy() => new SummonEntry { Code = Code, Positions = Positions, Position = Position, Zone = Zone, RevealIndex = RevealIndex, LandsIn = LandsIn, Candidate = Candidate };
     }
 
     /// <summary>

@@ -354,7 +354,8 @@ namespace YgoCampaign.Game
             RevealFate fate = RevealFate.Pending;
             bool predicted = false;
             if (left || (t.CloseAt >= 0 && Time.unscaledTime >= t.CloseAt && c.Settled == RevealFate.Deck)) fate = c.Settled;
-            else if (t.Player == HumanSeat && c.Data != null && c.Data.Predicted)
+            // (Not before the card has landed in its slot: a tag under an empty slot says nothing.)
+            else if (t.Player == HumanSeat && c.Data != null && c.Data.Predicted && (Time.unscaledTime >= c.SettleAt || DebugRevealMutant == "earlytags"))
             {
                 fate = c.Data.Fate;
                 predicted = true;
@@ -369,7 +370,7 @@ namespace YgoCampaign.Game
             c.Tag = TrayTag(t.Root, c.Slot - t.Root.anchoredPosition, fate, predicted, t.Cards.Count);
         }
 
-        private RectTransform TrayTag(RectTransform parent, Vector2 cardCenter, RevealFate fate, bool predicted, int n)
+        private RectTransform TrayTag(RectTransform parent, Vector2 cardCenter, RevealFate fate, bool predicted, int n, bool inForm = false)
         {
             var (words, color) = TagLook(fate);
             float pitch = n <= 5 ? 128 : 512f / Mathf.Max(1, n - 1);
@@ -383,9 +384,14 @@ namespace YgoCampaign.Game
                 var edge = fill.gameObject.AddComponent<Outline>();
                 edge.effectColor = color;
                 edge.effectDistance = new Vector2(2, -2);
-                var tip = rt.gameObject.AddComponent<TipOnHover>();
-                tip.Title = "Expected";
-                tip.Body = "Where this card is expected to go. It has not moved yet.";
+                const string title = "Expected", body = "Where this card is expected to go. It has not moved yet.";
+                if (inForm) FormTip(rt.gameObject, title, body);
+                else
+                {
+                    var tip = rt.gameObject.AddComponent<TipOnHover>();
+                    tip.Title = title;
+                    tip.Body = body;
+                }
             }
             else fill.raycastTarget = false;
             var text = Typography.Strong(Ui.Text(Ui.Stretched("Words", rt, Vector2.zero, Vector2.one), words, TextRole.Caption, predicted ? color : TagInk));
@@ -406,7 +412,7 @@ namespace YgoCampaign.Game
             public bool Predicted;
             public Color TagFill, TagInk;
             public int TagSize;
-            public float LeaveAt;
+            public float LeaveAt, SettleAt;
             public bool Left;
         }
 
@@ -445,7 +451,7 @@ namespace YgoCampaign.Game
                     Code = c.Code, Index = c.Index, Screen = ScreenRect(c.View), Alpha = (c.Group != null ? c.Group.alpha : 1) * t.Group.alpha,
                     Tag = tagText != null ? tagText.text : "", Predicted = c.Tag != null && c.Tag.name == "TagExpected",
                     TagFill = fill != null ? fill.color : Color.clear, TagInk = tagText != null ? tagText.color : Color.clear,
-                    TagSize = tagText != null ? tagText.fontSize : 0, LeaveAt = c.LeaveAt, Left = c.LeaveAt >= 0 && now >= c.LeaveAt,
+                    TagSize = tagText != null ? tagText.fontSize : 0, LeaveAt = c.LeaveAt, SettleAt = c.SettleAt, Left = c.LeaveAt >= 0 && now >= c.LeaveAt,
                 });
             }
             return shown;
@@ -530,6 +536,7 @@ namespace YgoCampaign.Game
         /// <summary>The form is drawn once its tray's cards have fanned in (until then the tray shows them arriving).</summary>
         public bool FormVisible => FormShown && Time.unscaledTime >= _formShowAt;
         private float _formShowAt;
+        private bool _formFanning; // drawn, its tray's cards still fanning in (not on screen yet)
         public SummonForm? FormShownFor => FormShown ? _form : null;
         /// <summary>The form is on screen and can be used: drawn (past its fan), not hidden by Check Field or the ▼.</summary>
         public bool FormLive => FormVisible && !CheckingField && !Dialogs.Hidden;
@@ -654,6 +661,7 @@ namespace YgoCampaign.Game
             _formTray = fromTray ? tray : null;
             _formWaitsForTray = _formAllFromReveal && tray == null;
             _formShowAt = tray != null && _formAllFromReveal ? tray.Cards.Select(x => x.SettleAt).DefaultIfEmpty(now).Max() : now;
+            _formFanning = _formShowAt > now;
             var columns = new List<(uint code, int entry, int reveal)>();
             if (fromTray)
                 foreach (var c in tray!.Cards)
@@ -707,16 +715,15 @@ namespace YgoCampaign.Game
                 shown.Card = (RectTransform)view.transform;
                 if (e != null && form.IsSelection)
                 {
-                    var tip = view.gameObject.AddComponent<TipOnHover>();
-                    tip.Title = "Summon or not";
-                    tip.Body = "Click to choose whether this monster is summoned." + (FormWords().title.Contains("Graveyard") ? " The ones not chosen go to the Graveyard." : "");
+                    FormTip(view.gameObject, "Summon or not",
+                        "Click to choose whether this monster is summoned." + (FormWords().title.Contains("Graveyard") ? " The ones not chosen go to the Graveyard." : ""));
                 }
                 if (e != null && !included) view.gameObject.AddComponent<CanvasGroup>().alpha = 0.60f;
                 // Tags: only what the engine predicts (it predicts no fate for a selection's candidates: a left-out monster
                 // gets no tag); the `gytag` mutant brings back the invented "To GY".
-                if (e != null && !included && DebugRevealMutant == "gytag") TrayTag(root, L(x, -TrayCardY), RevealFate.ToGraveyard, true, n);
+                if (e != null && !included && DebugRevealMutant == "gytag") TrayTag(root, L(x, -TrayCardY), RevealFate.ToGraveyard, true, n, inForm: true);
                 else if (fromTray && (e == null || !included) && tray!.Data!.Cards.FirstOrDefault(c => c.Index == reveal) is { Predicted: true } d && DebugRevealMutant != "notags")
-                    TrayTag(root, L(x, -TrayCardY), d.Fate, true, n);
+                    TrayTag(root, L(x, -TrayCardY), d.Fate, true, n, inForm: true);
                 if (included && numbers.TryGetValue(entry, out var number))
                 {
                     shown.Badge = FormBadge(root, L(x - 43 + 14, -236 - 14), number.ToString());
@@ -728,6 +735,7 @@ namespace YgoCampaign.Game
                 name.verticalOverflow = VerticalWrapMode.Truncate;
                 name.lineSpacing = 0.9f;
                 name.raycastTarget = false;
+                if (DebugRevealMutant != "cutnames") FitFormName(name); // (mutant: the box alone cuts it, with no "…")
                 shown.Name = name.rectTransform;
                 if (e != null)
                 {
@@ -767,12 +775,43 @@ namespace YgoCampaign.Game
             var okText = Ui.Text(Ui.Stretched("Label", ok, Vector2.zero, Vector2.one), "Confirm", TextRole.Label, enabled ? B.Text : Ui.Hex("#8A93A6")).Paint(t => t.Text);
             okText.raycastTarget = false;
             Ui.Clickable(ok, FormConfirm, style: HoverStyle.Button);
-            var okTip = ok.gameObject.AddComponent<TipOnHover>();
-            okTip.Title = "Confirm";
-            okTip.Body = enabled ? "Summon them as shown." : problem!;
+            FormTip(ok.gameObject, "Confirm", enabled ? "Summon them as shown." : problem!);
 
             DrawGhosts(form);
             TickForm();
+        }
+
+        /// <summary>
+        /// A tip on a part of the form. It goes above the panel: beside the pointer it hid the next column's switch, its chip or
+        /// Confirm. With a move pending there is none: it would lie over the zones being chosen from, and the banner says what to click.
+        /// </summary>
+        private void FormTip(GameObject on, string title, string body)
+        {
+            if (_formMoving >= 0 && DebugRevealMutant != "movetip") return;
+            var tip = on.AddComponent<TipOnHover>();
+            tip.Clear = DebugRevealMutant == "tipover" ? null : _formPanel; // (mutant: beside the pointer again)
+            tip.Title = title;
+            tip.Body = body;
+        }
+
+        /// <summary>A column's name in its box: two lines at most, a longer one cut at a word with "…" (its size is the floor already).</summary>
+        private static void FitFormName(Text name)
+        {
+            float width = name.rectTransform.rect.width;
+            int size = Mathf.Max(UiTheme.Floor, name.fontSize);
+            CardView.FitWords(name, width, size, size); // (a word wider than the column gets a hyphen, not a letter on its own line)
+            name.resizeTextForBestFit = false;
+            name.fontSize = size;
+            name.verticalOverflow = VerticalWrapMode.Overflow; // two lines as measured: rounding never drops the second
+            float two = CardView.TextHeight(name, "Ag\nAg", size, width) + 0.5f;
+            bool Fits(string s) => CardView.TextHeight(name, s, size, width) <= two;
+            if (Fits(name.text)) return;
+            var full = name.text;
+            int n = full.Length;
+            while (n > 1 && !Fits(full.Substring(0, n).TrimEnd() + "…")) n--;
+            int word = full.LastIndexOfAny(new[] { ' ', '\n' }, n < full.Length ? n : n - 1);
+            if (word > n / 2) n = word;
+            name.text = full.Substring(0, n).TrimEnd(' ', '\n', ',', '-', ':') + "…";
         }
 
         private RectTransform FormBadge(RectTransform parent, Vector2 at, string number)
@@ -796,15 +835,16 @@ namespace YgoCampaign.Game
             var bits = Enumerable.Range(0, 4).Select(b => 1u << b).Where(b => (e.Positions & b) != 0).ToList();
             if (bits.Count < 2)
             {
-                string word = bits.Count == 0 ? "Card decides" : PositionWord(bits[0]);
+                // A token (JAK-129): the core asks nothing, and the position it lands in is known.
+                bool lands = bits.Count == 0 && e.LandsIn != 0 && DebugRevealMutant != "uprighttokens"; // (mutant: "Card decides", in Attack)
+                string word = lands ? PositionWord(e.LandsIn) : bits.Count == 0 ? "Card decides" : PositionWord(bits[0]);
                 var label = Ui.Text(box, word, TextRole.Caption, Ui.Hex("#9EABC4"));
                 Typography.Strong(label);
                 shown.Selected = word;
                 if (bits.Count == 0)
                 {
-                    var tip = box.gameObject.AddComponent<TipOnHover>();
-                    tip.Title = "Position";
-                    tip.Body = "This card's effect decides the position.";
+                    label.raycastTarget = DebugRevealMutant != "deadtip"; // the box has nothing else for the pointer to meet (mutant: the tip never opens)
+                    FormTip(box.gameObject, "Position", "This card's effect decides the position.");
                 }
                 return box;
             }
@@ -838,11 +878,9 @@ namespace YgoCampaign.Game
                 word.raycastTarget = false;
                 if (on) shown.Selected = PositionWord(pos);
                 if (included) Ui.Clickable(seg, () => FormSetPosition(entry, pos), style: HoverStyle.Button);
-                var tip = seg.gameObject.AddComponent<TipOnHover>();
-                tip.Title = "Position";
-                tip.Body = (e.Positions & 0x4) != 0 && (e.Positions & 0x8) == 0
+                FormTip(seg.gameObject, "Position", (e.Positions & 0x4) != 0 && (e.Positions & 0x8) == 0
                     ? "Attack: face-up in Attack Position. Defense: face-up in Defense Position."
-                    : "Attack: face-up in Attack Position. Set: face-down in Defense Position.";
+                    : "Attack: face-up in Attack Position. Set: face-down in Defense Position.");
                 shown.Segments.Add((seg, pos));
             }
             return box;
@@ -857,9 +895,7 @@ namespace YgoCampaign.Game
             t.raycastTarget = false;
             if (!included) return chip;
             Ui.Clickable(chip, () => FormChipClicked(entry), style: HoverStyle.Button);
-            var tip = chip.gameObject.AddComponent<TipOnHover>();
-            tip.Title = "Zone";
-            tip.Body = "Click, then click a free zone to move this monster there. Click another number to swap.";
+            FormTip(chip.gameObject, "Zone", "Click, then click a free zone to move this monster there. Click another number to swap.");
             return chip;
         }
 
@@ -874,7 +910,7 @@ namespace YgoCampaign.Game
                 var e = form.Entries[j];
                 if (e.Zone < 0) continue;
                 var info = _cards.Get(e.Code);
-                uint pos = e.Position != 0 ? e.Position : 0x1u;
+                uint pos = e.Position != 0 ? e.Position : e.LandsIn != 0 && DebugRevealMutant != "uprighttokens" ? e.LandsIn : 0x1u;
                 var field = new FieldCard { Code = e.Code, Position = pos, Type = info?.Type ?? 0, Level = (info?.Level ?? 0) & 0xff, Attack = info?.Attack ?? 0, Defense = info?.Defense ?? 0 };
                 int zone = e.Zone;
                 // Large stats are for cards on the field (design note, decision 8): a ghost is a preview, so it is drawn without the
@@ -902,8 +938,8 @@ namespace YgoCampaign.Game
                     b.name = $"GhostBadge{zone}";
                     _formGhosts.Add(b);
                 }
-                if (_formMoving >= 0 && _formMoving != j) GhostWord(rt, "Swap");
                 _formGhosts.Add(rt);
+                if (_formMoving >= 0 && _formMoving != j) _formGhosts.Add(GhostWord(rt, "Swap", zone));
             }
             if (_formMoving < 0) return;
             foreach (var zone in form.FreeZones)
@@ -921,11 +957,37 @@ namespace YgoCampaign.Game
             }
         }
 
-        private static void GhostWord(RectTransform card, string words)
+        /// <summary>
+        /// A word on a ghost, upright and at full strength (beside the dimmed card, as its badge is), in the card's middle: between
+        /// its name (which ends 7 above the centre) and its ATK/DEF line (from 37 below it). A set card has neither: its centre,
+        /// or just above its label (Set card labels).
+        /// </summary>
+        private RectTransform GhostWord(RectTransform card, string words, int zone)
         {
-            var tag = Ui.Placed("SwapTag", card, new Vector2(0, -60 + 15), new Vector2(60, 22));
-            Ui.Image(tag, Ui.Hex("#FFC940")).raycastTarget = false;
-            Typography.Strong(Ui.Text(tag, words, TextRole.Caption, Ui.Hex("#161A23"))).raycastTarget = false;
+            if (DebugRevealMutant == "lowswap") // (mutant: a part of the card, over its ATK/DEF line)
+            {
+                var low = Ui.Placed($"SwapTag{zone}", card, new Vector2(0, -60 + 15), new Vector2(60, 22));
+                Ui.Image(low, PlaceGold).raycastTarget = false;
+                Typography.Strong(Ui.Text(low, words, TextRole.Caption, TagInk)).raycastTarget = false;
+                return low;
+            }
+            bool faceUp = card.Find("Face/Art") != null, sideways = Mathf.Abs(Mathf.DeltaAngle(card.localEulerAngles.z, 0)) is > 45 and < 135;
+            Vector2 at = card.anchoredPosition;
+            if (faceUp) at += (Vector2)(card.localRotation * ((card.Find("Face/Art").localRotation * new Vector3(0, -15, 0))));
+            else if (card.Find("SetLabel") is RectTransform label)
+            {
+                var corners = new Vector3[4];
+                label.GetWorldCorners(corners);
+                float top = corners.Max(c => _formRoot!.InverseTransformPoint(c).y), y = _formRoot!.InverseTransformPoint(card.position).y;
+                at += new Vector2(0, Mathf.Max(0, top + 3 + 11 - y));
+            }
+            // On a card lying on its side the free band runs up the screen, 42 wide.
+            var tag = Ui.Placed($"SwapTag{zone}", _formRoot!, at, new Vector2(faceUp && sideways ? 40 : 60, 22));
+            Ui.Image(tag, PlaceGold).raycastTarget = false;
+            var text = Typography.Strong(Ui.Text(tag, words, TextRole.Caption, TagInk));
+            text.raycastTarget = false;
+            Ui.OneLine(text, UiTheme.Floor);
+            return tag;
         }
 
         /// <summary>Each frame (from TickTrays): the form hides with Check Field or the banner's ▼; the moving ghost pulses.</summary>
@@ -957,6 +1019,13 @@ namespace YgoCampaign.Game
                 float h = Mathf.Max(0, edge - FormPanelBottom);
                 _formSkirt.sizeDelta = new Vector2(_formSkirtWidth, h);
                 _formSkirt.anchoredPosition = new Vector2(0, _formSkirtSign * (FormPanelBottom + h / 2));
+            }
+            // A card's menu opened while the tray fanned in goes as the form comes up: it lay over the form (its card is under the
+            // panel) and took the first click on Confirm.
+            if (_formFanning && Time.unscaledTime >= _formShowAt)
+            {
+                _formFanning = false;
+                if (DebugRevealMutant != "menustays") CloseActionMenu();
             }
             bool hide = CheckingField || Dialogs.Hidden || Time.unscaledTime < _formShowAt;
             var g = _formRoot.GetComponent<CanvasGroup>();
@@ -1025,7 +1094,8 @@ namespace YgoCampaign.Game
         private void FormConfirm()
         {
             var form = _form;
-            if (form == null || _formDone) return;
+            bool stays = DebugRevealMutant == "twoconfirms"; // (mutant: the form stays open to a second Confirm)
+            if (form == null || _formDone && !stays) return;
             if (DebugRevealMutant == "ignoreform")
                 for (int j = 0; j < form.Entries.Count && j < form.FreeZones.Count; j++)
                 {
@@ -1038,7 +1108,7 @@ namespace YgoCampaign.Game
             catch (InvalidOperationException) { return; }
             var set = _formSet!;
             _formDone = true;
-            DestroyForm();
+            if (!stays) DestroyForm();
             Dialogs.Show(null);
             FormConfirmed?.Invoke(set, plan);
         }

@@ -1388,10 +1388,12 @@ namespace YgoCampaign.Game
 
         private void Draw()
         {
-            bool show = Driving && FrameShown && _current != null && _current.gameObject.activeInHierarchy;
+            // (Not over the first-run board chooser, on the frame it opens either: it has a frame of its own, JAK-141.)
+            bool chooser = BoardChooser.IsOpen && BoardView.DebugStage1Mutant != "boardmarker";
+            bool show = !chooser && Driving && FrameShown && _current != null && _current.gameObject.activeInHierarchy;
             // The focused thing redrawn (a duel board's redraw recreates every card): its new one is found by key next frame;
             // meanwhile the frame stays where it was (a moment at most), so it never blinks.
-            if (!show && Driving && FrameShown && _current == null && _currentKey != null && Time.unscaledTime - _shownAt < 0.2f && _frame != null && _frame.gameObject.activeSelf)
+            if (!show && !chooser && Driving && FrameShown && _current == null && _currentKey != null && Time.unscaledTime - _shownAt < 0.2f && _frame != null && _frame.gameObject.activeSelf)
                 return;
             if (show) _shownAt = Time.unscaledTime;
             if (!show)

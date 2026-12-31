@@ -28,9 +28,93 @@ namespace YgoCampaign.Game
         private static readonly (string name, string rows)[] BoardStage3cMutantNames =
         {
             ("leakclassic", "S3-0, S3-0b, S3-3a, S3-5a"), ("smalllabels", "S3-0b, S3-3a, S3-3b"), ("doublescale", "S3-3b"),
-            ("nopill", "S3-0b, S3-5a, S3-5b"), ("pillearly", "S3-5a, S3-5b"), ("alwaysplay", "S3-6b"), ("gentleshake", "S3-10"),
+            ("nopill", "S3-0b, S3-5a, S3-5b, S3-5c"), ("pillearly", "S3-5a, S3-5b"), ("alwaysplay", "S3-6b, S3-4b"), ("gentleshake", "S3-10"),
             ("noredraw", "S3-0b"), ("ghostplate", "S3-2d"),
+            // The leftovers (JAK-142, JAK-143): Classic against its stored board, and the pill's edge.
+            ("classicdrift", "S3-0"), ("dimpill", "S3-5c"),
         };
+
+        // ---- S3-0's stored board (JAK-143): what Classic draws, kept in the repo, so a change to it can't pass unseen ----------
+
+        /// <summary>The stored dump, under the repository above the app (tools/). Rewritten by `-boardcheck ... -boardbaseline write`.</summary>
+        private const string ClassicBaselineName = "tools/classic_board_baseline.txt";
+
+        /// <summary>The repository above this app (a check build under build/), or null.</summary>
+        private static string? RepoAboveApp()
+        {
+            for (var dir = new DirectoryInfo(Application.dataPath); dir != null; dir = dir.Parent)
+                if (File.Exists(Path.Combine(dir.FullName, "tools", "check_color_literals.py"))) return dir.FullName;
+            return null;
+        }
+
+        /// <summary>`-boardbaseline write`: S3-0 rewrites the stored dump instead of comparing with it.</summary>
+        private static bool WritesClassicBaseline
+        {
+            get
+            {
+                var args = Environment.GetCommandLineArgs();
+                int i = Array.IndexOf(args, "-boardbaseline");
+                return i >= 0 && i + 1 < args.Length && args[i + 1] == "write";
+            }
+        }
+
+        private static readonly Regex DumpEntry = new Regex(@"^/.* \[-?\d+,-?\d+,-?\d+,-?\d+\] #[0-9A-F]{8}");
+        private static readonly Regex DumpWords = new Regex("\"(.*)\"");
+        // Not the board, or not the same from run to run: the developer panels' match-up, controls, log and card (what the check
+        // did before), and a duelist's portrait (its crop is the character's).
+        private static readonly Regex DumpLeftOut = new Regex(@"^/(Side/(Picker|Controls)/|Side/LogBg/Log |Detail/Info/|.*/PortraitClip/Portrait/)");
+        // Fully see-through: it draws nothing, and may keep the colour of what it last showed (the mat's Field Spell picture).
+        private static readonly Regex DumpUnseen = new Regex(@"^/.* \[-?\d+,-?\d+,-?\d+,-?\d+\] #[0-9A-F]{6}00");
+        private static readonly Regex DumpOwnPicture = new Regex(@" tex card back .*$");
+
+        /// <summary>
+        /// A board dump as the stored file keeps it: one entry a line (a text's own line breaks as \n), sorted. Left out:
+        /// <see cref="DumpLeftOut"/> and <see cref="DumpUnseen"/>; whose card back it is isn't named. Words over 40 letters (a card's effect text, were one
+        /// drawn) are kept as their length and a hash: the file holds no card text.
+        /// </summary>
+        private static List<string> BaselineLines(string dump)
+        {
+            var entries = new List<string>();
+            foreach (var line in dump.Split('\n'))
+                if (entries.Count == 0 || DumpEntry.IsMatch(line)) entries.Add(line);
+                else entries[entries.Count - 1] += "\\n" + line;
+            return entries.Where(e => !DumpLeftOut.IsMatch(e) && !DumpUnseen.IsMatch(e)).Select(e => DumpOwnPicture.Replace(e, " tex card back")).Select(e => DumpWords.Replace(e, m => m.Groups[1].Length <= 40 ? m.Value : $"({m.Groups[1].Length} letters, {Fnv(m.Groups[1].Value):x8})"))
+                .OrderBy(e => e, StringComparer.Ordinal).ToList();
+            static uint Fnv(string s)
+            {
+                uint h = 2166136261;
+                foreach (char c in s) h = unchecked((h ^ c) * 16777619);
+                return h;
+            }
+        }
+
+        /// <summary>The stored file's entries by section ("play", "developer").</summary>
+        private static Dictionary<string, List<string>> ReadClassicBaseline(string file)
+        {
+            var sections = new Dictionary<string, List<string>>();
+            List<string>? into = null;
+            foreach (var raw in File.ReadAllText(file).Split('\n'))
+            {
+                var line = raw.TrimEnd('\r');
+                if (line.StartsWith("== ", StringComparison.Ordinal)) sections[line.Substring(3)] = into = new List<string>();
+                else if (line.StartsWith("/", StringComparison.Ordinal)) into?.Add(line);
+            }
+            return sections;
+        }
+
+        /// <summary>What differs between two lists of entries, counting repeats: "" the same, else the first few gone (-) and new (+).</summary>
+        private static string BaselineDiff(List<string> stored, List<string> now)
+        {
+            var left = now.GroupBy(e => e).ToDictionary(g => g.Key, g => g.Count());
+            var gone = new List<string>();
+            foreach (var e in stored)
+                if (left.TryGetValue(e, out int n) && n > 0) left[e] = n - 1;
+                else gone.Add(e);
+            var added = left.SelectMany(kv => Enumerable.Repeat(kv.Key, kv.Value)).ToList();
+            if (gone.Count + added.Count == 0) return "";
+            static string Short(string s) => s.Length <= 170 ? s : s.Substring(0, 170) + "...";
+            return $"{gone.Count} gone, {added.Count} new: " + string.Join(" | ", gone.Take(4).Select(e => "-" + Short(e)).Concat(added.Take(4).Select(e => "+" + Short(e))));
+        }
 
         private IEnumerator BoardStage3cRows(string folder, Action<string, bool> report)
         {
@@ -85,6 +169,7 @@ namespace YgoCampaign.Game
             for (int p = 0; p < 2; p++) _view.SetPartner(p, partners0[p].id.Length > 0 ? partners0[p].id : null, partners0[p].name);
             for (int p = 0; p < 2; p++) _view.Mat.DebugRestore(p, mats0[p]);
             _view.AlleyBar = alley0;
+            _view.SetResponseMode(_human != null, _chainLesson != null ? _lessonMode : ResponseSetting); // (as the duel set it; S3-0 shows Auto)
             if (_view.DevPanel != dev0) _view.DevPanel = dev0;
             else { _view.DevPanel = !dev0; _view.DevPanel = dev0; } // the layout as it was
             if (_view.LogOpen != logOpen0) _view.ToggleLog();
@@ -255,9 +340,18 @@ namespace YgoCampaign.Game
             yield return Resize(1920, 1080);
 
             // ==== S3-0: Classic is the board as it was; a trip through Clear and back draws it the same ==========================
+            // What it compares is the dump: each drawn thing's place, colour, words, size and picture name. It can't see a change
+            // inside a baked sprite, texture or mesh (same name, same rect): the shots are for those.
             {
                 var problems = new List<string>();
                 var notes = new List<string>();
+                var baseline = new List<(string section, List<string> lines)>();
+                _view.SetPlayerName(0, You, "Your deck"); // (the check's duel picked the decks: named here, so the stored board has them)
+                _view.SetPlayerName(1, Mika, "Their deck");
+                // The Chain chip on Auto, whatever "Chain prompts" this machine has saved (the view only: nothing is written, and
+                // the wrapper puts the view back). The dump reads no other saved setting: Card text size, Reduced motion and Board
+                // display are overridden here, and foils, grades, speed and the pad's style draw nothing the stored board keeps.
+                _view.SetResponseMode(true, ResponseMode.Auto);
                 foreach (bool dev in new[] { false, true })
                 {
                     string where = dev ? "developer" : "play";
@@ -294,6 +388,7 @@ namespace YgoCampaign.Game
                     yield return Display(classic);
                     yield return Frames(2);
                     var dump1 = _view.DebugDump();
+                    baseline.Add((where, BaselineLines(dump0)));
                     string Diff(string a, string b)
                     {
                         var la = a.Split('\n');
@@ -311,6 +406,54 @@ namespace YgoCampaign.Game
                     notes.Add($"{where}: {lines} lines, {listed} labels, Clear {(clearDiffers ? "differs" : "SAME")}, back to Classic {(dump0 == dump1 ? "the same" : "DIFFERENT")}");
                 }
                 yield return Layout(false);
+                Names(You, Mika);
+                // Against the stored board. A mutant of another stage may change what Classic draws: its own rows judge it.
+                string stored;
+                var mutant = BoardView.DebugStage1Mutant;
+                var repo = RepoAboveApp();
+                bool ours = mutant.Length == 0 || BoardStage3aMutantNames.Concat(BoardStage3bMutantNames).Concat(BoardStage3cMutantNames).Any(m => m.name == mutant);
+                string text = string.Concat(baseline.Select(s => $"== {s.section}\n" + string.Concat(s.lines.Select(l => l + "\n"))));
+                File.WriteAllText(Path.Combine(folder, "board-s3-0.txt"), text);
+                if (repo == null) stored = "no baseline here (no repository above this app): compared only with itself";
+                else if (!ours) stored = $"not compared with the stored board (`{mutant}` is another stage's mutant)";
+                else if (UiTheme.Palette != Palette.Classic) stored = $"not compared with the stored board: it is in the Classic palette, this run is in {UiTheme.Palette}";
+                else if (Screen.width != 1920 || Screen.height != 1080)
+                {
+                    // (macOS now and then holds the window under 1080: a failure, so a wrong size never passes as compared. The cases
+                    // above do pass without comparing, and say so: no repository, another stage's mutant, another palette.)
+                    stored = "NOT compared with the stored board";
+                    problems.Add($"the window is {Screen.width}x{Screen.height}, the stored board 1920x1080: run it again");
+                }
+                else
+                {
+                    var file = Path.Combine(repo, ClassicBaselineName);
+                    if (WritesClassicBaseline && mutant.Length == 0)
+                    {
+                        File.WriteAllText(file, "# What the duel board draws with Board display on Classic: `-boardcheck` row S3-0's staged board at 1920x1080, one line a\n"
+                            + "# drawn thing (path, rect in canvas units, colour, words and size or picture name). S3-0 fails when one of these differs; it\n"
+                            + "# can't see a change inside a baked picture or mesh (a plain face, a rounded shape's look): look at the screenshots for those.\n"
+                            + "# Classic should not change by accident. After a change you mean, rewrite it and read the diff:\n"
+                            + "#   -boardcheck <folder> -boardrows S3-0 -boardbaseline write\n"
+                            + "# Left out: moving parts, things fully see-through, portraits, and the developer panels' match-up, controls, log and card.\n"
+                            + "# The cards are the lowest ids in the card data, so a card data update may change them too.\n" + text);
+                        stored = $"stored board WRITTEN ({baseline.Sum(s => s.lines.Count)} entries)";
+                    }
+                    else if (!File.Exists(file))
+                    {
+                        stored = $"NO {ClassicBaselineName}";
+                        problems.Add($"{ClassicBaselineName} is missing (write it with -boardbaseline write)");
+                    }
+                    else
+                    {
+                        var known = ReadClassicBaseline(file);
+                        int before = problems.Count;
+                        foreach (var (section, lines) in baseline)
+                            if (!known.TryGetValue(section, out var was)) problems.Add($"{section}: not in {ClassicBaselineName}");
+                            else if (BaselineDiff(was, lines) is { Length: > 0 } diff) problems.Add($"{section}: not the stored board, {diff}");
+                        stored = problems.Count == before ? $"the same as the stored board ({baseline.Sum(s => s.lines.Count)} entries)" : "NOT the stored board";
+                    }
+                }
+                notes.Add(stored);
                 Report($"S3-0 Classic: a staged board (both positions on both sides, your set Spell and a Trap set this turn, piles, a playable card) holds no plate, "
                        + $"word tag, set label or pill, every label at its role's size, and dumps the same before and after Clear and back ({string.Join("; ", notes)})"
                        + (problems.Count > 0 ? ": " + string.Join("; ", problems.Take(8)) : ""), problems.Count == 0);
@@ -640,6 +783,68 @@ namespace YgoCampaign.Game
                 Report($"S3-5a the pill: {string.Join(" | ", cases)}; at 1920x1080, 1280x800, 1280x720 in the note's place (right edge 1780, 34 high), over nothing "
                        + $"(zones, hands of 20, plates, piles, the ring, the title, the corner buttons), white at 4.5:1 or more; off: {(offNone ? "none" : "DRAWN")}, developer: {(devNone ? "none" : "DRAWN")}"
                        + (problems.Count > 0 ? ": " + string.Join("; ", problems.Distinct().Take(8)) : ""), problems.Count == 0);
+            }
+
+            // ==== S3-5c: the pill stands apart from any mat: as drawn, a line round it at 3:1 or more against the mat beside it ======
+            {
+                var problems = new List<string>();
+                var withHeader = classic;
+                withHeader.TurnHeader = true;
+                FxSettings.ReducedMotionOverride = true; // (no pulse while the screen is read)
+                Names(You, Mika);
+                yield return Layout(false);
+                yield return Display(withHeader);
+                var mats = new[] { ("dark red", FlatMat("#61130E")), ("bright", FlatMat("#BDB190")), ("mid red", FlatMat("#B5544E")), ("mid blue", FlatMat("#4F7FB5")) };
+                float least = 21;
+                string leastAt = "";
+                foreach (var (w, h) in sizes)
+                {
+                    yield return Resize(w, h);
+                    foreach (var (mat, tex) in mats)
+                        foreach (int seat in new[] { 0, 1 })
+                        {
+                            Mats(tex);
+                            yield return Begin(Full(6, seat, Main1));
+                            yield return Wait(0.5f);
+                            string where = $"{w}x{h} {(seat == 0 ? "blue" : "red")} on {mat}";
+                            if (_view.DebugHeaderPill is not { } pill) { problems.Add($"{where}: NO pill"); continue; }
+                            yield return new WaitForEndOfFrame();
+                            var shot = ScreenCapture.CaptureScreenshotAsTexture();
+                            float scale = _view.DebugCanvasScale;
+                            var ratios = new List<float>();
+                            // Up through the top edge at nine places (the median: a drifting mote may cross one).
+                            for (int k = 1; k <= 9; k++)
+                            {
+                                int x = Mathf.RoundToInt(Mathf.Lerp(pill.screen.xMin + 20 * scale, pill.screen.xMax - 20 * scale, k / 10f));
+                                var beside = shot.GetPixel(x, Mathf.RoundToInt(pill.screen.yMax + 7 * scale));
+                                float best = 1;
+                                // (The light edge inside the top and the dark rim outside: the fill itself is not counted.)
+                                for (int y = Mathf.CeilToInt(pill.screen.yMax - BoardView.PillEdge * scale); y <= Mathf.CeilToInt(pill.screen.yMax + BoardView.PillRimWidth * scale); y++)
+                                    best = Mathf.Max(best, Contrast(shot.GetPixel(x, y), beside));
+                                ratios.Add(best);
+                            }
+                            Destroy(shot);
+                            float median = ratios.OrderBy(r => r).ElementAt(4);
+                            if (median < least) { least = median; leastAt = where; }
+                            if (median < 3) problems.Add($"{where}: {median:0.00}:1");
+                            if (mat == "mid red" && seat == 1) yield return Shot($"s3-pill-midred-{w}x{h}");
+                        }
+                }
+                // Any mat at all: of the light edge and the dark rim, the better one on the worst grey.
+                float any = 21;
+                foreach (var edge in new[] { BoardTheme.PillBlueEdge, BoardTheme.PillRedEdge })
+                    for (int g = 0; g <= 255; g++)
+                    {
+                        var grey = Color.Lerp(Color.black, Color.white, g / 255f);
+                        any = Mathf.Min(any, Mathf.Max(Contrast(edge, grey), Contrast(BoardTheme.PillRim, grey)));
+                    }
+                if (any < 3) problems.Add($"the worst mat for both lines: {any:0.00}:1");
+                FxSettings.ReducedMotionOverride = false;
+                Mats(brightMat);
+                yield return Resize(1920, 1080);
+                yield return Display(classic);
+                Report($"S3-5c the pill's edge as drawn, blue and red on 4 mats at 3 sizes: {least:0.00}:1 or more against the mat beside it ({leastAt}); its two lines on the worst mat there is {any:0.00}:1"
+                       + (problems.Count > 0 ? ": " + string.Join("; ", problems.Take(8)) : ""), problems.Count == 0);
             }
 
             // ==== S3-5b: the pill moves with the ring on every frame of a batch, and pulses with it (calm: no growth) ==============

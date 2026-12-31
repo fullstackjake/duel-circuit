@@ -140,7 +140,7 @@ namespace YgoCampaign.Game
                 // check's mutant: on cards the viewer may not see too).
                 if (BoardDisplay.SetLabels && info != null && (reveal || Mutant == "labelleak")) view._labelFor = info;
                 if (!reveal || info == null) { view._info = null; return view; }
-                if (BoardDisplay.SetLabels) return view;
+                if (BoardDisplay.SetLabels || Mutant == "nopeek") return view; // (`nopeek`: a check's mutant, no tag with the switch off either)
                 // A Trap set this turn wears its "set this turn" tag along the bottom: the name goes just above it.
                 bool setTag = card.SetThisTurn && (card.Type & CardType.Trap) != 0;
                 var peek = Ui.Stretched("Peek", face, new Vector2(0, setTag ? 0.2f : 0), new Vector2(1, setTag ? 0.44f : 0.24f));
@@ -492,7 +492,8 @@ namespace YgoCampaign.Game
                 float height = face.rect.height > 0 ? face.rect.height : size.y;
                 stripBack.sprite = SlabTextures.RoundBottom(0.028f * height);
                 stripBack.type = Image.Type.Sliced;
-                var stripText = Ui.Text(strip, StatLine(card, info, size.x >= MinWidthForLevel), 11, Color.white);
+                int stripSize = Mutant == "bigsmall" ? 13 : 11; // (`bigsmall`: a check's mutant, Small is no longer today's strip)
+                var stripText = Ui.Text(strip, StatLine(card, info, size.x >= MinWidthForLevel), stripSize, Color.white);
                 // The strip in Barlow Condensed SemiBold (section 3), bold for weight.
                 stripText.font = Typography.Font(Face.Condensed);
                 Typography.Strong(stripText);
@@ -500,7 +501,7 @@ namespace YgoCampaign.Game
                 // Never under the card's floor of 7 px on screen (fitted again when the card's size on screen changes): the
                 // Level gives way, then DEF (ATK alone, section 2); a strip too low for one line at 7 px grows up the card
                 // (to 40% of it); only when even that can't hold ATK does the strip go.
-                var fit = CardTextFit(stripText, 11, cut: false);
+                var fit = CardTextFit(stripText, stripSize, cut: false);
                 fit.Choices = new[] { StatLine(card, info, size.x >= MinWidthForLevel), StatLine(card, info, false), StatLine(card, info, false, atkOnly: true) };
                 fit.Holder = stripBack;
                 fit.Adjust = (t, least) =>
@@ -626,6 +627,11 @@ namespace YgoCampaign.Game
         /// its card building; the tag carries it as a word (design note C).
         /// </summary>
         public static string ActionWord = "CAN PLAY";
+        /// <summary>
+        /// How far apart the cards of the hand being drawn are, in layout units: a hand card's action tag shortens its word when
+        /// it is wider. 0: not a drawn hand, the full word. BoardView's render sets it for each hand and puts it back.
+        /// </summary>
+        public static float HandSpacing;
         /// <summary>While true, every face built is a plain card (CardFace.PlainOnly), whatever pictures are installed.</summary>
         public static bool PlainFaces;
 
@@ -732,9 +738,14 @@ namespace YgoCampaign.Game
             var kindColour = Ui.Hex(kind == "Trap" ? "#F08FC6" : kind == "Spell" ? "#7FD9B4" : "#F0B878");
             float border = highlight ? 5 : 3;
             float faceW = FieldSize.x - 2 * border, faceH = FieldSize.y - 2 * border;
-            const float KindH = 14.4f, NameLine = 16.8f, Pad = 3;
+            // Both lines at 14, never smaller (JAK-142: 9.3 px at 1280x720; they went down to 7): a line box is 1.2 em.
+            // (`-boardmutant tinylabel`: the kind at 12 and the name shrunk to the card's 7 px floor, as it was.)
+            const int Size = 14;
+            const float KindH = 16.8f, NameLine = 16.8f, Pad = 3;
+            bool tiny = Mutant == "tinylabel";
             var plate = Upright("SetLabel", root, Vector2.zero, new Vector2(faceW, 40));
-            Ui.Image(plate, new Color(Ink.r, Ink.g, Ink.b, 0.92f)).raycastTarget = false;
+            // (`-boardmutant thinplate`: see-through, so a light card back shows through and the kind's colour fades into it.)
+            Ui.Image(plate, new Color(Ink.r, Ink.g, Ink.b, Mutant == "thinplate" ? 0.4f : 0.92f)).raycastTarget = false;
             Text Line(string name, string words, Face typeface, int size, Color colour)
             {
                 var rt = Ui.Rect(name, plate);
@@ -742,14 +753,15 @@ namespace YgoCampaign.Game
                 t.font = Typography.Font(typeface);
                 t.raycastTarget = false;
                 t.verticalOverflow = VerticalWrapMode.Overflow; // a line box of 1.2 em exactly: never truncate a whole line
-                // Text on a card: the text rule judges it by the card's floor (7 px on screen), as the peek tag it replaces.
+                // Text on a card: the text rule judges it by the card's floor (7 px on screen), as the peek tag it replaces;
+                // S3-6 holds it to 14.
                 t.gameObject.AddComponent<CardText>().FloorPx = CardText.NameFloor;
                 return t;
             }
-            var kindText = Line("Kind", kind, Face.CondensedBold, 12, kindColour);
-            var nameText = Line("Name", info.Name, Face.Condensed, 14, Ui.Hex("#F4F6FA"));
+            var kindText = Line("Kind", kind, Face.CondensedBold, tiny ? 12 : Size, kindColour);
+            var nameText = Line("Name", info.Name, Face.Condensed, Size, Ui.Hex("#F4F6FA"));
             float canvasScale = nameText.canvas != null ? nameText.canvas.rootCanvas.scaleFactor : 1;
-            int least = CardText.LeastFor(canvasScale, CardText.NameFloor);
+            int least = tiny ? CardText.LeastFor(canvasScale, CardText.NameFloor) : Size;
             float width, height, bottom;
             if (view._sideways)
             {
@@ -759,31 +771,70 @@ namespace YgoCampaign.Game
                 bottom = -FieldSize.x / 2 + border;
                 nameText.rectTransform.sizeDelta = new Vector2(width - 8, NameLine);
                 nameText.horizontalOverflow = HorizontalWrapMode.Overflow;
-                nameText.fontSize = 14;
+                nameText.fontSize = Size;
                 Ui.OneLine(nameText, least);
             }
             else
             {
                 width = faceW;
-                nameText.rectTransform.sizeDelta = new Vector2(72, 2 * NameLine);
-                FitWords(nameText, 72, 14, least);
-                int size = nameText.fontSize;
-                nameText.resizeTextForBestFit = false;
-                float line = TextHeight(nameText, "Ag", size, 0);
-                // At most two lines: the second cut with "…" when the name is longer still.
-                if (TextHeight(nameText, nameText.text, size, 72) > 2 * line + 0.5f)
+                const float Room = 72;
+                nameText.rectTransform.sizeDelta = new Vector2(Room, 2 * NameLine);
+                // Widths as the canvas draws them: letters are whole pixels wide, so a name can be a few percent wider on screen
+                // than in layout units and wrap once more, over the kind's line. (`-boardmutant looselabel`: layout units again.)
+                float Drawn(string s)
                 {
-                    var full = nameText.text;
-                    int n = full.Length;
-                    while (n > 1 && TextHeight(nameText, full.Substring(0, n).TrimEnd() + "…", size, 72) > 2 * line + 0.5f) n--;
-                    nameText.text = full.Substring(0, n).TrimEnd() + "…";
+                    if (Mutant == "looselabel") return TextWidth(nameText, s, nameText.fontSize);
+                    var drawn = nameText.GetGenerationSettings(Vector2.zero);
+                    drawn.resizeTextForBestFit = false;
+                    drawn.horizontalOverflow = HorizontalWrapMode.Overflow;
+                    return nameText.cachedTextGeneratorForLayout.GetPreferredWidth(s, drawn) / nameText.pixelsPerUnit;
                 }
-                int lines = Mathf.Clamp(Mathf.RoundToInt(TextHeight(nameText, nameText.text, size, 72) / Mathf.Max(1, line)), 1, 2);
+                float wider = Mathf.Max(1, Drawn(nameText.text) / Mathf.Max(1, TextWidth(nameText, nameText.text, Size)));
+                FitWords(nameText, Room / wider, Size, least); // (a word too wide for the plate breaks with a hyphen)
+                nameText.resizeTextForBestFit = false;
+                // One line of `s` from `from`: as many words as fit (one at least), up to a break of its own; returns where the next starts.
+                int Row(string s, int from, out string row)
+                {
+                    int end = s.IndexOf('\n', from), fits = -1;
+                    if (end < 0) end = s.Length;
+                    for (int at = from; fits < end;)
+                    {
+                        int space = s.IndexOf(' ', at, end - at), stop = space < 0 ? end : space;
+                        if (fits >= 0 && Drawn(s.Substring(from, stop - from)) > Room) break;
+                        fits = stop;
+                        at = stop + 1;
+                    }
+                    row = s.Substring(from, fits - from);
+                    return Mathf.Min(s.Length, fits + 1);
+                }
+                // At most two lines: a longer name's second line is cut to the most letters that fit with "…" (a binary search:
+                // this runs on every redraw), without the hyphen or space the cut leaves before it.
+                // (`-boardmutant hyphencut`: the hyphen stays, "Recom-…".)
+                var full = nameText.text;
+                int second = Row(full, 0, out var name), lines = second < full.Length ? 2 : 1;
+                if (lines == 2)
+                {
+                    if (Row(full, second, out var last) < full.Length)
+                    {
+                        string Cut(int n) => (Mutant == "hyphencut" ? full.Substring(second, n).TrimEnd(' ') : full.Substring(second, n).TrimEnd(' ', '-')) + "…";
+                        int stop = full.IndexOf('\n', second), most = 1, over = (stop < 0 ? full.Length : stop) - second + 1;
+                        while (over - most > 1)
+                        {
+                            int n = (most + over) / 2;
+                            if (Drawn(Cut(n)) <= Room) most = n; else over = n;
+                        }
+                        last = Cut(most);
+                    }
+                    // The breaks are fixed here, so the drawn lines are these. (`looselabel` leaves them to the drawing, as it was.)
+                    name += (Mutant == "looselabel" ? " " : "\n") + last;
+                }
+                nameText.text = name;
+                if (Mutant != "looselabel") nameText.horizontalOverflow = HorizontalWrapMode.Overflow;
                 height = Pad + KindH + NameLine * lines + Pad;
                 // Above "set this turn" when it is at the screen bottom (yours); a turned card's is at the screen top.
                 bool tagBelow = !flip && card.SetThisTurn && (card.Type & CardType.Trap) != 0;
                 bottom = -faceH / 2 + (tagBelow ? 0.2f * faceH : 0);
-                nameText.rectTransform.sizeDelta = new Vector2(72, NameLine * lines);
+                nameText.rectTransform.sizeDelta = new Vector2(Room, NameLine * lines);
             }
             plate.sizeDelta = new Vector2(width, height);
             plate.localPosition = Quaternion.Inverse(root.localRotation) * new Vector3(0, bottom + height / 2, 0);
@@ -806,8 +857,10 @@ namespace YgoCampaign.Game
         /// <summary>
         /// The action tag (design note C): <see cref="ActionWord"/> on a gold ("CAN PLAY") or white ("TARGET") tag, dark words,
         /// upright on screen: above a field card, above a sideways one's screen box, straddling a hand card's top on its visible
-        /// side, inside a pile's top.
+        /// side, inside a pile's foot.
         /// </summary>
+        /// <remarks>On a hand card with less room than the tag's own width (<see cref="HandSpacing"/>) it takes the shorter word:
+        /// PLAY, PICK (JAK-142; `-boardmutant longtag`: always the long one, which the next card's tag covers).</remarks>
         private static void WordTag(Transform card, WordAt at, Vector2 size, bool flip)
         {
             var word = ActionWord ?? "";
@@ -823,10 +876,18 @@ namespace YgoCampaign.Game
             t.horizontalOverflow = HorizontalWrapMode.Overflow;
             t.raycastTarget = false;
             float w = Mathf.Ceil(TextWidth(t, word, 14) + 12);
+            if (at == WordAt.Hand && HandSpacing > 0 && w > HandSpacing && Mutant != "longtag")
+            {
+                t.text = word == "TARGET" ? "PICK" : "PLAY";
+                w = Mathf.Ceil(TextWidth(t, t.text, 14) + 12);
+            }
             tag.sizeDelta = new Vector2(w, 18);
             Vector2 centre = at switch
             {
-                WordAt.Pile => new Vector2(0, size.y / 2 - 14),          // inside the pile's top: 37..55
+                // Inside the pile's foot, over the top card's stat strip: -56..-38. Its name bar is above, the count in the
+                // middle, the caption from -59 down (Large labels; -61 Standard), 2 units clear or more (JAK-142; `-boardmutant
+                // piletop`: inside the top, over the name, as it was).
+                WordAt.Pile => new Vector2(0, Mutant == "piletop" ? size.y / 2 - 14 : -size.y / 2 + 13),
                 WordAt.Sideways => new Vector2(0, size.x / 2 + 10),      // over the sideways card's screen box: 44..62
                 WordAt.Hand => new Vector2(flip ? 41 - w / 2 : -41 + w / 2, size.y / 2), // straddling the top, its visible side
                 _ => new Vector2(0, size.y / 2 + 10),                    // above the card: 61..79
@@ -873,6 +934,22 @@ namespace YgoCampaign.Game
         /// <summary>For checks: your own set card's label (null: none): its kind and name as drawn ("kind\nname"), its screen rect and the name's size.</summary>
         public (string text, Rect screen, int fontSize)? DebugSetLabel => _label == null || _labelKind == null || _labelName == null ? null
             : ((string text, Rect screen, int fontSize)?)(_labelKind.text + "\n" + _labelName.text, ScreenBox(_label, _label.rect), _labelName.fontSize);
+
+        /// <summary>
+        /// For checks: that label's kind line's size and colour, its plate's colour (see-through), its name's lines and the widest
+        /// one's width as drawn, and the plate's width (layout units).
+        /// </summary>
+        public (int kindSize, Color kind, Color plate, int nameLines, float widest, float plateWidth)? DebugSetLabelLook => _label == null || _labelKind == null || _labelName == null ? null
+            : ((int, Color, Color, int, float, float)?)(_labelKind.fontSize, _labelKind.color, _label.GetComponent<Image>().color, _labelName.cachedTextGenerator.lineCount,
+                DrawnWidth(_labelName), _label.rect.width);
+
+        /// <summary>A drawn text's letters from the leftmost to the rightmost (layout units; its lines are centred, so the widest line's width).</summary>
+        private static float DrawnWidth(Text t)
+        {
+            float x0 = float.MaxValue, x1 = float.MinValue;
+            foreach (var v in t.cachedTextGenerator.verts) { x0 = Mathf.Min(x0, v.position.x); x1 = Mathf.Max(x1, v.position.x); }
+            return x1 > x0 ? (x1 - x0) / t.pixelsPerUnit : 0;
+        }
 
         /// <summary>
         /// The face's picture, between its name and its text box (which the Large plate covers), in world space: its centre and
@@ -1020,8 +1097,12 @@ namespace YgoCampaign.Game
             if (PointerCard == this) PointerCard = null;
         }
 
+        /// <summary>For checks: how many clicks cards have been given (S3-7g: none from a press on the board chooser).</summary>
+        public static int DebugClicks { get; private set; }
+
         public void OnPointerClick(PointerEventData eventData)
         {
+            DebugClicks++;
             if (eventData.dragging) return; // a drag that ends on the card isn't a click
             if (_editorClick != null) { _editorClick(eventData.button); return; }
             if (eventData.button == PointerEventData.InputButton.Right) _onRightClick?.Invoke();

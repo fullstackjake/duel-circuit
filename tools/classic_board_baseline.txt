@@ -1,0 +1,668 @@
+# What the duel board draws with Board display on Classic: `-boardcheck` row S3-0's staged board at 1920x1080, one line a
+# drawn thing (path, rect in canvas units, colour, words and size or picture name). S3-0 fails when one of these differs; it
+# can't see a change inside a baked picture or mesh (a plain face, a rounded shape's look): look at the screenshots for those.
+# Classic should not change by accident. After a change you mean, rewrite it and read the diff:
+#   -boardcheck <folder> -boardrows S3-0 -boardbaseline write
+# Left out: moving parts, things fully see-through, portraits, and the developer panels' match-up, controls, log and card.
+# The cards are the lowest ids in the card data, so a card data update may change them too.
+== play
+/Background [-960,-540,960,540] #14171FFF
+/Field/Cards/Banished [-555,56,-469,176] #FFFFFF0F
+/Field/Cards/Banished [469,-224,555,-104] #FFFFFF0F
+/Field/Cards/Banished/Card [-555,56,-469,176] #FF5A5AFF
+/Field/Cards/Banished/Card [469,-224,555,-104] #4FA3FFFF
+/Field/Cards/Banished/Card/Face/Art [-552,59,-472,173] #FFFFFFFF tex plain:39015:Compact:Normal:96:Compact:86
+/Field/Cards/Banished/Card/Face/Art [472,-221,552,-107] #FFFFFFFF tex plain:39015:Compact:Normal:96:Compact:86
+/Field/Cards/Banished/Card/Face/Stats [-552,59,-472,79] #000000FF sprite  16x16
+/Field/Cards/Banished/Card/Face/Stats [472,-221,552,-201] #000000FF sprite  16x16
+/Field/Cards/Banished/Card/Face/Stats/Text [-552,59,-472,79] #FFFFFFFF "L4 1600/800" 11 BarlowCondensed-Bold
+/Field/Cards/Banished/Card/Face/Stats/Text [472,-221,552,-201] #FFFFFFFF "L4 1600/800" 11 BarlowCondensed-Bold
+/Field/Cards/Banished/Count [-570,34,-454,53] #FFFFFFEB "Banished" 14 Barlow-SemiBold
+/Field/Cards/Banished/Count [454,-246,570,-227] #FFFFFFEB "Banished" 14 Barlow-SemiBold
+/Field/Cards/Banished/HintPlate [-550,32,-474,55] #0A0E16D9
+/Field/Cards/Banished/HintPlate [474,-248,550,-225] #0A0E16D9
+/Field/Cards/Banished/Number [-555,56,-469,176] #FFFFFFFF "2" 34 BarlowCondensed-Bold
+/Field/Cards/Banished/Number [469,-224,555,-104] #FFFFFFFF "2" 34 BarlowCondensed-Bold
+/Field/Cards/Card [-100,469,-210,360] #FF5A5AFF
+/Field/Cards/Card [-117,-523,-38,-390] #4FA3FFFF
+/Field/Cards/Card [-171,-224,-85,-104] #4FA3FFFF
+/Field/Cards/Card [-188,-517,-121,-377] #FFC940FF
+/Field/Cards/Card [-188,159,-68,73] #FF5A5AFF
+/Field/Cards/Card [-27,467,-128,349] #FF5A5AFF
+/Field/Cards/Card [-299,-364,-213,-244] #4FA3FFFF
+/Field/Cards/Card [-43,-364,43,-244] #4FA3FFFF
+/Field/Cards/Card [-45,-517,45,-391] #4FA3FFFF
+/Field/Cards/Card [100,-517,210,-409] #4FA3FFFF
+/Field/Cards/Card [117,475,38,341] #FF5A5AFF
+/Field/Cards/Card [171,176,85,56] #FF5A5AFF
+/Field/Cards/Card [171,316,85,196] #FF5A5AFF
+/Field/Cards/Card [188,-207,68,-121] #4FA3FFFF
+/Field/Cards/Card [188,484,121,345] #FF5A5AFF
+/Field/Cards/Card [27,-515,128,-398] #4FA3FFFF
+/Field/Cards/Card [45,469,-45,343] #FF5A5AFF
+/Field/Cards/Card/Face [-103,466,-207,363] #FFFFFFFF tex card back
+/Field/Cards/Card/Face [-296,-361,-216,-247] #13203AFF
+/Field/Cards/Card/Face [-30,464,-124,352] #FFFFFFFF tex card back
+/Field/Cards/Card/Face [-40,-361,40,-247] #13203AFF
+/Field/Cards/Card/Face [114,471,41,344] #FFFFFFFF tex card back
+/Field/Cards/Card/Face [168,313,88,199] #FFFFFFFF tex card back
+/Field/Cards/Card/Face [186,481,124,348] #FFFFFFFF tex card back
+/Field/Cards/Card/Face [42,466,-42,346] #FFFFFFFF tex card back
+/Field/Cards/Card/Face/Art [-114,-520,-41,-393] #FFFFFFFF tex plain:10000:Compact:Normal:96:Compact:90
+/Field/Cards/Card/Face/Art [-168,-221,-88,-107] #FFFFFFFF tex plain:2511:Compact:Normal:96:Compact:86
+/Field/Cards/Card/Face/Art [-184,-511,-125,-383] #FFFFFFFF tex plain:2511:Compact:Normal:96:Compact:90
+/Field/Cards/Card/Face/Art [-42,-514,42,-394] #FFFFFFFF tex plain:32864:Compact:Normal:96:Compact:90
+/Field/Cards/Card/Face/Art [-71,76,-185,156] #FFFFFFFF tex plain:35699:Compact:Normal:96:Compact:86
+/Field/Cards/Card/Face/Art [103,-515,207,-411] #FFFFFFFF tex plain:39015:Compact:Normal:96:Compact:90
+/Field/Cards/Card/Face/Art [185,-204,71,-124] #FFFFFFFF tex plain:10000:Compact:Normal:96:Compact:86
+/Field/Cards/Card/Face/Art [30,-513,124,-400] #FFFFFFFF tex plain:35699:Compact:Normal:96:Compact:90
+/Field/Cards/Card/Face/Art [88,59,168,173] #FFFFFFFF tex plain:32864:Compact:Normal:96:Compact:86
+/Field/Cards/Card/Face/Bottom [-292,-357,-220,-355] #C8901EFF
+/Field/Cards/Card/Face/Bottom [-36,-357,36,-355] #C8901EFF
+/Field/Cards/Card/Face/Left [-292,-357,-290,-251] #C8901EFF
+/Field/Cards/Card/Face/Left [-36,-357,-34,-251] #C8901EFF
+/Field/Cards/Card/Face/Peek [-296,-361,-216,-334] #000000B2
+/Field/Cards/Card/Face/Peek [-40,-338,40,-311] #000000B2
+/Field/Cards/Card/Face/Peek/Text [-296,-361,-216,-334] #FFE699FF "Parallel Teleport" 10 Barlow-Regular
+/Field/Cards/Card/Face/Peek/Text [-40,-338,40,-311] #FFE699FF "Limit Reverse" 10 Barlow-Regular
+/Field/Cards/Card/Face/Right [-222,-357,-220,-251] #C8901EFF
+/Field/Cards/Card/Face/Right [34,-357,36,-251] #C8901EFF
+/Field/Cards/Card/Face/Star [-16,-321,16,-288] #C8901EFF tex 
+/Field/Cards/Card/Face/Star [-272,-321,-240,-288] #C8901EFF tex 
+/Field/Cards/Card/Face/Stats [-114,-520,-32,-491] #000000FF sprite  18x18
+/Field/Cards/Card/Face/Stats [-168,-221,-88,-201] #000000FF sprite  16x16
+/Field/Cards/Card/Face/Stats [-184,-511,-109,-477] #000000FF sprite  16x16
+/Field/Cards/Card/Face/Stats [-42,-514,42,-493] #000000FF sprite  18x18
+/Field/Cards/Card/Face/Stats [-71,76,-92,156] #000000FF sprite  16x16
+/Field/Cards/Card/Face/Stats [103,-515,189,-508] #000000FF sprite  18x18
+/Field/Cards/Card/Face/Stats [185,-204,164,-124] #000000FF sprite  16x16
+/Field/Cards/Card/Face/Stats [30,-513,116,-498] #000000FF sprite  18x18
+/Field/Cards/Card/Face/Stats [88,59,168,79] #000000FF sprite  16x16
+/Field/Cards/Card/Face/Stats/Text [-109,-519,-37,-492] #FFFFFFFF "?/?" 11 BarlowCondensed-Bold
+/Field/Cards/Card/Face/Stats/Text [-168,-221,-88,-201] #FFFFFFFF "L1 0/0" 11 BarlowCondensed-Bold
+/Field/Cards/Card/Face/Stats/Text [-179,-510,-114,-478] #FFFFFFFF "0/0" 11 BarlowCondensed-Bold
+/Field/Cards/Card/Face/Stats/Text [-37,-514,37,-493] #FFFFFFFF "1200/900" 11 BarlowCondensed-Bold
+/Field/Cards/Card/Face/Stats/Text [-71,76,-92,156] #FFFFFFFF "L8 2800/1200" 11 BarlowCondensed-Bold
+/Field/Cards/Card/Face/Stats/Text [108,-516,185,-507] #FFFFFFFF "1600/800" 11 BarlowCondensed-Bold
+/Field/Cards/Card/Face/Stats/Text [185,-204,164,-124] #FFFFFFFF "L10 ?/?" 11 BarlowCondensed-Bold
+/Field/Cards/Card/Face/Stats/Text [35,-513,111,-498] #FFFFFFFF "2800/1200" 11 BarlowCondensed-Bold
+/Field/Cards/Card/Face/Stats/Text [88,59,168,79] #FFFFFFFF "L3 1200/900" 11 BarlowCondensed-Bold
+/Field/Cards/Card/Face/Top [-292,-254,-220,-251] #C8901EFF
+/Field/Cards/Card/Face/Top [-36,-254,36,-251] #C8901EFF
+/Field/Cards/Card/Level [-119,-501,-84,-458] #FFFFFFFF "10" 30 BarlowCondensed-Bold
+/Field/Cards/Card/Level [-192,-495,-165,-450] #FFFFFFFF "1" 30 BarlowCondensed-Bold
+/Field/Cards/Card/Level [-45,-495,-11,-455] #FFFFFFFF "3" 30 BarlowCondensed-Bold
+/Field/Cards/Card/Level [103,-496,144,-462] #FFFFFFFF "4" 30 BarlowCondensed-Bold
+/Field/Cards/Card/Level [29,-493,66,-457] #FFFFFFFF "8" 30 BarlowCondensed-Bold
+/Field/Cards/Card/SetThisTurn [-40,-360,40,-340] #0A0A0FFF
+/Field/Cards/Card/SetThisTurn/Text [-40,-360,40,-340] #FFD980FF "set this turn" 10 Barlow-Regular
+/Field/Cards/Deck [-427,196,-341,316] #FFFFFF0F
+/Field/Cards/Deck [341,-364,427,-244] #FFFFFF0F
+/Field/Cards/Deck/Back [-427,196,-341,316] #FFFFFFFF tex card back
+/Field/Cards/Deck/Back [341,-364,427,-244] #13203AFF
+/Field/Cards/Deck/Back/Bottom [345,-360,423,-358] #C8901EFF
+/Field/Cards/Deck/Back/Left [345,-360,348,-248] #C8901EFF
+/Field/Cards/Deck/Back/Right [420,-360,423,-248] #C8901EFF
+/Field/Cards/Deck/Back/Top [345,-251,423,-248] #C8901EFF
+/Field/Cards/Deck/Count [-442,174,-326,193] #FFFFFFEB "Deck" 14 Barlow-SemiBold
+/Field/Cards/Deck/Count [326,-386,442,-367] #FFFFFFEB "Deck" 14 Barlow-SemiBold
+/Field/Cards/Deck/HintPlate [-408,172,-360,195] #0A0E16D9
+/Field/Cards/Deck/HintPlate [360,-388,408,-365] #0A0E16D9
+/Field/Cards/Deck/Number [-427,196,-341,316] #FFFFFFFF "30" 34 BarlowCondensed-Bold
+/Field/Cards/Deck/Number [341,-364,427,-244] #FFFFFFFF "30" 34 BarlowCondensed-Bold
+/Field/Cards/Extra [-427,-364,-341,-244] #FFFFFF0F
+/Field/Cards/Extra [341,196,427,316] #FFFFFF0F
+/Field/Cards/Extra/Back [-427,-364,-341,-244] #13203AFF
+/Field/Cards/Extra/Back [341,196,427,316] #FFFFFFFF tex card back
+/Field/Cards/Extra/Back/Bottom [-423,-360,-345,-358] #C8901EFF
+/Field/Cards/Extra/Back/Left [-423,-360,-420,-248] #C8901EFF
+/Field/Cards/Extra/Back/Right [-348,-360,-345,-248] #C8901EFF
+/Field/Cards/Extra/Back/Top [-423,-251,-345,-248] #C8901EFF
+/Field/Cards/Extra/Count [-442,-386,-326,-367] #FFFFFFEB "Extra" 14 Barlow-SemiBold
+/Field/Cards/Extra/Count [326,174,442,193] #FFFFFFEB "Extra" 14 Barlow-SemiBold
+/Field/Cards/Extra/HintPlate [-408,-388,-360,-365] #0A0E16D9
+/Field/Cards/Extra/HintPlate [360,172,408,195] #0A0E16D9
+/Field/Cards/Extra/Number [-427,-364,-341,-244] #FFFFFFFF "3" 34 BarlowCondensed-Bold
+/Field/Cards/Extra/Number [341,196,427,316] #FFFFFFFF "3" 34 BarlowCondensed-Bold
+/Field/Cards/GY [-427,56,-341,176] #FFFFFF0F
+/Field/Cards/GY [341,-224,427,-104] #FFFFFF0F
+/Field/Cards/GY/Card [-427,56,-341,176] #FF5A5AFF
+/Field/Cards/GY/Card [341,-224,427,-104] #4FA3FFFF
+/Field/Cards/GY/Card/Face/Art [-424,59,-344,173] #FFFFFFFF tex plain:39015:Compact:Normal:96:Compact:86
+/Field/Cards/GY/Card/Face/Art [344,-221,424,-107] #FFFFFFFF tex plain:39015:Compact:Normal:96:Compact:86
+/Field/Cards/GY/Card/Face/Stats [-424,59,-344,79] #000000FF sprite  16x16
+/Field/Cards/GY/Card/Face/Stats [344,-221,424,-201] #000000FF sprite  16x16
+/Field/Cards/GY/Card/Face/Stats/Text [-424,59,-344,79] #FFFFFFFF "L4 1600/800" 11 BarlowCondensed-Bold
+/Field/Cards/GY/Card/Face/Stats/Text [344,-221,424,-201] #FFFFFFFF "L4 1600/800" 11 BarlowCondensed-Bold
+/Field/Cards/GY/Count [-442,34,-326,53] #FFFFFFEB "GY" 14 Barlow-SemiBold
+/Field/Cards/GY/Count [326,-246,442,-227] #FFFFFFEB "GY" 14 Barlow-SemiBold
+/Field/Cards/GY/HintPlate [-400,32,-368,55] #0A0E16D9
+/Field/Cards/GY/HintPlate [368,-248,400,-225] #0A0E16D9
+/Field/Cards/GY/Number [-427,56,-341,176] #FFFFFFFF "3" 34 BarlowCondensed-Bold
+/Field/Cards/GY/Number [341,-224,427,-104] #FFFFFFFF "3" 34 BarlowCondensed-Bold
+/Field/PhaseButton/Core [514,-80,626,32] #080F24FF tex 
+/Field/PhaseButton/InnerRing [511,-83,629,35] #FFFFFF59 tex 
+/Field/PhaseButton/Label [502,-92,638,44] #FFFFFFFF "<size=18>Turn 6</size>\n<b>Main 1</b>" 20 Barlow-Regular
+/Field/PhaseButton/Ring [502,-92,638,44] #3D7FE0FF tex 
+/Field/Plate0/Deck [-888,-491,-656,-461] #E6F1FFFF "Your deck" 18 Barlow-SemiBold
+/Field/Plate0/DeckIcon/Back/Card [-924,-500,-894,-452] #133EAFFF
+/Field/Plate0/DeckIcon/Back/Left [-918,-487,-923,-470] #75EFFFFF
+/Field/Plate0/DeckIcon/Back/Top [-923,-471,-910,-467] #75EFFFFF
+/Field/Plate0/DeckIcon/Front/Card [-931,-494,-887,-459] #061B45FF
+/Field/Plate0/DeckIcon/Front/Edge [-901,-467,-901,-486] #75EFFFFF
+/Field/Plate0/DeckIcon/Front/Edge [-902,-485,-915,-485] #75EFFFFF
+/Field/Plate0/DeckIcon/Front/Edge [-913,-467,-900,-467] #75EFFFFF
+/Field/Plate0/DeckIcon/Front/Edge [-914,-485,-914,-466] #75EFFFFF
+/Field/Plate0/DeckIcon/Front/Mark [-931,-494,-887,-459] #75EFFFFF
+/Field/Plate0/FlareFoot/Core [-580,-488,-574,-398] #FFFFFFFF
+/Field/Plate0/FlareFoot/Cross [-580,-488,-574,-398] #FFF9F0AB
+/Field/Plate0/FlareFoot/Streak [-580,-488,-574,-398] #FFF9F0AB
+/Field/Plate0/FlareTop/Core [-950,-259,-942,-180] #FFFFFFFF
+/Field/Plate0/FlareTop/Cross [-950,-259,-942,-180] #FFF9F0AB
+/Field/Plate0/FlareTop/Streak [-950,-259,-942,-180] #FFF9F0AB
+/Field/Plate0/FrameFront [-960,-519,-560,-119] #FFFFFFFF tex duel frame blue-front
+/Field/Plate0/FrameRear [-960,-519,-560,-119] #FFFFFFFF tex duel frame blue-rear
+/Field/Plate0/LP [-879,-450,-629,-380] #FFFFFFFF "8000" 57 BarlowCondensed-Bold
+/Field/Plate0/LPTag [-922,-437,-862,-399] #75EFFFFF "LP" 26 BarlowCondensed-Bold
+/Field/Plate0/Name [-924,-392,-760,-346] #FFFFFFFF "You" 34 BarlowCondensed-Bold
+/Field/Plate0/PortraitClip [-960,-519,-560,-119] #FFFFFFFF
+/Field/Plate0/SeamLine/Line [-924,-320,-805,-330] #FFF9FDFF
+/Field/Plate0/Segment0 [-927,-458,-885,-445] #232E45FF
+/Field/Plate0/Segment0/Fill [-927,-458,-885,-445] #FFFFFFFF
+/Field/Plate0/Segment0/Trail [-927,-458,-885,-445] #FAFFFCEB
+/Field/Plate0/Segment1 [-888,-458,-846,-445] #232E45FF
+/Field/Plate0/Segment1/Fill [-888,-458,-846,-445] #FFFFFFFF
+/Field/Plate0/Segment1/Trail [-888,-458,-846,-445] #FAFFFCEB
+/Field/Plate0/Segment2 [-849,-458,-807,-445] #232E45FF
+/Field/Plate0/Segment2/Fill [-849,-458,-807,-445] #FFFFFFFF
+/Field/Plate0/Segment2/Trail [-849,-458,-807,-445] #FAFFFCEB
+/Field/Plate0/Segment3 [-810,-458,-768,-445] #232E45FF
+/Field/Plate0/Segment3/Fill [-810,-458,-768,-445] #FFFFFFFF
+/Field/Plate0/Segment3/Trail [-810,-458,-768,-445] #FAFFFCEB
+/Field/Plate0/Segment4 [-771,-458,-729,-445] #232E45FF
+/Field/Plate0/Segment4/Fill [-771,-458,-729,-445] #FFFFFFFF
+/Field/Plate0/Segment4/Trail [-771,-458,-729,-445] #FAFFFCEB
+/Field/Plate0/Segment5 [-732,-458,-690,-445] #232E45FF
+/Field/Plate0/Segment5/Fill [-732,-458,-690,-445] #FFFFFFFF
+/Field/Plate0/Segment5/Trail [-732,-458,-690,-445] #FAFFFCEB
+/Field/Plate0/Segment6 [-693,-458,-651,-445] #232E45FF
+/Field/Plate0/Segment6/Fill [-693,-458,-651,-445] #FFFFFFFF
+/Field/Plate0/Segment6/Trail [-693,-458,-651,-445] #FAFFFCEB
+/Field/Plate0/Segment7 [-654,-458,-612,-445] #232E45FF
+/Field/Plate0/Segment7/Fill [-654,-458,-612,-445] #FFFFFFFF
+/Field/Plate0/Segment7/Trail [-654,-458,-612,-445] #FAFFFCEB
+/Field/Plate0/TurnTag/Back [-756,-387,-600,-361] #FFFFFFFF
+/Field/Plate0/TurnTag/Label [-738,-387,-634,-361] #06101CFF "YOUR TURN" 20 BarlowCondensed-Bold
+/Field/Plate0/TurnTag/Tick [-756,-387,-600,-361] #22CAFFFF
+/Field/Plate1/Deck [-888,99,-656,129] #E6F1FFFF a0.80 "Their deck" 18 Barlow-SemiBold
+/Field/Plate1/DeckIcon/Back/Card [-924,90,-894,138] #930627FF a0.80
+/Field/Plate1/DeckIcon/Back/Left [-918,103,-923,120] #FF9294FF a0.80
+/Field/Plate1/DeckIcon/Back/Top [-923,119,-910,123] #FF9294FF a0.80
+/Field/Plate1/DeckIcon/Front/Card [-931,96,-887,131] #280919FF a0.80
+/Field/Plate1/DeckIcon/Front/Edge [-901,123,-901,104] #FF9294FF a0.80
+/Field/Plate1/DeckIcon/Front/Edge [-902,105,-915,105] #FF9294FF a0.80
+/Field/Plate1/DeckIcon/Front/Edge [-913,123,-900,123] #FF9294FF a0.80
+/Field/Plate1/DeckIcon/Front/Edge [-914,105,-914,124] #FF9294FF a0.80
+/Field/Plate1/DeckIcon/Front/Mark [-931,96,-887,131] #FF9294FF a0.80
+/Field/Plate1/FlareFoot/Core [-578,126,-576,168] #FFFFFFFF a0.80
+/Field/Plate1/FlareFoot/Cross [-578,126,-576,168] #FFF9F0AB a0.80
+/Field/Plate1/FlareFoot/Streak [-578,126,-576,168] #FFF9F0AB a0.80
+/Field/Plate1/FlareTop/Core [-948,352,-944,389] #FFFFFFFF a0.80
+/Field/Plate1/FlareTop/Cross [-948,352,-944,389] #FFF9F0AB a0.80
+/Field/Plate1/FlareTop/Streak [-948,352,-944,389] #FFF9F0AB a0.80
+/Field/Plate1/FrameFront [-960,71,-560,471] #FFFFFFFF a0.80 tex duel frame red-front
+/Field/Plate1/FrameRear [-960,71,-560,471] #FFFFFFFF a0.80 tex duel frame red-rear
+/Field/Plate1/LP [-879,140,-629,210] #FFFFFFFF a0.80 "8000" 57 BarlowCondensed-Bold
+/Field/Plate1/LPTag [-922,153,-862,191] #FF9294FF a0.80 "LP" 26 BarlowCondensed-Bold
+/Field/Plate1/Name [-924,198,-633,244] #FFFFFFFF a0.80 "Mika" 34 BarlowCondensed-Bold
+/Field/Plate1/PortraitClip [-960,71,-560,471] #FFFFFFFF a0.80
+/Field/Plate1/Segment0 [-927,132,-885,145] #232E45FF a0.80
+/Field/Plate1/Segment0/Fill [-927,132,-885,145] #FFFFFFFF a0.80
+/Field/Plate1/Segment0/Trail [-927,132,-885,145] #FAFFFCEB a0.80
+/Field/Plate1/Segment1 [-888,132,-846,145] #232E45FF a0.80
+/Field/Plate1/Segment1/Fill [-888,132,-846,145] #FFFFFFFF a0.80
+/Field/Plate1/Segment1/Trail [-888,132,-846,145] #FAFFFCEB a0.80
+/Field/Plate1/Segment2 [-849,132,-807,145] #232E45FF a0.80
+/Field/Plate1/Segment2/Fill [-849,132,-807,145] #FFFFFFFF a0.80
+/Field/Plate1/Segment2/Trail [-849,132,-807,145] #FAFFFCEB a0.80
+/Field/Plate1/Segment3 [-810,132,-768,145] #232E45FF a0.80
+/Field/Plate1/Segment3/Fill [-810,132,-768,145] #FFFFFFFF a0.80
+/Field/Plate1/Segment3/Trail [-810,132,-768,145] #FAFFFCEB a0.80
+/Field/Plate1/Segment4 [-771,132,-729,145] #232E45FF a0.80
+/Field/Plate1/Segment4/Fill [-771,132,-729,145] #FFFFFFFF a0.80
+/Field/Plate1/Segment4/Trail [-771,132,-729,145] #FAFFFCEB a0.80
+/Field/Plate1/Segment5 [-732,132,-690,145] #232E45FF a0.80
+/Field/Plate1/Segment5/Fill [-732,132,-690,145] #FFFFFFFF a0.80
+/Field/Plate1/Segment5/Trail [-732,132,-690,145] #FAFFFCEB a0.80
+/Field/Plate1/Segment6 [-693,132,-651,145] #232E45FF a0.80
+/Field/Plate1/Segment6/Fill [-693,132,-651,145] #FFFFFFFF a0.80
+/Field/Plate1/Segment6/Trail [-693,132,-651,145] #FAFFFCEB a0.80
+/Field/Plate1/Segment7 [-654,132,-612,145] #232E45FF a0.80
+/Field/Plate1/Segment7/Fill [-654,132,-612,145] #FFFFFFFF a0.80
+/Field/Plate1/Segment7/Trail [-654,132,-612,145] #FAFFFCEB a0.80
+/Field/Playmat/Half0 [-960,-592,960,-24] #FFFFFFFF tex 
+/Field/Playmat/Half1 [-960,-24,960,543] #FFFFFFFF tex 
+/Field/Playmat/Seam [-960,-26,960,-23] #8C96A873
+/Field/Responses [443,-340,593,-280] #0F1421E6
+/Field/Responses/Help [445,-337,591,-311] #C7D1E6FF "asks when they play" 14 Barlow-SemiBold
+/Field/Responses/Mode [445,-309,591,-283] #FFFFFFFF (41 letters, 20aaf901) 16 Barlow-Regular
+/Field/Waiting [420,-366,640,-342] #D9E0F2FF "" 16 Barlow-Italic
+/Field/Zone/Depth [-169,-222,-87,-106] #03050D38
+/Field/Zone/Depth [-169,-362,-87,-246] #03050D38
+/Field/Zone/Depth [-169,-82,-87,34] #03050D38
+/Field/Zone/Depth [-169,198,-87,314] #03050D38
+/Field/Zone/Depth [-169,58,-87,174] #03050D38
+/Field/Zone/Depth [-297,-222,-215,-106] #03050D38
+/Field/Zone/Depth [-297,-362,-215,-246] #03050D38
+/Field/Zone/Depth [-297,198,-215,314] #03050D38
+/Field/Zone/Depth [-297,58,-215,174] #03050D38
+/Field/Zone/Depth [-41,-222,41,-106] #03050D38
+/Field/Zone/Depth [-41,-362,41,-246] #03050D38
+/Field/Zone/Depth [-41,198,41,314] #03050D38
+/Field/Zone/Depth [-41,58,41,174] #03050D38
+/Field/Zone/Depth [-425,-222,-343,-106] #03050D38
+/Field/Zone/Depth [215,-222,297,-106] #03050D38
+/Field/Zone/Depth [215,-362,297,-246] #03050D38
+/Field/Zone/Depth [215,198,297,314] #03050D38
+/Field/Zone/Depth [215,58,297,174] #03050D38
+/Field/Zone/Depth [343,58,425,174] #03050D38
+/Field/Zone/Depth [87,-222,169,-106] #03050D38
+/Field/Zone/Depth [87,-362,169,-246] #03050D38
+/Field/Zone/Depth [87,-82,169,34] #03050D38
+/Field/Zone/Depth [87,198,169,314] #03050D38
+/Field/Zone/Depth [87,58,169,174] #03050D38
+/Field/Zone/Frame [-171,-224,-85,-104] #8C96A8CC sprite  96x96
+/Field/Zone/Frame [-171,-364,-85,-244] #8C96A8CC sprite  96x96
+/Field/Zone/Frame [-171,-84,-85,36] #B899FFFF sprite  96x96
+/Field/Zone/Frame [-171,196,-85,316] #8C96A8CC sprite  96x96
+/Field/Zone/Frame [-171,56,-85,176] #8C96A8CC sprite  96x96
+/Field/Zone/Frame [-299,-224,-213,-104] #8C96A8CC sprite  96x96
+/Field/Zone/Frame [-299,-364,-213,-244] #8C96A8CC sprite  96x96
+/Field/Zone/Frame [-299,196,-213,316] #8C96A8CC sprite  96x96
+/Field/Zone/Frame [-299,56,-213,176] #8C96A8CC sprite  96x96
+/Field/Zone/Frame [-427,-224,-341,-104] #8C96A8CC sprite  96x96
+/Field/Zone/Frame [-43,-224,43,-104] #8C96A8CC sprite  96x96
+/Field/Zone/Frame [-43,-364,43,-244] #8C96A8CC sprite  96x96
+/Field/Zone/Frame [-43,196,43,316] #8C96A8CC sprite  96x96
+/Field/Zone/Frame [-43,56,43,176] #8C96A8CC sprite  96x96
+/Field/Zone/Frame [213,-224,299,-104] #8C96A8CC sprite  96x96
+/Field/Zone/Frame [213,-364,299,-244] #8C96A8CC sprite  96x96
+/Field/Zone/Frame [213,196,299,316] #8C96A8CC sprite  96x96
+/Field/Zone/Frame [213,56,299,176] #8C96A8CC sprite  96x96
+/Field/Zone/Frame [341,56,427,176] #8C96A8CC sprite  96x96
+/Field/Zone/Frame [85,-224,171,-104] #8C96A8CC sprite  96x96
+/Field/Zone/Frame [85,-364,171,-244] #8C96A8CC sprite  96x96
+/Field/Zone/Frame [85,-84,171,36] #B899FFFF sprite  96x96
+/Field/Zone/Frame [85,196,171,316] #8C96A8CC sprite  96x96
+/Field/Zone/Frame [85,56,171,176] #8C96A8CC sprite  96x96
+/Field/Zone/Mark [-153,-49,-103,1] #FFFFFF5C tex 
+/Field/Zone/Mark [-409,-189,-359,-139] #FFFFFF4C tex 
+/Field/Zone/Mark [103,-49,153,1] #FFFFFF5C tex 
+/Field/Zone/Mark [359,91,409,141] #FFFFFF4C tex 
+/Field/Zone/Pane [-171,-224,-85,-104] #8C96A817 sprite  96x96
+/Field/Zone/Pane [-171,-364,-85,-244] #8C96A817 sprite  96x96
+/Field/Zone/Pane [-171,-84,-85,36] #B899FF25 sprite  96x96
+/Field/Zone/Pane [-171,196,-85,316] #8C96A817 sprite  96x96
+/Field/Zone/Pane [-171,56,-85,176] #8C96A817 sprite  96x96
+/Field/Zone/Pane [-299,-224,-213,-104] #8C96A817 sprite  96x96
+/Field/Zone/Pane [-299,-364,-213,-244] #8C96A817 sprite  96x96
+/Field/Zone/Pane [-299,196,-213,316] #8C96A817 sprite  96x96
+/Field/Zone/Pane [-299,56,-213,176] #8C96A817 sprite  96x96
+/Field/Zone/Pane [-427,-224,-341,-104] #8C96A817 sprite  96x96
+/Field/Zone/Pane [-43,-224,43,-104] #8C96A817 sprite  96x96
+/Field/Zone/Pane [-43,-364,43,-244] #8C96A817 sprite  96x96
+/Field/Zone/Pane [-43,196,43,316] #8C96A817 sprite  96x96
+/Field/Zone/Pane [-43,56,43,176] #8C96A817 sprite  96x96
+/Field/Zone/Pane [213,-224,299,-104] #8C96A817 sprite  96x96
+/Field/Zone/Pane [213,-364,299,-244] #8C96A817 sprite  96x96
+/Field/Zone/Pane [213,196,299,316] #8C96A817 sprite  96x96
+/Field/Zone/Pane [213,56,299,176] #8C96A817 sprite  96x96
+/Field/Zone/Pane [341,56,427,176] #8C96A817 sprite  96x96
+/Field/Zone/Pane [85,-224,171,-104] #8C96A817 sprite  96x96
+/Field/Zone/Pane [85,-364,171,-244] #8C96A817 sprite  96x96
+/Field/Zone/Pane [85,-84,171,36] #B899FF25 sprite  96x96
+/Field/Zone/Pane [85,196,171,316] #8C96A817 sprite  96x96
+/Field/Zone/Pane [85,56,171,176] #8C96A817 sprite  96x96
+/Header/Buttons/ [842,497,888,535] #384052FF
+/Header/Buttons/ [898,497,944,535] #384052FF
+/Header/Buttons//Gear [909,504,933,528] #FFFFFFFF tex 
+/Header/Buttons//Label [842,497,888,535] #FFFFFFFF "" 20 BarlowCondensed-SemiBold
+/Header/Buttons//Label [898,497,944,535] #FFFFFFFF "" 20 BarlowCondensed-SemiBold
+/Header/Buttons//List [853,504,877,528] #FFFFFFFF tex 
+/Header/Menu [-948,497,-902,535] #384052FF
+/Header/Menu/Icon [-937,504,-913,528] #FFFFFFFF tex 
+/Header/Menu/Label [-948,497,-902,535] #FFFFFFFF "" 20 BarlowCondensed-SemiBold
+/Header/Title [-890,496,-370,536] #E8ECF4FF "Free Duel" 16 Barlow-Regular
+== developer
+/Background [-960,-540,960,540] #14171FFF
+/Field/Cards/Banished [-824,56,-738,176] #FFFFFF0F
+/Field/Cards/Banished [200,-224,286,-104] #FFFFFF0F
+/Field/Cards/Banished/Card [-824,56,-738,176] #FF5A5AFF
+/Field/Cards/Banished/Card [200,-224,286,-104] #4FA3FFFF
+/Field/Cards/Banished/Card/Face/Art [-821,59,-741,173] #FFFFFFFF tex plain:39015:Compact:Normal:96:Compact:86
+/Field/Cards/Banished/Card/Face/Art [203,-221,283,-107] #FFFFFFFF tex plain:39015:Compact:Normal:96:Compact:86
+/Field/Cards/Banished/Card/Face/Stats [-821,59,-741,79] #000000FF sprite  16x16
+/Field/Cards/Banished/Card/Face/Stats [203,-221,283,-201] #000000FF sprite  16x16
+/Field/Cards/Banished/Card/Face/Stats/Text [-821,59,-741,79] #FFFFFFFF "L4 1600/800" 11 BarlowCondensed-Bold
+/Field/Cards/Banished/Card/Face/Stats/Text [203,-221,283,-201] #FFFFFFFF "L4 1600/800" 11 BarlowCondensed-Bold
+/Field/Cards/Banished/Count [-839,34,-723,53] #FFFFFFEB "Banished" 14 Barlow-SemiBold
+/Field/Cards/Banished/Count [185,-246,301,-227] #FFFFFFEB "Banished" 14 Barlow-SemiBold
+/Field/Cards/Banished/HintPlate [-818,32,-743,55] #0A0E16D9
+/Field/Cards/Banished/HintPlate [206,-248,281,-225] #0A0E16D9
+/Field/Cards/Banished/Number [-824,56,-738,176] #FFFFFFFF "2" 34 BarlowCondensed-Bold
+/Field/Cards/Banished/Number [200,-224,286,-104] #FFFFFFFF "2" 34 BarlowCondensed-Bold
+/Field/Cards/Card [-152,475,-231,341] #FF5A5AFF
+/Field/Cards/Card [-169,-517,-59,-409] #4FA3FFFF
+/Field/Cards/Card [-224,469,-314,343] #FF5A5AFF
+/Field/Cards/Card [-242,-515,-141,-398] #4FA3FFFF
+/Field/Cards/Card [-296,467,-397,349] #FF5A5AFF
+/Field/Cards/Card [-312,-364,-226,-244] #4FA3FFFF
+/Field/Cards/Card [-314,-517,-224,-391] #4FA3FFFF
+/Field/Cards/Card [-368,469,-479,360] #FF5A5AFF
+/Field/Cards/Card [-386,-523,-307,-390] #4FA3FFFF
+/Field/Cards/Card [-440,-224,-354,-104] #4FA3FFFF
+/Field/Cards/Card [-457,-517,-390,-377] #FFC940FF
+/Field/Cards/Card [-457,159,-337,73] #FF5A5AFF
+/Field/Cards/Card [-568,-364,-482,-244] #4FA3FFFF
+/Field/Cards/Card [-81,-207,-201,-121] #4FA3FFFF
+/Field/Cards/Card [-81,484,-147,345] #FF5A5AFF
+/Field/Cards/Card [-98,176,-184,56] #FF5A5AFF
+/Field/Cards/Card [-98,316,-184,196] #FF5A5AFF
+/Field/Cards/Card/Face [-101,313,-181,199] #FFFFFFFF tex card back
+/Field/Cards/Card/Face [-155,471,-228,344] #FFFFFFFF tex card back
+/Field/Cards/Card/Face [-227,466,-311,346] #FFFFFFFF tex card back
+/Field/Cards/Card/Face [-299,464,-393,352] #FFFFFFFF tex card back
+/Field/Cards/Card/Face [-309,-361,-229,-247] #13203AFF
+/Field/Cards/Card/Face [-372,466,-475,363] #FFFFFFFF tex card back
+/Field/Cards/Card/Face [-565,-361,-485,-247] #13203AFF
+/Field/Cards/Card/Face [-83,481,-145,348] #FFFFFFFF tex card back
+/Field/Cards/Card/Face/Art [-166,-515,-62,-411] #FFFFFFFF tex plain:39015:Compact:Normal:96:Compact:90
+/Field/Cards/Card/Face/Art [-181,59,-101,173] #FFFFFFFF tex plain:32864:Compact:Normal:96:Compact:86
+/Field/Cards/Card/Face/Art [-238,-513,-144,-400] #FFFFFFFF tex plain:35699:Compact:Normal:96:Compact:90
+/Field/Cards/Card/Face/Art [-311,-514,-227,-394] #FFFFFFFF tex plain:32864:Compact:Normal:96:Compact:90
+/Field/Cards/Card/Face/Art [-340,76,-454,156] #FFFFFFFF tex plain:35699:Compact:Normal:96:Compact:86
+/Field/Cards/Card/Face/Art [-383,-520,-310,-393] #FFFFFFFF tex plain:10000:Compact:Normal:96:Compact:90
+/Field/Cards/Card/Face/Art [-437,-221,-357,-107] #FFFFFFFF tex plain:2511:Compact:Normal:96:Compact:86
+/Field/Cards/Card/Face/Art [-453,-511,-394,-383] #FFFFFFFF tex plain:2511:Compact:Normal:96:Compact:90
+/Field/Cards/Card/Face/Art [-84,-204,-198,-124] #FFFFFFFF tex plain:10000:Compact:Normal:96:Compact:86
+/Field/Cards/Card/Face/Bottom [-305,-357,-233,-355] #C8901EFF
+/Field/Cards/Card/Face/Bottom [-561,-357,-489,-355] #C8901EFF
+/Field/Cards/Card/Face/Left [-305,-357,-302,-251] #C8901EFF
+/Field/Cards/Card/Face/Left [-561,-357,-558,-251] #C8901EFF
+/Field/Cards/Card/Face/Peek [-309,-338,-229,-311] #000000B2
+/Field/Cards/Card/Face/Peek [-565,-361,-485,-334] #000000B2
+/Field/Cards/Card/Face/Peek/Text [-309,-338,-229,-311] #FFE699FF "Limit Reverse" 10 Barlow-Regular
+/Field/Cards/Card/Face/Peek/Text [-565,-361,-485,-334] #FFE699FF "Parallel Teleport" 10 Barlow-Regular
+/Field/Cards/Card/Face/Right [-235,-357,-233,-251] #C8901EFF
+/Field/Cards/Card/Face/Right [-491,-357,-489,-251] #C8901EFF
+/Field/Cards/Card/Face/Star [-285,-321,-253,-288] #C8901EFF tex 
+/Field/Cards/Card/Face/Star [-541,-321,-509,-288] #C8901EFF tex 
+/Field/Cards/Card/Face/Stats [-166,-515,-79,-508] #000000FF sprite  18x18
+/Field/Cards/Card/Face/Stats [-181,59,-101,79] #000000FF sprite  16x16
+/Field/Cards/Card/Face/Stats [-238,-513,-153,-498] #000000FF sprite  18x18
+/Field/Cards/Card/Face/Stats [-311,-514,-227,-493] #000000FF sprite  18x18
+/Field/Cards/Card/Face/Stats [-340,76,-360,156] #000000FF sprite  16x16
+/Field/Cards/Card/Face/Stats [-383,-520,-301,-491] #000000FF sprite  18x18
+/Field/Cards/Card/Face/Stats [-437,-221,-357,-201] #000000FF sprite  16x16
+/Field/Cards/Card/Face/Stats [-453,-511,-378,-477] #000000FF sprite  16x16
+/Field/Cards/Card/Face/Stats [-84,-204,-104,-124] #000000FF sprite  16x16
+/Field/Cards/Card/Face/Stats/Text [-161,-516,-84,-507] #FFFFFFFF "1600/800" 11 BarlowCondensed-Bold
+/Field/Cards/Card/Face/Stats/Text [-181,59,-101,79] #FFFFFFFF "L3 1200/900" 11 BarlowCondensed-Bold
+/Field/Cards/Card/Face/Stats/Text [-233,-513,-158,-498] #FFFFFFFF "2800/1200" 11 BarlowCondensed-Bold
+/Field/Cards/Card/Face/Stats/Text [-306,-514,-232,-493] #FFFFFFFF "1200/900" 11 BarlowCondensed-Bold
+/Field/Cards/Card/Face/Stats/Text [-340,76,-360,156] #FFFFFFFF "L8 2800/1200" 11 BarlowCondensed-Bold
+/Field/Cards/Card/Face/Stats/Text [-378,-519,-306,-492] #FFFFFFFF "?/?" 11 BarlowCondensed-Bold
+/Field/Cards/Card/Face/Stats/Text [-437,-221,-357,-201] #FFFFFFFF "L1 0/0" 11 BarlowCondensed-Bold
+/Field/Cards/Card/Face/Stats/Text [-448,-510,-383,-478] #FFFFFFFF "0/0" 11 BarlowCondensed-Bold
+/Field/Cards/Card/Face/Stats/Text [-84,-204,-104,-124] #FFFFFFFF "L10 ?/?" 11 BarlowCondensed-Bold
+/Field/Cards/Card/Face/Top [-305,-254,-233,-251] #C8901EFF
+/Field/Cards/Card/Face/Top [-561,-254,-489,-251] #C8901EFF
+/Field/Cards/Card/Level [-165,-496,-125,-462] #FFFFFFFF "4" 30 BarlowCondensed-Bold
+/Field/Cards/Card/Level [-240,-493,-202,-457] #FFFFFFFF "8" 30 BarlowCondensed-Bold
+/Field/Cards/Card/Level [-314,-495,-280,-455] #FFFFFFFF "3" 30 BarlowCondensed-Bold
+/Field/Cards/Card/Level [-387,-501,-353,-458] #FFFFFFFF "10" 30 BarlowCondensed-Bold
+/Field/Cards/Card/Level [-461,-495,-434,-450] #FFFFFFFF "1" 30 BarlowCondensed-Bold
+/Field/Cards/Card/SetThisTurn [-308,-360,-229,-340] #0A0A0FFF
+/Field/Cards/Card/SetThisTurn/Text [-308,-360,-229,-340] #FFD980FF "set this turn" 10 Barlow-Regular
+/Field/Cards/Deck [-696,196,-610,316] #FFFFFF0F
+/Field/Cards/Deck [72,-364,158,-244] #FFFFFF0F
+/Field/Cards/Deck/Back [-696,196,-610,316] #FFFFFFFF tex card back
+/Field/Cards/Deck/Back [72,-364,158,-244] #13203AFF
+/Field/Cards/Deck/Back/Bottom [76,-360,154,-358] #C8901EFF
+/Field/Cards/Deck/Back/Left [76,-360,79,-248] #C8901EFF
+/Field/Cards/Deck/Back/Right [152,-360,154,-248] #C8901EFF
+/Field/Cards/Deck/Back/Top [76,-251,154,-248] #C8901EFF
+/Field/Cards/Deck/Count [-711,174,-595,193] #FFFFFFEB "Deck" 14 Barlow-SemiBold
+/Field/Cards/Deck/Count [57,-386,173,-367] #FFFFFFEB "Deck" 14 Barlow-SemiBold
+/Field/Cards/Deck/HintPlate [-676,172,-629,195] #0A0E16D9
+/Field/Cards/Deck/HintPlate [92,-388,139,-365] #0A0E16D9
+/Field/Cards/Deck/Number [-696,196,-610,316] #FFFFFFFF "30" 34 BarlowCondensed-Bold
+/Field/Cards/Deck/Number [72,-364,158,-244] #FFFFFFFF "30" 34 BarlowCondensed-Bold
+/Field/Cards/Extra [-696,-364,-610,-244] #FFFFFF0F
+/Field/Cards/Extra [72,196,158,316] #FFFFFF0F
+/Field/Cards/Extra/Back [-696,-364,-610,-244] #13203AFF
+/Field/Cards/Extra/Back [72,196,158,316] #FFFFFFFF tex card back
+/Field/Cards/Extra/Back/Bottom [-692,-360,-614,-358] #C8901EFF
+/Field/Cards/Extra/Back/Left [-692,-360,-689,-248] #C8901EFF
+/Field/Cards/Extra/Back/Right [-616,-360,-614,-248] #C8901EFF
+/Field/Cards/Extra/Back/Top [-692,-251,-614,-248] #C8901EFF
+/Field/Cards/Extra/Count [-711,-386,-595,-367] #FFFFFFEB "Extra" 14 Barlow-SemiBold
+/Field/Cards/Extra/Count [57,174,173,193] #FFFFFFEB "Extra" 14 Barlow-SemiBold
+/Field/Cards/Extra/HintPlate [-677,-388,-629,-365] #0A0E16D9
+/Field/Cards/Extra/HintPlate [91,172,139,195] #0A0E16D9
+/Field/Cards/Extra/Number [-696,-364,-610,-244] #FFFFFFFF "3" 34 BarlowCondensed-Bold
+/Field/Cards/Extra/Number [72,196,158,316] #FFFFFFFF "3" 34 BarlowCondensed-Bold
+/Field/Cards/GY [-696,56,-610,176] #FFFFFF0F
+/Field/Cards/GY [72,-224,158,-104] #FFFFFF0F
+/Field/Cards/GY/Card [-696,56,-610,176] #FF5A5AFF
+/Field/Cards/GY/Card [72,-224,158,-104] #4FA3FFFF
+/Field/Cards/GY/Card/Face/Art [-693,59,-613,173] #FFFFFFFF tex plain:39015:Compact:Normal:96:Compact:86
+/Field/Cards/GY/Card/Face/Art [75,-221,155,-107] #FFFFFFFF tex plain:39015:Compact:Normal:96:Compact:86
+/Field/Cards/GY/Card/Face/Stats [-693,59,-613,79] #000000FF sprite  16x16
+/Field/Cards/GY/Card/Face/Stats [75,-221,155,-201] #000000FF sprite  16x16
+/Field/Cards/GY/Card/Face/Stats/Text [-693,59,-613,79] #FFFFFFFF "L4 1600/800" 11 BarlowCondensed-Bold
+/Field/Cards/GY/Card/Face/Stats/Text [75,-221,155,-201] #FFFFFFFF "L4 1600/800" 11 BarlowCondensed-Bold
+/Field/Cards/GY/Count [-711,34,-595,53] #FFFFFFEB "GY" 14 Barlow-SemiBold
+/Field/Cards/GY/Count [57,-246,173,-227] #FFFFFFEB "GY" 14 Barlow-SemiBold
+/Field/Cards/GY/HintPlate [-669,32,-636,55] #0A0E16D9
+/Field/Cards/GY/HintPlate [99,-248,132,-225] #0A0E16D9
+/Field/Cards/GY/Number [-696,56,-610,176] #FFFFFFFF "3" 34 BarlowCondensed-Bold
+/Field/Cards/GY/Number [72,-224,158,-104] #FFFFFFFF "3" 34 BarlowCondensed-Bold
+/Field/PhaseButton/Core [245,-80,357,32] #080F24FF tex 
+/Field/PhaseButton/InnerRing [242,-83,360,35] #FFFFFF59 tex 
+/Field/PhaseButton/Label [233,-92,369,44] #FFFFFFFF "<size=18>Turn 6</size>\n<b>Main 1</b>" 20 Barlow-Regular
+/Field/PhaseButton/Ring [233,-92,369,44] #3D7FE0FF tex 
+/Field/Plate0/Deck [-917,-388,-777,-366] #E6F1FFFF "Your deck" 24 Barlow-SemiBold
+/Field/Plate0/DeckIcon/Back/Card [-938,-393,-920,-364] #133EAFFF
+/Field/Plate0/DeckIcon/Back/Left [-935,-385,-938,-375] #75EFFFFF
+/Field/Plate0/DeckIcon/Back/Top [-937,-375,-930,-373] #75EFFFFF
+/Field/Plate0/DeckIcon/Front/Card [-943,-389,-916,-368] #061B45FF
+/Field/Plate0/DeckIcon/Front/Edge [-924,-373,-925,-384] #75EFFFFF
+/Field/Plate0/DeckIcon/Front/Edge [-925,-384,-933,-384] #75EFFFFF
+/Field/Plate0/DeckIcon/Front/Edge [-932,-373,-924,-373] #75EFFFFF
+/Field/Plate0/DeckIcon/Front/Edge [-932,-384,-932,-372] #75EFFFFF
+/Field/Plate0/DeckIcon/Front/Mark [-943,-389,-916,-368] #75EFFFFF
+/Field/Plate0/FlareFoot/Core [-732,-386,-728,-332] #FFFFFFFF
+/Field/Plate0/FlareFoot/Cross [-732,-386,-728,-332] #FFF9F0AB
+/Field/Plate0/FlareFoot/Streak [-732,-386,-728,-332] #FFF9F0AB
+/Field/Plate0/FlareTop/Core [-954,-248,-949,-201] #FFFFFFFF
+/Field/Plate0/FlareTop/Cross [-954,-248,-949,-201] #FFF9F0AB
+/Field/Plate0/FlareTop/Streak [-954,-248,-949,-201] #FFF9F0AB
+/Field/Plate0/FrameFront [-960,-404,-720,-164] #FFFFFFFF tex duel frame blue-front
+/Field/Plate0/FrameRear [-960,-404,-720,-164] #FFFFFFFF tex duel frame blue-rear
+/Field/Plate0/LP [-911,-362,-761,-320] #FFFFFFFF "8000" 57 BarlowCondensed-Bold
+/Field/Plate0/LPTag [-937,-355,-901,-332] #75EFFFFF "LP" 26 BarlowCondensed-Bold
+/Field/Plate0/Name [-938,-328,-840,-300] #FFFFFFFF "You" 34 BarlowCondensed-Bold
+/Field/Plate0/PortraitClip [-960,-404,-720,-164] #FFFFFFFF
+/Field/Plate0/SeamLine/Line [-938,-285,-867,-290] #FFF9FDFF
+/Field/Plate0/Segment0 [-940,-368,-915,-360] #232E45FF
+/Field/Plate0/Segment0/Fill [-940,-368,-915,-360] #FFFFFFFF
+/Field/Plate0/Segment0/Trail [-940,-368,-915,-360] #FAFFFCEB
+/Field/Plate0/Segment1 [-917,-368,-891,-360] #232E45FF
+/Field/Plate0/Segment1/Fill [-917,-368,-891,-360] #FFFFFFFF
+/Field/Plate0/Segment1/Trail [-917,-368,-891,-360] #FAFFFCEB
+/Field/Plate0/Segment2 [-893,-368,-868,-360] #232E45FF
+/Field/Plate0/Segment2/Fill [-893,-368,-868,-360] #FFFFFFFF
+/Field/Plate0/Segment2/Trail [-893,-368,-868,-360] #FAFFFCEB
+/Field/Plate0/Segment3 [-870,-368,-845,-360] #232E45FF
+/Field/Plate0/Segment3/Fill [-870,-368,-845,-360] #FFFFFFFF
+/Field/Plate0/Segment3/Trail [-870,-368,-845,-360] #FAFFFCEB
+/Field/Plate0/Segment4 [-846,-368,-821,-360] #232E45FF
+/Field/Plate0/Segment4/Fill [-846,-368,-821,-360] #FFFFFFFF
+/Field/Plate0/Segment4/Trail [-846,-368,-821,-360] #FAFFFCEB
+/Field/Plate0/Segment5 [-823,-368,-798,-360] #232E45FF
+/Field/Plate0/Segment5/Fill [-823,-368,-798,-360] #FFFFFFFF
+/Field/Plate0/Segment5/Trail [-823,-368,-798,-360] #FAFFFCEB
+/Field/Plate0/Segment6 [-800,-368,-774,-360] #232E45FF
+/Field/Plate0/Segment6/Fill [-800,-368,-774,-360] #FFFFFFFF
+/Field/Plate0/Segment6/Trail [-800,-368,-774,-360] #FAFFFCEB
+/Field/Plate0/Segment7 [-776,-368,-751,-360] #232E45FF
+/Field/Plate0/Segment7/Fill [-776,-368,-751,-360] #FFFFFFFF
+/Field/Plate0/Segment7/Trail [-776,-368,-751,-360] #FAFFFCEB
+/Field/Plate0/TurnTag/Back [-837,-325,-744,-310] #FFFFFFFF
+/Field/Plate0/TurnTag/Label [-827,-325,-764,-310] #06101CFF "YOUR TURN" 24 BarlowCondensed-Bold
+/Field/Plate0/TurnTag/Tick [-837,-325,-744,-310] #22CAFFFF
+/Field/Plate1/Deck [-917,212,-777,234] #E6F1FFFF a0.80 "Their deck" 24 Barlow-SemiBold
+/Field/Plate1/DeckIcon/Back/Card [-938,207,-920,236] #930627FF a0.80
+/Field/Plate1/DeckIcon/Back/Left [-935,215,-938,225] #FF9294FF a0.80
+/Field/Plate1/DeckIcon/Back/Top [-937,225,-930,227] #FF9294FF a0.80
+/Field/Plate1/DeckIcon/Front/Card [-943,211,-916,232] #280919FF a0.80
+/Field/Plate1/DeckIcon/Front/Edge [-924,227,-925,216] #FF9294FF a0.80
+/Field/Plate1/DeckIcon/Front/Edge [-925,216,-933,216] #FF9294FF a0.80
+/Field/Plate1/DeckIcon/Front/Edge [-932,216,-932,228] #FF9294FF a0.80
+/Field/Plate1/DeckIcon/Front/Edge [-932,227,-924,227] #FF9294FF a0.80
+/Field/Plate1/DeckIcon/Front/Mark [-943,211,-916,232] #FF9294FF a0.80
+/Field/Plate1/FlareFoot/Core [-731,229,-729,254] #FFFFFFFF a0.80
+/Field/Plate1/FlareFoot/Cross [-731,229,-729,254] #FFF9F0AB a0.80
+/Field/Plate1/FlareFoot/Streak [-731,229,-729,254] #FFF9F0AB a0.80
+/Field/Plate1/FlareTop/Core [-953,365,-950,387] #FFFFFFFF a0.80
+/Field/Plate1/FlareTop/Cross [-953,365,-950,387] #FFF9F0AB a0.80
+/Field/Plate1/FlareTop/Streak [-953,365,-950,387] #FFF9F0AB a0.80
+/Field/Plate1/FrameFront [-960,196,-720,436] #FFFFFFFF a0.80 tex duel frame red-front
+/Field/Plate1/FrameRear [-960,196,-720,436] #FFFFFFFF a0.80 tex duel frame red-rear
+/Field/Plate1/LP [-911,238,-761,280] #FFFFFFFF a0.80 "8000" 57 BarlowCondensed-Bold
+/Field/Plate1/LPTag [-937,245,-901,268] #FF9294FF a0.80 "LP" 26 BarlowCondensed-Bold
+/Field/Plate1/Name [-938,272,-764,300] #FFFFFFFF a0.80 "Mika" 34 BarlowCondensed-Bold
+/Field/Plate1/PortraitClip [-960,196,-720,436] #FFFFFFFF a0.80
+/Field/Plate1/Segment0 [-940,232,-915,240] #232E45FF a0.80
+/Field/Plate1/Segment0/Fill [-940,232,-915,240] #FFFFFFFF a0.80
+/Field/Plate1/Segment0/Trail [-940,232,-915,240] #FAFFFCEB a0.80
+/Field/Plate1/Segment1 [-917,232,-891,240] #232E45FF a0.80
+/Field/Plate1/Segment1/Fill [-917,232,-891,240] #FFFFFFFF a0.80
+/Field/Plate1/Segment1/Trail [-917,232,-891,240] #FAFFFCEB a0.80
+/Field/Plate1/Segment2 [-893,232,-868,240] #232E45FF a0.80
+/Field/Plate1/Segment2/Fill [-893,232,-868,240] #FFFFFFFF a0.80
+/Field/Plate1/Segment2/Trail [-893,232,-868,240] #FAFFFCEB a0.80
+/Field/Plate1/Segment3 [-870,232,-845,240] #232E45FF a0.80
+/Field/Plate1/Segment3/Fill [-870,232,-845,240] #FFFFFFFF a0.80
+/Field/Plate1/Segment3/Trail [-870,232,-845,240] #FAFFFCEB a0.80
+/Field/Plate1/Segment4 [-846,232,-821,240] #232E45FF a0.80
+/Field/Plate1/Segment4/Fill [-846,232,-821,240] #FFFFFFFF a0.80
+/Field/Plate1/Segment4/Trail [-846,232,-821,240] #FAFFFCEB a0.80
+/Field/Plate1/Segment5 [-823,232,-798,240] #232E45FF a0.80
+/Field/Plate1/Segment5/Fill [-823,232,-798,240] #FFFFFFFF a0.80
+/Field/Plate1/Segment5/Trail [-823,232,-798,240] #FAFFFCEB a0.80
+/Field/Plate1/Segment6 [-800,232,-774,240] #232E45FF a0.80
+/Field/Plate1/Segment6/Fill [-800,232,-774,240] #FFFFFFFF a0.80
+/Field/Plate1/Segment6/Trail [-800,232,-774,240] #FAFFFCEB a0.80
+/Field/Plate1/Segment7 [-776,232,-751,240] #232E45FF a0.80
+/Field/Plate1/Segment7/Fill [-776,232,-751,240] #FFFFFFFF a0.80
+/Field/Plate1/Segment7/Trail [-776,232,-751,240] #FAFFFCEB a0.80
+/Field/Playmat/Half0 [-960,-592,422,-24] #FFFFFFFF tex 
+/Field/Playmat/Half1 [-960,-24,422,543] #FFFFFFFF tex 
+/Field/Playmat/Seam [-960,-26,422,-23] #8C96A873
+/Field/Responses [174,-340,324,-280] #0F1421E6
+/Field/Responses/Help [176,-337,322,-311] #C7D1E6FF "asks when they play" 14 Barlow-SemiBold
+/Field/Responses/Mode [176,-309,322,-283] #FFFFFFFF (41 letters, 20aaf901) 16 Barlow-Regular
+/Field/Waiting [151,-366,371,-342] #D9E0F2FF "" 16 Barlow-Italic
+/Field/Zone/Depth [-182,-222,-100,-106] #03050D38
+/Field/Zone/Depth [-182,-362,-100,-246] #03050D38
+/Field/Zone/Depth [-182,-82,-100,34] #03050D38
+/Field/Zone/Depth [-182,198,-100,314] #03050D38
+/Field/Zone/Depth [-182,58,-100,174] #03050D38
+/Field/Zone/Depth [-310,-222,-228,-106] #03050D38
+/Field/Zone/Depth [-310,-362,-228,-246] #03050D38
+/Field/Zone/Depth [-310,198,-228,314] #03050D38
+/Field/Zone/Depth [-310,58,-228,174] #03050D38
+/Field/Zone/Depth [-438,-222,-356,-106] #03050D38
+/Field/Zone/Depth [-438,-362,-356,-246] #03050D38
+/Field/Zone/Depth [-438,-82,-356,34] #03050D38
+/Field/Zone/Depth [-438,198,-356,314] #03050D38
+/Field/Zone/Depth [-438,58,-356,174] #03050D38
+/Field/Zone/Depth [-54,-222,28,-106] #03050D38
+/Field/Zone/Depth [-54,-362,28,-246] #03050D38
+/Field/Zone/Depth [-54,198,28,314] #03050D38
+/Field/Zone/Depth [-54,58,28,174] #03050D38
+/Field/Zone/Depth [-566,-222,-484,-106] #03050D38
+/Field/Zone/Depth [-566,-362,-484,-246] #03050D38
+/Field/Zone/Depth [-566,198,-484,314] #03050D38
+/Field/Zone/Depth [-566,58,-484,174] #03050D38
+/Field/Zone/Depth [-694,-222,-612,-106] #03050D38
+/Field/Zone/Depth [74,58,156,174] #03050D38
+/Field/Zone/Frame [-184,-224,-98,-104] #8C96A8CC sprite  96x96
+/Field/Zone/Frame [-184,-364,-98,-244] #8C96A8CC sprite  96x96
+/Field/Zone/Frame [-184,-84,-98,36] #B899FFFF sprite  96x96
+/Field/Zone/Frame [-184,196,-98,316] #8C96A8CC sprite  96x96
+/Field/Zone/Frame [-184,56,-98,176] #8C96A8CC sprite  96x96
+/Field/Zone/Frame [-312,-224,-226,-104] #8C96A8CC sprite  96x96
+/Field/Zone/Frame [-312,-364,-226,-244] #8C96A8CC sprite  96x96
+/Field/Zone/Frame [-312,196,-226,316] #8C96A8CC sprite  96x96
+/Field/Zone/Frame [-312,56,-226,176] #8C96A8CC sprite  96x96
+/Field/Zone/Frame [-440,-224,-354,-104] #8C96A8CC sprite  96x96
+/Field/Zone/Frame [-440,-364,-354,-244] #8C96A8CC sprite  96x96
+/Field/Zone/Frame [-440,-84,-354,36] #B899FFFF sprite  96x96
+/Field/Zone/Frame [-440,196,-354,316] #8C96A8CC sprite  96x96
+/Field/Zone/Frame [-440,56,-354,176] #8C96A8CC sprite  96x96
+/Field/Zone/Frame [-56,-224,30,-104] #8C96A8CC sprite  96x96
+/Field/Zone/Frame [-56,-364,30,-244] #8C96A8CC sprite  96x96
+/Field/Zone/Frame [-56,196,30,316] #8C96A8CC sprite  96x96
+/Field/Zone/Frame [-56,56,30,176] #8C96A8CC sprite  96x96
+/Field/Zone/Frame [-568,-224,-482,-104] #8C96A8CC sprite  96x96
+/Field/Zone/Frame [-568,-364,-482,-244] #8C96A8CC sprite  96x96
+/Field/Zone/Frame [-568,196,-482,316] #8C96A8CC sprite  96x96
+/Field/Zone/Frame [-568,56,-482,176] #8C96A8CC sprite  96x96
+/Field/Zone/Frame [-696,-224,-610,-104] #8C96A8CC sprite  96x96
+/Field/Zone/Frame [72,56,158,176] #8C96A8CC sprite  96x96
+/Field/Zone/Mark [-166,-49,-116,1] #FFFFFF5C tex 
+/Field/Zone/Mark [-422,-49,-372,1] #FFFFFF5C tex 
+/Field/Zone/Mark [-678,-189,-628,-139] #FFFFFF4C tex 
+/Field/Zone/Mark [90,91,140,141] #FFFFFF4C tex 
+/Field/Zone/Pane [-184,-224,-98,-104] #8C96A817 sprite  96x96
+/Field/Zone/Pane [-184,-364,-98,-244] #8C96A817 sprite  96x96
+/Field/Zone/Pane [-184,-84,-98,36] #B899FF25 sprite  96x96
+/Field/Zone/Pane [-184,196,-98,316] #8C96A817 sprite  96x96
+/Field/Zone/Pane [-184,56,-98,176] #8C96A817 sprite  96x96
+/Field/Zone/Pane [-312,-224,-226,-104] #8C96A817 sprite  96x96
+/Field/Zone/Pane [-312,-364,-226,-244] #8C96A817 sprite  96x96
+/Field/Zone/Pane [-312,196,-226,316] #8C96A817 sprite  96x96
+/Field/Zone/Pane [-312,56,-226,176] #8C96A817 sprite  96x96
+/Field/Zone/Pane [-440,-224,-354,-104] #8C96A817 sprite  96x96
+/Field/Zone/Pane [-440,-364,-354,-244] #8C96A817 sprite  96x96
+/Field/Zone/Pane [-440,-84,-354,36] #B899FF25 sprite  96x96
+/Field/Zone/Pane [-440,196,-354,316] #8C96A817 sprite  96x96
+/Field/Zone/Pane [-440,56,-354,176] #8C96A817 sprite  96x96
+/Field/Zone/Pane [-56,-224,30,-104] #8C96A817 sprite  96x96
+/Field/Zone/Pane [-56,-364,30,-244] #8C96A817 sprite  96x96
+/Field/Zone/Pane [-56,196,30,316] #8C96A817 sprite  96x96
+/Field/Zone/Pane [-56,56,30,176] #8C96A817 sprite  96x96
+/Field/Zone/Pane [-568,-224,-482,-104] #8C96A817 sprite  96x96
+/Field/Zone/Pane [-568,-364,-482,-244] #8C96A817 sprite  96x96
+/Field/Zone/Pane [-568,196,-482,316] #8C96A817 sprite  96x96
+/Field/Zone/Pane [-568,56,-482,176] #8C96A817 sprite  96x96
+/Field/Zone/Pane [-696,-224,-610,-104] #8C96A817 sprite  96x96
+/Field/Zone/Pane [72,56,158,176] #8C96A817 sprite  96x96
+/Header [-960,491,422,540] #0F1117FF
+/Header/Menu [-948,497,-902,535] #384052FF
+/Header/Menu/Icon [-937,504,-913,528] #FFFFFFFF tex 
+/Header/Menu/Label [-948,497,-902,535] #FFFFFFFF "" 20 BarlowCondensed-SemiBold
+/Header/Text [-960,491,422,540] #FFFFFFFF "Turn 6  -  You  -  Main Phase 1" 22 Barlow-SemiBold
+/Side [422,-540,960,540] #1B1F2AFF
+/Side/LogBg [432,-432,950,-308] #11141BFF
+/Side/Picker [422,302,960,540] #161A23FF
+/Side/Prompt [432,-302,950,54] #161A23FF
+/Side/Prompt/Choice0 [443,-60,940,-30] #2A3140FF
+/Side/Prompt/Choice0/Text [453,-60,934,-30] #FFFFFFFF "Normal Summon" 14 Barlow-SemiBold
+/Side/Prompt/Detail [443,-10,940,8] #C7CCDBFF "" 14 Barlow-SemiBold
+/Side/Prompt/Page [567,-262,691,-236] #FFFFFF99 "" 14 Barlow-SemiBold
+/Side/Prompt/Status [443,-28,940,-10] #FF7A7AFF "" 14 Barlow-SemiBold
+/Side/Prompt/Title [443,8,940,48] #FFFFFFFF "Your move" 16 Barlow-SemiBold
