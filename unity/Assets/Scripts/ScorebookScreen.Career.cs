@@ -557,8 +557,10 @@ namespace YgoCampaign.Game
                 rows.Add(Read("matches", p.MatchWins.Count, "Matches won this cycle"));
                 int tag = Enumerable.Range(0, circuits.TagCups.Count).Count(i => circuits.IsTagCupCleared(i, p));
                 rows.Add(Read("tagcups", tag, "Tag Cups cleared", $"{N(tag)} of {N(circuits.TagCups.Count)}"));
-                int guests = _state.Guests.All.Count(g => p.HasBeaten(g.Character.Id));
-                rows.Add(Read("guests", guests, "Guests beaten", $"{N(guests)} of {N(_state.Guests.All.Count)}"));
+                // (A hidden guest still to be found is in neither number.)
+                var known = _state.Guests.Listed(circuits, p);
+                int guests = known.Count(g => p.HasBeaten(g.Character.Id));
+                rows.Add(Read("guests", guests, "Guests beaten", $"{N(guests)} of {N(known.Count)}"));
                 int cups = _state.Library.ClearedCount(p);
                 rows.Add(Read("cups", cups, "Library cups cleared", $"{N(cups)} of {N(_state.Library.Cups.Count)}"));
                 int rung = _state.Ladder.Climbed(p.Ladder);

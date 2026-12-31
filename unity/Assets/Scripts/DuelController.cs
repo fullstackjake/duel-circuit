@@ -361,6 +361,10 @@ namespace YgoCampaign.Game
                 if (CapsuleRematch()) return;
                 // Card Shop Tag Night's unwon matches start on Fridays only (CALENDAR-SPEC 3.6): a rematch of a lost one waits too.
                 if (_campaignTag is { } gated && _campaign.TagStartBlocked(gated.cup, gated.match) is string gateText) { _campaignScreen.Open(TagGateMessage(gated.cup, gateText)); return; }
+                // A guest who only comes by on some days waits for the next one: the guests screen says when.
+                if (_guestDuel is { } today && GuestBlocked(today.guest, "dayboard") != null) { ShowGuests(); return; }
+                // A guest this save never unlocked (played before a Start over) isn't played again, or named.
+                if (_guestDuel is { } met && !CampaignState.SecretsMutant("neverfound") && _campaign.Profile is Profile now && !GuestList.IsUnlocked(met.guest, _campaign.Circuits, now)) { ShowGuests(); return; }
                 seed++;
                 Action again;
                 if (_campaignMatch is { } m) again = () => StartCampaignDuel(m.circuit, m.match);
@@ -368,7 +372,12 @@ namespace YgoCampaign.Game
                 else if (_campaignCup is { } lc) again = () => StartCupDuel(lc.cup, lc.match);
                 else if (_campaignRound is int lr) again = () => StartRoundDuel(lr);
                 else if (_guestDuel is { } g) again = () => StartGuestDuel(g.guest, g.tag, g.partner, _loanerCircuit);
-                else { var tag = _tag; again = () => NewDuel(null, tag); }
+                else
+                {
+                    if (FreeRematchHidden()) return;
+                    var tag = _tag;
+                    again = () => NewDuel(null, tag);
+                }
                 // A new coin toss for the rematch too.
                 var deckNames = _recording?.DeckNames ?? Array.Empty<string>();
                 var measured = _campaignTag is { } ct ? CircuitToss(Circuits.TagKey(ct.cup, ct.match), ct.partner, _campaign.PartnerDeck(_roster.First(p => p.Id == ct.partner)))
@@ -395,7 +404,11 @@ namespace YgoCampaign.Game
             };
             // The board's Start and Random (free play): a coin toss first, as everywhere.
             string SideName(int seat) => _pickCharacter[seat] < 0 ? "You" : _roster[_pickCharacter[seat]].Name;
-            void TossThenDuel() => CoinToss(SideName(0), SideName(1), _pickDeck[0], _pickDeck[1], () => NewDuel(), youChoose: _pickCharacter[0] < 0);
+            void TossThenDuel()
+            {
+                if (SettleFreePicks("freestart")) ShowPicks();
+                CoinToss(SideName(0), SideName(1), _pickDeck[0], _pickDeck[1], () => NewDuel(), youChoose: _pickCharacter[0] < 0);
+            }
             // (A duel on its way: a results screen still waiting its 2 s stays away from the toss.)
             _view.StartClicked += () => { if (DuelToolRefused("Start Duel")) return; _duelSerial++; seed++; TossThenDuel(); };
             _view.RandomClicked += () => { if (DuelToolRefused("Random")) return; _duelSerial++; seed++; PickRandom(); TossThenDuel(); };
@@ -676,6 +689,7 @@ namespace YgoCampaign.Game
                 ? UnlockedRecipesNow().Where(r => r.Deck == deck).Select(r => RecipeBook.StampOf(r, stampProfile)).DefaultIfEmpty(0).Max() : 0;
             _editor.DeckRatings = _campaign.Ratings;
             _editor.MetDuelist = MetDuelist;
+            _editor.MayShow = _campaign.MayShow;
             _editor.ImportRecipe = path => (_campaign.ImportRecipe(path, out var status), status);
             _scenes = gameObject.AddComponent<CampaignScenes>();
             _scenes.Init(_cardPack);
@@ -850,7 +864,7 @@ namespace YgoCampaign.Game
                     ? $"<color=#FFC940>Champion!</color> All {circuits.All.Count} circuits cleared · {profile.Dp:N0} DP"
                     : $"Continue: <b>{c.Name}</b> ({won}/{c.Matches.Count} won) · <color=#FFC940>{profile.Dp:N0} DP</color> · {profile.Collection.Total} cards";
             };
-            _menu.FreeDuelLine = () => $"Any card, any deck: play or watch {FreeCharacters().Count} of {_roster.Count} duelists (beat the rest in the campaign).";
+            _menu.FreeDuelLine = () => $"Any card, any deck: play or watch {FreeCharacters().Count} of {KnownDuelists} duelists (beat the rest in the campaign).";
             _menu.StatsLine = () =>
             {
                 var profile = _campaign.Profile;
@@ -884,6 +898,7 @@ namespace YgoCampaign.Game
             _tagSetup.PickerData = new DuelistPickerData
             {
                 Met = MetDuelist, DeckTitle = CachedDeckTitle, Stars = d => DeckStrength.StarsFor(_campaign.Ratings, d), BanlistOf = DeckBanlistNote,
+                Named = _campaign.MayShow,
             };
             _tagSetup.Start += lineup =>
             {
@@ -2976,8 +2991,12 @@ namespace YgoCampaign.Game
             bool passed = judge.Outcome == LessonOutcome.Passed;
             if (passed && _campaign.Profile != null)
             {
+                // Read before the pass is noted: the first pass of all isn't a second one (Secrets.PassLesson).
+                bool before = _campaign.Profile.Seen.Contains(lesson.SeenKey);
                 _campaign.Profile.Seen.Add(lesson.SeenKey);
+                bool again = Secrets.PassLesson(_campaign.Profile, lesson.Id, before);
                 _campaign.Save();
+                if (again && !CampaignState.SecretsMutant("lessonagain")) _campaign.RaiseSecret("lessonagain");
             }
             Sounds.Play(passed ? "win" : "turn");
             // A moment to see the board as it ended.
@@ -6060,7 +6079,7 @@ namespace YgoCampaign.Game
             ControllerBindings.Persist = true;
             _settings.Close();
             var free = FreeCharacters().Select(i => _roster[i].Name).ToList();
-            Report($"free play offers {free.Count} of {_roster.Count} duelists: {string.Join(", ", free)}", free.Count < _roster.Count && free.Count >= _roster.Count / 2);
+            Report($"free play offers {free.Count} of {KnownDuelists} duelists: {string.Join(", ", free)}", free.Count < KnownDuelists && free.Count >= KnownDuelists / 2);
             FaceAuditSummary("menu");
             Application.Quit();
         }
@@ -7167,13 +7186,14 @@ namespace YgoCampaign.Game
         /// <summary>Two different characters, each with a deck from their own pool.</summary>
         /// <summary>
         /// Free play opens the first half of the campaign's characters (by ladder rank); the rest join as you beat them
-        /// in the campaign. Characters outside the ladder are always open.
+        /// in the campaign. Characters outside the ladder are always open, but for a hidden guest you haven't beaten.
         /// </summary>
         private bool IsFreeCharacter(int rosterIndex)
         {
             var p = _roster[rosterIndex];
             // No Limits pilots play their peak builds only at No Limits and the Invitational (spec 4.3; review fix 4).
             if (IsNoLimitsPilot(p)) return false;
+            if (_campaign?.MayShow(p.Id) == false) return false;
             var ranked = _roster.Count(c => c.Ladder > 0);
             if (p.Ladder == 0 || p.Ladder <= (ranked + 1) / 2) return true;
             return _campaign?.Profile?.HasBeaten(p.Id) == true;
@@ -7188,6 +7208,47 @@ namespace YgoCampaign.Game
 
         /// <summary>A No Limits pilot: every deck of theirs is a peak build or its Brawl deck (decks/no-limits, `nl-`).</summary>
         private static bool IsNoLimitsPilot(Personality p) => p.Decks.Count > 0 && p.Decks.All(d => d.StartsWith("nl-", StringComparison.Ordinal));
+
+        /// <summary>How many duelists the game speaks of: all but a hidden guest you haven't beaten.</summary>
+        private int KnownDuelists => _roster.Count(p => _campaign.MayShow(p.Id));
+
+        /// <summary>
+        /// Free play's remembered picks, checked against this save: a seat left on a duelist it may not name (a hidden guest's
+        /// duel sets the top seat; one picked before a Start over stays) goes to the first duelist open in free play who isn't in
+        /// the other seat, with their own first deck. True when a seat changed. Asked as free play draws its seats and as it
+        /// starts a duel; never by a campaign duel, which seats whoever it plays.
+        /// </summary>
+        /// <param name="at">For checks: the `-secretsmutant` that switches this one place off (freepick: all of them, the tag setup's too).</param>
+        private bool SettleFreePicks(string at)
+        {
+            if (CampaignState.SecretsMutant("freepick") || CampaignState.SecretsMutant(at)) return false;
+            bool changed = false;
+            for (int seat = 0; seat < 2; seat++)
+            {
+                if (PickMayShow(_pickCharacter[seat])) continue;
+                var free = FreeCharacters();
+                if (free.Count == 0) continue;
+                _pickCharacter[seat] = free.Where(i => i != _pickCharacter[1 - seat]).DefaultIfEmpty(free[0]).First();
+                _pickDeck[seat] = DeckChoicesFor(seat)[0];
+                changed = true;
+            }
+            return changed;
+        }
+
+        /// <summary>Whether a remembered seat (a roster index; -1 is you) may be named on this save.</summary>
+        private bool PickMayShow(int index) => index < 0 || _campaign.MayShow(_roster[index].Id);
+
+        /// <summary>
+        /// Playing the last free (or tag) duel again: false when everyone in it may be named. Else their setup opens instead,
+        /// which seats someone who may, and this is true.
+        /// </summary>
+        private bool FreeRematchHidden()
+        {
+            if (CampaignState.SecretsMutant("freepick") || CampaignState.SecretsMutant("freerematch")) return false;
+            if ((_tag?.Characters ?? _pickCharacter).All(PickMayShow)) return false;
+            if (_tag != null) _tagSetup.Open(); else ShowFreeDuel();
+            return true;
+        }
 
         private List<int> FreeCharacters() => Enumerable.Range(0, _roster.Count).Where(IsFreeCharacter).ToList();
 
@@ -7306,6 +7367,7 @@ namespace YgoCampaign.Game
         {
             Roster = _roster, Offered = IsFreeCharacter, Met = MetDuelist, DeckTitle = CachedDeckTitle,
             Stars = d => DeckStrength.StarsFor(_campaign.Ratings, d), BanlistOf = DeckBanlistNote,
+            Named = id => CampaignState.SecretsMutant("ownerfree") || _campaign.MayShow(id),
         };
 
         /// <summary>You've met a duelist: the campaign save holds a win or a loss against them.</summary>
@@ -7357,6 +7419,7 @@ namespace YgoCampaign.Game
         /// <summary>The Free Duel setup screen: each side's duelist and deck, then Duel! (or Watch).</summary>
         private void ShowFreeDuel()
         {
+            SettleFreePicks("freedraw");
             ShowPicks(); // the developer panel's pickers follow
             CampaignScenes.Side Describe(int seat)
             {
@@ -7388,6 +7451,8 @@ namespace YgoCampaign.Game
                 random: () => { seed++; PickRandom(); ShowFreeDuel(); },
                 start: () =>
                 {
+                    // (Not who was drawn: the screen again, never a duel with someone else.)
+                    if (SettleFreePicks("freestart")) { ShowFreeDuel(); return; }
                     seed++;
                     CoinToss(Describe(0).Name, Describe(1).Name, _pickDeck[0], _pickDeck[1], () => { _paused = false; NewDuel(); UpdateControls(); },
                         youChoose: _pickCharacter[0] < 0);
@@ -7580,7 +7645,7 @@ namespace YgoCampaign.Game
             if (_watching == null && _chainLesson == null)
                 _view.SetResultButtons(new List<(string, Action)>
                 {
-                    ("Rematch", () => { seed++; _paused = false; NewDuel(null, _tag); UpdateControls(); }),
+                    ("Rematch", () => { if (FreeRematchHidden()) return; seed++; _paused = false; NewDuel(null, _tag); UpdateControls(); }),
                     (_tag != null ? "Tag setup" : "New matchup", () => { if (_tag != null) _tagSetup.Open(); else ShowFreeDuel(); }),
                     ("Menu", () => _menu.Open()),
                 });

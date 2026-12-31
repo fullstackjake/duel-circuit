@@ -4,6 +4,7 @@
 #                              More than one deck: they play one a duel, in order, moving on with each win against them
 #                              (a loss or a draw keeps the same deck). No partner: no tag duel against them.
 #   unlock: lessons | band:<band> | tagwins:<n> | final (the Format Library's Every Era final won)
+#                              | secret:<id> (that secret, a hidden entry in accomplishments.txt, found)
 #   tagunlock: <rule>          when the tag duel opens, on top of unlock: the same rules or cup:<Tag Cup> (that cup cleared).
 #                              Left out: the first Tag Cup (Card Shop Tag Night) cleared, so a guest's tag duel never comes
 #                              before the game teaches tag duels and you've picked a partner on a Tag Cup's screen.
@@ -11,6 +12,8 @@
 #                              Every guest's prize pays once per save (one on one, and once more for the tag duel). A guest
 #                              beaten in an earlier cycle pays the rematch rate. "once" stays allowed and changes nothing now.
 #                              Paid is kept as guestprize:<character> (tag: guestprizetag:<character>) in the save's unlocks.
+#   hidden: yes                optional: in no list and no total until unlocked
+#   rate: rematch              optional: every win pays the rematch rate, the first too; no first-win prize
 
 guest: ines stall-burn + old-gus classic
 unlock: lessons
@@ -48,3 +51,10 @@ unlock: final
 # so a win here raises guestbeat:vera, not beat:vera. The prize is the final's tier, as Ilse's, and pays once ever.
 blurb: She hasn't asked for a rematch since the Regional Qualifier. She's asking now.
 prize: 10000 once
+
+guest: bryony dinosaurs-rage
+unlock: secret:early-delivery
+hidden: yes
+rate: rematch
+blurb: Drives the Monday truck. Unloads one crate, then sits down for a duel while the engine cools.
+prize: 0

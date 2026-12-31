@@ -1418,7 +1418,7 @@ namespace YgoCampaign.Game
                 bool guestTag = false;
                 foreach (var g in full && Array.IndexOf(Environment.GetCommandLineArgs(), "-qanoguests") < 0 ? _campaign.Guests.All : Array.Empty<Guest>())
                 {
-                    if (!GuestList.IsUnlocked(g, circuits, profile)) continue;
+                    if (!GuestList.IsUnlocked(g, circuits, profile) || GuestBlocked(g) != null) continue; // (nor one who isn't by today)
                     foreach (var t in new[] { false, true })
                         if (guest == null && (!t || GuestList.IsTagUnlocked(g, circuits, profile)) // a tag duel waits for its gate
                             && !profile.MatchWins.ContainsKey(GuestList.Key(g, t)) && guestTries.GetValueOrDefault((g.Character.Id, t)) < retryLimit) { guest = g; guestTag = t; }

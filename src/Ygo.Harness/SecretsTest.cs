@@ -10,19 +10,19 @@ using M = Ygo.Harness.CareerTest.M;
 namespace Ygo.Harness;
 
 /// <summary>
-/// `--secrets-test [--break step,...]`: the secrets (JAK-60, docs/dev/SECRETS-R1-SPEC-2026-12-29.md 3.4 and SECRETS-R2-SPEC-2026-12-30.md
-/// 3.4). Fourteen steps on built duels and scratch saves; `--break` feeds a step the broken rule's expectation, and the run must then fail on that step.
+/// `--secrets-test [--break step,...]`: the secrets (JAK-60, docs/dev/SECRETS-R1-SPEC-2026-12-29.md 3.4 and SECRETS-R2-SPEC-2026-12-30.md and
+/// SECRETS-R3-SPEC-2026-12-30.md 3.4). Eighteen steps on built duels and scratch saves; `--break` feeds a step the broken rule's expectation, and the run must then fail on that step.
 /// </summary>
 public static class SecretsTest
 {
     /// <summary>The steps `--break` can feed a broken rule's expectation (that step must then fail).</summary>
-    public static readonly string[] Breaks = { "data", "grammar", "edges", "once", "losses", "keepsake", "save", "listing", "triggers", "guard", "counters", "decks", "looks", "gift" };
+    public static readonly string[] Breaks = { "data", "grammar", "edges", "once", "losses", "keepsake", "save", "listing", "triggers", "guard", "counters", "decks", "looks", "gift", "events", "week", "bryony", "names" };
 
     internal const uint MysticalElf = 15025844;
     /// <summary>Celtic Guardian, a card that is nobody's signature: the near misses' finisher; and a monster bigger than Gearfried.</summary>
     private const uint OtherFinisher = 91152256, BlueEyes = 89631139, BlueEyesAlt = 89631140, Kuriboh = 40640057;
 
-    /// <summary>Section 2's tables, R1's then R2's: id, name, need (a career entry's: count: and tiers:), tag, pays, find.</summary>
+    /// <summary>Section 2's tables, R1's, R2's then R3's: id, name, need (a career entry's: count: and tiers:), tag, pays, find.</summary>
     internal static readonly (string id, string name, string need, bool tag, string pays, string find)[] Table =
     {
         ("second-cup", "Second Cup", "won lostrun>=1", true, "scene:gus-second-cup", "most"),
@@ -52,13 +52,33 @@ public static class SecretsTest
         ("whisperer", "Deck Whisperer", "won own deckrun>=10", false, "tokens:1", "curious"),
         ("kits-binder", "The Bottom of the Binder", "won tag partner:kit partnerduels>=25 seen:kit-own-deck", true, "recipe:kit-swordsoul scene:kit-binder", "curious"),
         ("rookie-again", "Rookie Again", "ngplus won own vs:rookie-ryo starterdeck", false, "scene:ryo-rookie-again poster:where-it-started", "few"),
+        ("ring-the-bell", "Ring the Bell", "event:bell seen:finale", false, "scene:gus-bell title:rang-the-bell", "few"),
+        ("twice-on-purpose", "Twice, On Purpose", "event:lessonagain", false, "scene:vera-twice title:on-purpose", "curious"),
+        ("early-delivery", "Early Delivery", "event:pickbought on:mon day.duels==0", false, "scene:bryony-arrives", "curious"),
+        ("signed-for", "Signed For", "won vs:bryony", false, "keepsake:37265642:common scene:bryony-signed", "most"),
+        ("return-address", "Return Address", "event:postcard on:mon found:signed-for", false, "back:parcel-tape scene:bryony-postcard", "few"),
+        ("throwback", "Throwback", "on:tue won own deckage>=10", false, "scene:gus-throwback", "curious"),
+        ("trade-night", "Trade Night", "on:wed won own decksigs>=3 seen:tag-night", false, "back:trade-binder", "curious"),
+        ("homework", "Did the Homework", "on:thu won firsttry scouted", false, "title:homework", "curious"),
+        ("ryos-night", "Ryo's Night", "on:fri won tag partner:rookie-ryo youfinished==0 theirs==0 lasthit>=1", true, "scene:ryos-night poster:ryos-night", "curious"),
+        ("by-the-window", "By the Window", "on:sun won turns>=20 vs:old-gus,hollis,goat-control", false, "tint:window-seat", "curious"),
     };
 
-    /// <summary>The career secrets: the total each counts and its one tier. Every other secret is a duel's.</summary>
+    /// <summary>The career secrets: the total each counts and its one tier. Every other secret is a duel's or an event's.</summary>
     private static readonly (string id, string key, int tier)[] CareerSecrets =
         { ("plays-it-out", "sinceconcede", 15), ("lend-a-hand", "assists", 5), ("after-you", "choosesecondwins", 10) };
 
     private static bool IsCareer(string id) => CareerSecrets.Any(c => c.id == id);
+
+    /// <summary>The event secrets, each found by <see cref="Accomplishments.Raise"/> with its event's name, never by a duel.</summary>
+    internal static readonly (string id, string raise)[] EventSecrets =
+        { ("ring-the-bell", "bell"), ("twice-on-purpose", "lessonagain"), ("early-delivery", "pickbought"), ("return-address", "postcard") };
+
+    internal static bool IsEvent(string id) => EventSecrets.Any(e => e.id == id);
+
+    /// <summary>The secrets that want a day of the week (0 Monday .. 6 Sunday).</summary>
+    private static readonly (string id, int day)[] DaySecrets =
+        { ("early-delivery", 0), ("return-address", 0), ("throwback", 1), ("trade-night", 2), ("homework", 3), ("ryos-night", 4), ("by-the-window", 6) };
 
     /// <summary>The spec's text: column (SECRETS-SPEC-2026-12-01.md 3.2, unchanged by R1; R2 spec 3.3).</summary>
     private static readonly (string id, string text)[] TextTable =
@@ -90,11 +110,22 @@ public static class SecretsTest
         ("whisperer", "Win ten in a row with one deck of yours, unchanged"),
         ("kits-binder", "Play 25 tag duels with Kit, after Kit brings their own deck"),
         ("rookie-again", "In New Game+, beat Ryo with your starter deck, unchanged"),
+        ("ring-the-bell", "Ring the shop's old bell in the alley"),
+        ("twice-on-purpose", "Pass each of Gus's three lessons twice"),
+        ("early-delivery", "On a Monday, buy Gus's Pick before your first duel"),
+        ("signed-for", "Beat Bryony on her Monday run"),
+        ("return-address", "On a Monday, send a postcard from the Road"),
+        ("throwback", "On a Tuesday, win with every card ten years old or more"),
+        ("trade-night", "On a Wednesday, win with three rivals' signature cards"),
+        ("homework", "On a Thursday, scout an opponent, then win at the first try"),
+        ("ryos-night", "On a Friday, let Ryo land the last hit of a tag win"),
+        ("by-the-window", "On a Sunday, beat Gus, Hollis or Wren in 20 turns or more"),
     };
 
     private static readonly (string id, string text)[] TitleTable =
         { ("one-to-spare", "One to Spare"), ("stubborn", "Stubborn"), ("thousand-cuts", "Thousand Cuts"), ("four-hours", "Four Hours"),
-          ("plays-it-out", "Plays It Out"), ("out-of-the-box", "Out of the Box"), ("mirror", "Mirror Match"), ("after-you", "After You") };
+          ("plays-it-out", "Plays It Out"), ("out-of-the-box", "Out of the Box"), ("mirror", "Mirror Match"), ("after-you", "After You"),
+          ("rang-the-bell", "Rang the Bell"), ("on-purpose", "On Purpose"), ("homework", "Did the Homework") };
 
     private static readonly (string id, string title, string tagline, string ink)[] PosterTable =
     {
@@ -106,13 +137,16 @@ public static class SecretsTest
         ("gem-finish", "Gem Finish", "Out of the slab and onto the table", "#3FB8A8"),
         ("lucky-common", "Penny's Common", "It likes the top of the deck", "#C8901E"),
         ("where-it-started", "Where It Started", "The deck you walked in with", "#4F8A3F"),
+        ("ryos-night", "Ryo's Night", "He got the last hit. He'll tell you.", "#F2C14E"),
     };
 
-    /// <summary>The 7 new scenes, each on its secret's find (R2 spec 6).</summary>
+    /// <summary>R2's 7 new scenes and R3's 7, each on its secret's find (R2 spec 6; R3's words file 4).</summary>
     private static readonly (string id, string scene)[] SceneTable =
     {
         ("first-dragon", "ryos-dragon"), ("lend-a-hand", "kit-corkboard"), ("out-of-the-box", "mika-box"), ("gem-finish", "odile-gem"),
         ("top-of-the-deck", "penny-top"), ("kits-binder", "kit-binder"), ("rookie-again", "ryo-rookie-again"),
+        ("ring-the-bell", "gus-bell"), ("twice-on-purpose", "vera-twice"), ("early-delivery", "bryony-arrives"), ("signed-for", "bryony-signed"),
+        ("return-address", "bryony-postcard"), ("throwback", "gus-throwback"), ("ryos-night", "ryos-night"),
     };
 
     /// <summary>The seven starters' decks, both editions (CampaignState.Starters in the app, which the harness can't read).</summary>
@@ -120,7 +154,8 @@ public static class SecretsTest
 
     private const string GiftDeck = "kit-swordsoul", BrawlHook = "stream:brawl:quarter-final";
 
-    private static readonly string[] HintIds = { "plain-truth", "exact-change", "one-to-spare", "stubborn", "thousand-cuts", "first-page", "first-dragon", "mirror", "after-you" };
+    private static readonly string[] HintIds = { "plain-truth", "exact-change", "one-to-spare", "stubborn", "thousand-cuts", "first-page", "first-dragon", "mirror", "after-you",
+        "ring-the-bell", "early-delivery", "throwback", "trade-night", "homework", "ryos-night" };
 
     /// <summary>
     /// The shop's lines as they were numbered before the secrets (ef9944c: shop.txt, then shop-hours.txt merged): per hook, four hex
@@ -196,9 +231,11 @@ public static class SecretsTest
         ("weekend:board", "56ed2c669d84"),
     };
 
-    /// <summary>The same for the 36 footers the secrets brought (21 in R1, 15 in R2), "shopline:footer+#0" first (shop.txt's numbered:). New ones go after them.</summary>
+    /// <summary>The same for the 66 footers the secrets brought (21 in R1, 15 in R2, 30 in R3), "shopline:footer+#0" first (shop.txt's numbered:). New ones go after them.</summary>
     private const string LateRecord = "63b8b34f6ba187e34aff4e46ff759d9c1ee8e1cd35f705cdd6ac21bc2b99c701d62e4da62b38bfa4dcce"
-        + "ac58e1f8c33170e9056b06d41a7820237fc443d165a6f3dd02cc83a1e87d";
+        + "ac58e1f8c33170e9056b06d41a7820237fc443d165a6f3dd02cc83a1e87d"
+        + "afa649c9f382fb1886fdb8fddc9a2370db787c14623438529450c958c487"
+        + "cead9be1b89c4666a52e71b28c0eec56ba10d3a98ef0aeee5a8b0b0ffa79";
 
     public static int Run(string root, string[] args) =>
         Run(SqliteCardDatabase.LoadFolder(Path.Combine(root, "vendor", "BabelCDB")), root, args);
@@ -219,7 +256,7 @@ public static class SecretsTest
             Console.WriteLine($"  {(ok ? "ok  " : "FAIL")} {what}");
             if (ok) passed++; else { failures++; failed.Add(step); }
         }
-        Console.WriteLine("\nThe secrets (SECRETS-R1-SPEC and SECRETS-R2-SPEC 3.4):");
+        Console.WriteLine("\nThe secrets (SECRETS-R1-SPEC, SECRETS-R2-SPEC and SECRETS-R3-SPEC 3.4):");
         if (broken.Count > 0) Console.WriteLine($"  --secrets-test with the broken rule's expectation for: {string.Join(", ", broken)} (those steps must FAIL)");
         var scratch = Path.Combine(Path.GetTempPath(), "ygo-secrets-" + Guid.NewGuid().ToString("N").Substring(0, 8));
         Directory.CreateDirectory(scratch);
@@ -247,6 +284,10 @@ public static class SecretsTest
                     ("decks", () => Step12Decks(Check, Br, env)),
                     ("looks", () => Step13Looks(Check, Br, env)),
                     ("gift", () => Step14Gift(Check, Br, env)),
+                    ("events", () => Step15Events(Check, Br, env)),
+                    ("week", () => Step16Week(Check, Br, env)),
+                    ("bryony", () => Step17Bryony(Check, Br, env)),
+                    ("names", () => Step18Names(Check, Br, env)),
                 };
                 foreach (var (name, run) in steps)
                 {
@@ -269,6 +310,19 @@ public static class SecretsTest
 
     // ---------------- shared helpers (Arbitrage.Secrets.cs uses them too) ----------------
 
+    /// <summary>
+    /// How a secret is met: a built duel (<see cref="Make"/>), or a screen event (<see cref="Raise"/>) raised on a save made ready for it.
+    /// <see cref="Weekday"/>: the day it wants, or null for any (met with no calendar, then).
+    /// </summary>
+    internal sealed class Meeting
+    {
+        public string Id = "", Raise = "";
+        public int? Weekday;
+        public Func<Profile, (DuelStats stats, CareerContext context)>? Make;
+        /// <summary>An event's save: what its other checks read there.</summary>
+        public Action<Profile> Ready = _ => { };
+    }
+
     /// <summary>The campaign as the app loads it, with the secrets' facts bound to real card unlocks.</summary>
     internal sealed class Env
     {
@@ -279,6 +333,8 @@ public static class SecretsTest
         public readonly Story Story;
         /// <summary>The shipped data; <see cref="Listed"/> is the same file with its hidden entries cut out.</summary>
         public readonly Accomplishments Data, Listed;
+        /// <summary>How each secret is met, in the data's order; <see cref="Duels"/> is the ones a duel meets.</summary>
+        public readonly IReadOnlyList<Meeting> Meetings;
         public readonly IReadOnlyList<(string id, Func<Profile, (DuelStats stats, CareerContext context)> make)> Duels;
         /// <summary>The seven starters and every deck sold ready to play (them and the structure decks), base codes, as the app gives them.</summary>
         public readonly IReadOnlyList<StarterList> Starters;
@@ -304,10 +360,11 @@ public static class SecretsTest
             Boxes = Starters.Select(s => s.Main).Concat(Directory.GetFiles(Path.Combine(root, "decks", "structure"), "*.ydk").OrderBy(f => f, StringComparer.Ordinal)
                 .Select(f => (IReadOnlyList<uint>)Base(Deck.LoadYdk(f).Main))).ToList();
             Road = Road.Load(Path.Combine(root, "campaign"), Camp.Roster);
-            _facts = FactsOf(Unlocks, Cards, Boxes, Starters);
+            _facts = FactsOf(Unlocks, Cards, Boxes, Starters, Camp.Printings, Camp.Circuits);
             Data = Parse(Text);
             Listed = Parse(WithoutHidden(Text));
-            Duels = Fixtures(cards, _facts);
+            Meetings = Fixtures(cards, _facts, Camp.Circuits);
+            Duels = Meetings.Where(m => m.Make != null).Select(m => (m.Id, m.Make!)).ToList();
         }
 
         public bool SceneExists(string id) => Story.Scenes.Any(s => s.Id == id);
@@ -353,11 +410,50 @@ public static class SecretsTest
 
         public Profile Reload(Profile p) => Load(Save(p));
 
-        /// <summary>One result of <paramref name="id"/>'s built duel on this save.</summary>
+        public Meeting How(string id) => Meetings.First(m => m.Id == id);
+
+        /// <summary>A real calendar over the save, on that day of the week.</summary>
+        public GameCalendar On(Profile p, int weekday)
+        {
+            var c = Camp.Cal(p);
+            c.WeekdayOverride = weekday;
+            return c;
+        }
+
+        /// <summary>The calendar a secret is met with: its day of the week's, or none when any day will do.</summary>
+        public GameCalendar? Day(Profile p, string id) => How(id).Weekday is int day ? On(p, day) : null;
+
+        /// <summary><see cref="Accomplishments.AfterDuel"/> on <paramref name="id"/>'s day.</summary>
+        public CareerResult After(Profile p, string id, DuelStats stats, CareerContext context, Accomplishments? data = null) => (data ?? Data).AfterDuel(p, stats, context, Day(p, id));
+
+        /// <summary>One result of <paramref name="id"/>'s built duel on this save, or of its event.</summary>
         public CareerResult Meet(Profile p, string id, Accomplishments? data = null)
         {
-            var (stats, context) = Duels.First(d => d.id == id).make(p);
-            return (data ?? Data).AfterDuel(p, stats, context);
+            var how = How(id);
+            if (how.Make == null)
+            {
+                how.Ready(p);
+                return (data ?? Data).Raise(p, how.Raise, Day(p, id));
+            }
+            var (stats, context) = how.Make(p);
+            return After(p, id, stats, context, data);
+        }
+
+        /// <summary>
+        /// The same through a driver's own calendar, its day of the week set for the meeting. <paramref name="morning"/>: the Pick's event waits
+        /// for a day with no duel yet (Close up ends today).
+        /// </summary>
+        public CareerResult Drive(CalendarTest.Challenges run, Meeting how, bool morning = true)
+        {
+            if (how.Raise == "pickbought" && morning && run.C.DuelsToday > 0) run.C.CloseUp();
+            run.C.WeekdayOverride = how.Weekday;
+            try
+            {
+                if (how.Make != null) { var (s, c) = how.Make(run.P); return run.Duel(c, s); }
+                how.Ready(run.P);
+                return run.Data.Raise(run.P, how.Raise, run.C);
+            }
+            finally { run.C.WeekdayOverride = null; }
         }
     }
 
@@ -369,14 +465,18 @@ public static class SecretsTest
         return new CardUnlocks(cards, printings, circuits, roster, new HashSet<uint>(), LoadDeck, catalog);
     }
 
-    /// <summary>The facts as the app binds them (3.2, 3.5; R2 3.6): the signature, the base code, the keepsake with no slab, the decks sold.</summary>
-    internal static SecretFacts FactsOf(CardUnlocks unlocks, ICardDataProvider cards, IReadOnlyList<IReadOnlyList<uint>> boxes, IReadOnlyList<StarterList> starters) => new SecretFacts
+    /// <summary>The facts as the app binds them (3.2, 3.5; R2 3.6; R3 3.2, 3.6): the signature, the base code, the keepsake with no slab, the decks sold.</summary>
+    internal static SecretFacts FactsOf(CardUnlocks unlocks, ICardDataProvider cards, IReadOnlyList<IReadOnlyList<uint>> boxes, IReadOnlyList<StarterList> starters,
+        PrintingIndex printings, Circuits circuits) => new SecretFacts
     {
         SignatureOf = unlocks.SignatureOf,
         BaseCode = c => Banlist.BaseCode(c, cards),
         GiveKeepsake = (p, code, rarity, id) => unlocks.GiveKeepsake(p, code, rarity, 0, id),
         BoxMains = () => boxes,
         Starters = () => starters,
+        FirstYear = c => printings.FirstYear(c, cards.Get(c)?.Alias ?? 0),
+        ShopYear = circuits.ShopYear,
+        Signatures = () => unlocks.Signatures.Values.Where(c => c != 0).Distinct().ToList(),
     };
 
     /// <summary>accomplishments.txt with every hidden entry's block cut out (titles and posters stay).</summary>
@@ -414,7 +514,7 @@ public static class SecretsTest
     }
 
     /// <summary>A plain win that meets no accomplishment, secret or listed: three attacks and 100 damage taken.</summary>
-    private static DuelStats Plain(ICardDataProvider cards, bool tag = false)
+    internal static DuelStats Plain(ICardDataProvider cards, bool tag = false)
     {
         var s = CareerTest.Blank(cards, tag);
         s.Attacks = 3;
@@ -484,11 +584,11 @@ public static class SecretsTest
     private static List<uint> Elves(int mark, int size = 40) => Enumerable.Repeat(MysticalElf, size - 1).Append((uint)(1000 + mark)).ToList();
 
     /// <summary>
-    /// One built duel per secret that meets it, in the data's order; Arbitrage.Secrets reads them. A fixture first puts on the save what
+    /// One built duel (or event) per secret that meets it, in the data's order; Arbitrage.Secrets reads them. A fixture first puts on the save what
     /// its condition reads there (a scene seen, an earlier secret found, a total one short), then returns new stats and a new context:
     /// one duel, counted once.
     /// </summary>
-    internal static IReadOnlyList<(string id, Func<Profile, (DuelStats stats, CareerContext context)> make)> Fixtures(ICardDataProvider cards, SecretFacts facts)
+    internal static IReadOnlyList<Meeting> Fixtures(ICardDataProvider cards, SecretFacts facts, Circuits circuits)
     {
         DuelStats With(Action<DuelStats> set, bool tag = false) { var s = Plain(cards, tag); set(s); return s; }
         uint Sig(string who) => facts.SignatureOf(who);
@@ -553,14 +653,47 @@ public static class SecretsTest
                 c.MainDeck = facts.Starters().First(s => s.Name == "classic").Main;
                 return (Plain(cards), c);
             }),
+            ("signed-for", _ => (Plain(cards), Won("bryony"))),
+            // The shop far enough on for a deck of 2002's cards; no marked card, whose year nobody knows.
+            ("throwback", p => { OpenShop(p, facts, circuits, 2012); var c = Won("ryo"); c.MainDeck = Old(39, OtherFinisher); return (Plain(cards), c); }),
+            ("trade-night", p => { p.Seen.Add("tag-night"); var c = Won("ryo"); c.MainDeck = Old(37, Sig("hollis"), Sig("brask"), Sig("tink")); return (Plain(cards), c); }),
+            ("homework", _ => { var c = Won("ryo"); c.Reward = new DuelReward { FirstWin = true }; c.Scouted = true; return (Plain(cards), c); }),
+            ("ryos-night", _ => (TagHit(cards, you: false), Won("ryo", tag: true, partner: "rookie-ryo"))),
+            ("by-the-window", _ => (With(s => s.Tally.Turns = 20), Won("hollis"))),
         };
-        return made.Select((d, i) => (d.id, (Func<Profile, (DuelStats stats, CareerContext context)>)(p =>
+        var events = new (string id, Action<Profile> ready)[]
+        {
+            ("ring-the-bell", p => p.Seen.Add("finale")),
+            ("twice-on-purpose", _ => { }),
+            ("early-delivery", _ => { }),
+            ("return-address", p => MarkFound(p, "signed-for")),
+        };
+        int? Weekday(string id) => DaySecrets.Any(d => d.id == id) ? DaySecrets.First(d => d.id == id).day : null;
+        var duels = made.Select((d, i) => (d.id, make: (Func<Profile, (DuelStats stats, CareerContext context)>)(p =>
         {
             var (s, c) = d.make(p);
             if (c.MainDeck.All(x => x == MysticalElf)) c.MainDeck = Elves(i, c.MainDeck.Count);
             if (d.id == "whisperer") p.Career.Totals[CareerStats.DeckRunKey(CareerStats.Hash(c.MainDeck))] = 9;
             return (s, c);
         }))).ToList();
+        return Table.Where(t => duels.Any(d => d.id == t.id) || events.Any(e => e.id == t.id)).Select(t => IsEvent(t.id)
+            ? new Meeting { Id = t.id, Weekday = Weekday(t.id), Raise = EventSecrets.First(e => e.id == t.id).raise, Ready = events.First(e => e.id == t.id).ready }
+            : new Meeting { Id = t.id, Weekday = Weekday(t.id), Make = duels.First(d => d.id == t.id).make }).ToList();
+    }
+
+    /// <summary>Mystical Elves and these cards.</summary>
+    private static List<uint> Old(int elves, params uint[] more) => Enumerable.Repeat(MysticalElf, elves).Concat(more).ToList();
+
+    /// <summary>Circuits won, from the first, until the shop sells that year's sets.</summary>
+    private static void OpenShop(Profile p, SecretFacts facts, Circuits circuits, int year)
+    {
+        for (int c = 0; c < circuits.All.Count && facts.ShopYear(p) < year; c++) Clear(p, circuits, c);
+    }
+
+    private static void Clear(Profile p, Circuits circuits, int circuit)
+    {
+        for (int m = 0; m < circuits.All[circuit].Matches.Count; m++)
+            if (!p.HasWon(circuit, m)) p.MatchWins[Profile.MatchKey(circuit, m)] = 1;
     }
 
     /// <summary>A slab of a card on the save, once.</summary>
@@ -610,7 +743,7 @@ public static class SecretsTest
             var d = data.Find(t.id);
             if (d == null) { bad.Add($"{t.id} missing"); continue; }
             void Same(string what, string got, string wanted) { if (got != wanted) bad.Add($"{t.id} {what} \"{got}\" (want \"{wanted}\")"); }
-            Same("scope", d.Scope.ToString(), IsCareer(t.id) ? "Career" : "Duel");
+            Same("scope", d.Scope.ToString(), IsCareer(t.id) ? "Career" : IsEvent(t.id) ? "Event" : "Duel");
             Same("name", d.Name, t.name);
             Same("need", d.Scope == AccScope.Career ? $"count {d.Count} {string.Join(",", d.Tiers)}" : string.Join(" ", d.Need), t.need);
             Same("tag", d.Tag.ToString(), t.tag.ToString());
@@ -657,11 +790,11 @@ public static class SecretsTest
         }
         Check($"every character, signature, scene, secret and printing it names is there, each scene: reward on its own accomplish:{Short(refs)}", refs.Count == 0);
 
-        // The card backs: a secret's back is price 0 and opens with that secret, and every such back is some secret's.
-        var paidBacks = hidden.SelectMany(d => d.Pays.SelectMany(g => g).Where(r => r.Kind == "back").Select(r => $"{r.Id} back 0 secret {d.Id}")).OrderBy(x => x, StringComparer.Ordinal).ToList();
+        // The card backs and the tint: a secret's is price 0 and opens with that secret, and every such item is some secret's.
+        var paidBacks = hidden.SelectMany(d => d.Pays.SelectMany(g => g).Where(r => r.Kind is "back" or "tint").Select(r => $"{r.Id} {r.Kind} 0 secret {d.Id}")).OrderBy(x => x, StringComparer.Ordinal).ToList();
         var roadBacks = env.Road.SouvenirSpecs.Where(x => x.Price == 0 || x.Open.StartsWith("secret", StringComparison.Ordinal)).Select(x => $"{x.Id} {x.Kind} {x.Price} {x.Open}").OrderBy(x => x, StringComparer.Ordinal).ToList();
-        Check($"the {paidBacks.Count} card backs the secrets pay (want 2) are road.txt's {roadBacks.Count} price-0 ones, each opened by the same secret: {string.Join(", ", roadBacks)}{Short(env.Road.Problems.ToList(), 2)}",
-            paidBacks.Count == 2 && paidBacks.SequenceEqual(roadBacks) && env.Road.Problems.Count == 0);
+        Check($"the {paidBacks.Count} card backs and tints the secrets pay (want 4 and 1) are road.txt's {roadBacks.Count} price-0 ones, each opened by the same secret: {string.Join(", ", roadBacks)}{Short(env.Road.Problems.ToList(), 2)}",
+            paidBacks.Count(x => x.Contains(" back ")) == 4 && paidBacks.Count(x => x.Contains(" tint ")) == 1 && paidBacks.SequenceEqual(roadBacks) && env.Road.Problems.Count == 0);
         var dares = env.Story.Scenes.Where(s => s.Id == "ngplus-beginner-clear").SelectMany(s => s.Lines).ToList();
         var dare = dares.Count > 0 ? dares[^1] : default;
         Check($"New Game+'s Beginner Circuit scene ends on Ryo's dare (\"{dare.Text}\")", dare.Speaker == "rookie-ryo" && dare.Text.Contains("the deck you first walked in with"));
@@ -694,7 +827,7 @@ public static class SecretsTest
         bool rare = true;
         foreach (var (pools, hook) in new[] { (FooterPools(shopText), "footer"), (FooterPools(alleyText, BrawlHook), BrawlHook) })
         {
-            // Only the secrets some pool names: every subset of all of them is 2 to the 27th.
+            // Only the secrets some pool names: every subset of all of them is 2 to the 37th.
             var gates = pools.SelectMany(p => p.Found.Concat(p.Unfound).Append(p.Hint)).Where(id => id.Length > 0).Distinct().ToList();
             var parts = new List<string>();
             foreach (var band in bands)
@@ -836,8 +969,8 @@ public static class SecretsTest
         var apart = known.Where(k => !listed.Any(l => l.key == k.Key && LineHash(l.speaker, l.text) == k.Value)).Select(k => k.Key).ToList();
         Check($"LineKeys: {listed.Count} keys, all different; the {known.Count} old ones on their old lines{Short(apart, 3)}; the {fresh.Count} added since on shopline:footer+# and on no old key{Short(strays, 3)}; "
               + $"footer+#0 to #{LateRecord.Length / 4 - 1} in their order ({late.Count} moved)",
-            listed.Select(l => l.key).Distinct().Count() == listed.Count && apart.Count == 0 && fresh.Count >= 36 && strays.Count == 0 && late.Count == 0);
-        Check($"a save that has heard all of those still hears each of the {added.Count} lines added since (want 36 or more) as new; {dead.Count} start out heard{Short(dead, 3)}", added.Count >= 36 && dead.Count == 0);
+            listed.Select(l => l.key).Distinct().Count() == listed.Count && apart.Count == 0 && fresh.Count >= 66 && strays.Count == 0 && late.Count == 0);
+        Check($"a save that has heard all of those still hears each of the {added.Count} lines added since (want 66 or more) as new; {dead.Count} start out heard{Short(dead, 3)}", added.Count >= 66 && dead.Count == 0);
     }
 
     /// <summary>A pool of shop.txt or shop-hours.txt read on its own: its gates (the first day and slot) and lines.</summary>
@@ -929,16 +1062,20 @@ public static class SecretsTest
             "vs:vera", "vs:vera,kit", "partner:kit", "seen:gift-ines", "found:other", "finisher:code:15025844", "finisher:sig:vera", "lostrun>=1",
             "endlp==1", "lasthit<=1000", "exact==1", "theirs==0", "decksize==60", "monsters==normalmon", "dealt>=taken", "taken<=dealt",
             "boss", "boxdeck", "starterdeck", "gemfinish", "ngplus", "mirror>=20", "deckrun>=10", "partnerduels>=25", "usedorplayed:code:40640057>=1", "usedorplayed:code:40640057==0",
+            "on:mon", "on:sat,sun", "on:mon,tue on:tue", "firsttry", "scouted", "deckage>=10", "decksigs>=3", "endlp>=1 endlp<=5", "endlp==3 endlp<=3", "endlp>=5 dealt<=1",
         };
+        string Event(string need, string more = "hidden: note | place\nfind: few\n") => Entry(need, more: more).Replace("| duel |", "| event |");
+        var eventChecks = new[] { "event:bell", "event:no-such-event", "event:bell seen:gift-ines", "event:bell found:other", "event:bell on:mon,tue", "event:bell ngplus", "event:bell day.duels==0" };
         string Counter(string count) => $"acc: x | career | X\ntext: t\ncount: {count}\ntiers: 15\npays: title:t\nhidden: note | place\nfind: few\n{tail}";
         List<string> Problems(string text) => env.Parse(text).Problems.ToList();
         var good = checks.Select(c => (c, Problems(Entry("won " + c))))
             .Concat(new[] { "common", "rare", "super", "ultra", "secret" }.Select(r => ("keepsake " + r, Problems(Entry(pays: "keepsake:15025844:" + r)))))
-            .Concat(new[] { "back:machine-oil", "recipe:kit-swordsoul" }.Select(x => (x, Problems(Entry(pays: x)))))
+            .Concat(new[] { "back:machine-oil", "tint:window-seat", "recipe:kit-swordsoul" }.Select(x => (x, Problems(Entry(pays: x)))))
+            .Concat(eventChecks.Select(c => (c, Problems(Event(c)))))
             .Concat(new[] { "career.sinceconcede", "career.assists", "career.choosesecondwins" }.Select(k => (k, Problems(Counter(k)))))
             .Concat(new[] { "most", "curious", "few" }.Select(f => ("find " + f, Problems(Entry(more: $"hidden: note | place\nfind: {f}\n")))))
             .Where(x => x.Item2.Count > 0).Select(x => $"{x.Item1}: {x.Item2[0]}").ToList();
-        Check($"all {checks.Length} new checks, 5 rarities, a back, a recipe, the 3 counters and 3 find: words parse clean{Short(good)}", good.Count == 0);
+        Check($"all {checks.Length} new checks, {eventChecks.Length} event entries, 5 rarities, a back, a tint, a recipe, the 3 counters and 3 find: words parse clean{Short(good)}", good.Count == 0);
         var kept = env.Parse(Entry(pays: "keepsake:15025844:super")).All[0].Pays[0][0];
         Check($"keepsake:15025844:super reads as {kept.Kind}, code {kept.Code}, {kept.Rarity}, id \"{kept.Id}\" and prints as {kept}",
             kept.Kind == "keepsake" && kept.Code == MysticalElf && kept.Rarity == Rarity.SuperRare && kept.Id == "" && kept.ToString() == "keepsake:15025844:super");
@@ -978,9 +1115,29 @@ public static class SecretsTest
             ("recipe: with a deck that isn't a gift", Entry(pays: "recipe:classic")),
             ("back: with a bad id", Entry(pays: "back:Machine!")),
             ("a deck run in a count:", Counter(CareerStats.DeckRunKey(5))),
+            ("a lesson in a count:", Counter("career." + CareerStats.LessonPrefix + "last-in-first-out")),
+            ("a scouted report in a count:", Counter("career." + CareerStats.ScoutedPrefix + "vera")),
+            ("tint: with a bad id", Entry(pays: "tint:Window!")),
+            ("an empty on:", Entry("won on:")),
+            ("on: with no such day", Entry("won on:noday")),
+            ("on: with a day twice", Entry("won on:mon,mon")),
+            ("two on: with no day in common", Entry("won on:mon on:tue")),
+            ("on: with a bad day on an event entry", Event("event:bell on:noday")),
+            ("a range no number is in", Entry("won endlp>=5 endlp<=1")),
+            ("two numbers on one key", Entry("won turns==5 turns==6")),
+            ("a number under its own floor", Entry("won turns==5 turns>=9")),
+            ("the same on day.duels", Event("event:bell day.duels>=2 day.duels<=1")),
+            ("an event entry that isn't hidden", Event("event:bell", more: "")),
+            ("an event entry with no event:", Event("seen:gift-ines")),
+            ("an event entry with two", Event("event:bell event:postcard")),
+            ("an empty event:", Event("event:")),
+            ("a colon in an event's name", Event("event:shopbuy:pick")),
+            ("event: on a duel entry", Entry("won event:bell")),
         };
+        foreach (var c in new[] { "won", "own", "tag", "vs:vera", "partner:kit", "turns>=5", "lostrun>=1", "firsttry", "scouted", "deckage>=10", "decksigs>=3", "finisher:sig:vera", "boss", "day.wins>=1" })
+            bad.Add(($"{c} on an event entry", Event("event:bell " + c)));
         foreach (var scope in new[] { "day", "week" })
-            foreach (var c in new[] { "vs:vera", "partner:kit", "seen:gift-ines", "found:other", "finisher:sig:vera", "lostrun>=1", "endlp==1", "lasthit<=9", "exact==1", "theirs==0", "decksize==60", "monsters==normalmon",
+            foreach (var c in new[] { "on:mon", "firsttry", "scouted", "deckage>=10", "decksigs>=3", "event:bell", "vs:vera", "partner:kit", "seen:gift-ines", "found:other", "finisher:sig:vera", "lostrun>=1", "endlp==1", "lasthit<=9", "exact==1", "theirs==0", "decksize==60", "monsters==normalmon",
                          "boss", "boxdeck", "starterdeck", "gemfinish", "ngplus", "mirror>=20", "deckrun>=10", "partnerduels>=25", "usedorplayed:code:40640057>=1" })
                 bad.Add(($"{c} on a {scope} entry", Challenge(scope, c)));
         var wrong = bad.Select(b => (b.what, got: Problems(b.text))).Where(b => b.got.Count != 1).Select(b => $"{b.what}: {b.got.Count} problems ({string.Join(" / ", b.got)})").ToList();
@@ -995,11 +1152,12 @@ public static class SecretsTest
         {
             ("no line", "", 0), ("a secret back at 0", $"souvenir: back | x | X | 0 | secret overkill | {look}", 0), ("a sold back", $"souvenir: back | x | X | 100 | kitwins 1 | {look}", 0),
             ("a secret back with a price", $"souvenir: back | x | X | 100 | secret overkill | {look}", 1), ("price 0 with no secret", $"souvenir: back | x | X | 0 | - | {look}", 1),
-            ("price 0 for a Kit win", $"souvenir: back | x | X | 0 | kitwins 1 | {look}", 1), ("a secret tint", "souvenir: tint | x | X | 0 | secret overkill | bg=#17110A motif=wash", 1),
+            ("price 0 for a Kit win", $"souvenir: back | x | X | 0 | kitwins 1 | {look}", 1), ("a secret tint", "souvenir: tint | x | X | 0 | secret overkill | bg=#17110A motif=wash", 0),
+            ("a secret tint with a price", "souvenir: tint | x | X | 100 | secret overkill | bg=#17110A motif=wash", 1),
             ("a secret frame", $"souvenir: frame | x | X | 0 | secret overkill | {look}", 1), ("secret with no id", $"souvenir: back | x | X | 0 | secret | {look}", 1),
         };
         var lines = souvenirs.Select(x => (x.what, x.want, got: RoadProblems(x.line))).Where(x => x.got.Count != x.want).Select(x => $"{x.what}: {x.got.Count} (want {x.want}) {string.Join(" / ", x.got)}").ToList();
-        Check($"road.txt's souvenirs: 3 good lines are clean and {souvenirs.Count(x => x.want == 1)} bad ones are one problem each{Short(lines)}", lines.Count == 0);
+        Check($"road.txt's souvenirs: {souvenirs.Count(x => x.want == 0)} good lines are clean and {souvenirs.Count(x => x.want == 1)} bad ones are one problem each{Short(lines)}", lines.Count == 0);
         var token = Problems(Entry("won sparkle"));
         int want = Br("grammar") ? 0 : 1;
         Check($"an unknown token is {token.Count} problem (want {want}){Short(token)}", token.Count == want);
@@ -1011,9 +1169,9 @@ public static class SecretsTest
     {
         Console.WriteLine("\n 3. Each secret's edges (3.4):");
         var cards = env.Cards;
-        Check($"a fixture for each of the {Table.Length}, in order", env.Duels.Select(d => d.id).SequenceEqual(Table.Select(t => t.id)));
+        Check($"a fixture for each of the {Table.Length}, in order", env.Meetings.Select(d => d.Id).SequenceEqual(Table.Select(t => t.id)) && env.Meetings.Where(m => m.Make == null).Select(m => m.Id).SequenceEqual(EventSecrets.Select(e => e.id)));
         var bad = new List<string>();
-        foreach (var (id, _) in env.Duels)
+        foreach (var id in env.Meetings.Select(m => m.Id))
         {
             var got = env.Meet(CareerTest.Fresh(), id).Finds.Select(e => e.Def.Id).ToList();
             // Five losses in a row are also one: Stubborn's duel finds Second Cup on a save without it.
@@ -1027,6 +1185,16 @@ public static class SecretsTest
             var made = env.Duels.First(d => d.id == id).make(p);
             change?.Invoke(made.stats, made.context);
             return made;
+        }
+        uint Sig(string who) => env.Unlocks.SignatureOf(who);
+        // Ryo's report opened on day 5, read on day 6 as the app reads it.
+        bool Yesterday(Profile p)
+        {
+            p.Calendar.Day = 5;
+            Secrets.NoteScouted(p, "ryo", env.On(p, 2));
+            bool today = Secrets.ScoutedToday(p, "ryo", env.On(p, 2));
+            p.Calendar.Day = 6;
+            return !today || Secrets.ScoutedToday(p, "ryo", env.On(p, 3));
         }
         var misses = new (string id, string what, Func<Profile, (DuelStats, CareerContext)> make)[]
         {
@@ -1087,18 +1255,40 @@ public static class SecretsTest
             ("rookie-again", "another starter", p => Near(p, "rookie-again", (s, c) => c.MainDeck = env.Starter("zombies").Main)),
             ("rookie-again", "one card changed", p => Near(p, "rookie-again", (s, c) => c.MainDeck = c.MainDeck.Skip(1).Append(OtherFinisher).ToList())),
             ("rookie-again", "no starter known", p => { var made = Near(p, "rookie-again"); foreach (var c in p.Collection.All.ToList()) p.Collection.Remove(c); return made; }),
+            ("signed-for", "another opponent", p => Near(p, "signed-for", (s, c) => c.Opponent = "kit")),
+            ("throwback", "a loaner", p => Near(p, "throwback", (s, c) => c.Loaner = true)),
+            ("throwback", "one card 9 years old", p => Near(p, "throwback", (s, c) => c.MainDeck = Old(39, Printed(env, env.Facts.ShopYear(p) - 9)))),
+            ("throwback", "a card with no year", p => Near(p, "throwback", (s, c) => c.MainDeck = Old(39, 1007))),
+            ("throwback", "an empty deck", p => Near(p, "throwback", (s, c) => c.MainDeck = Array.Empty<uint>())),
+            ("throwback", "the shop still in its first year", p => { var made = Near(p, "throwback"); p.MatchWins.Clear(); return made; }),
+            ("trade-night", "2 signatures", p => Near(p, "trade-night", (s, c) => c.MainDeck = Old(38, Sig("hollis"), Sig("brask")))),
+            ("trade-night", "2 signatures, one of them three times", p => Near(p, "trade-night", (s, c) => c.MainDeck = Old(36, Sig("hollis"), Sig("brask"), Sig("brask"), Sig("brask")))),
+            ("trade-night", "one of the three also in the Extra Deck, two in all", p => Near(p, "trade-night", (s, c) => { c.MainDeck = Old(38, Sig("hollis"), Sig("brask")); c.ExtraDeck = new[] { Sig("brask") }; })),
+            ("trade-night", "a loaner", p => Near(p, "trade-night", (s, c) => c.Loaner = true)),
+            ("trade-night", "tag-night unseen", p => { var made = Near(p, "trade-night"); p.Seen.Remove("tag-night"); return made; }),
+            ("homework", "one loss before", p => Near(p, "homework", (s, c) => c.LostRun = 1)),
+            ("homework", "a rematch", p => Near(p, "homework", (s, c) => c.Reward = new DuelReward { Repeat = true })),
+            ("homework", "a duel with no match behind it", p => Near(p, "homework", (s, c) => c.Reward = null)),
+            ("homework", "no report opened", p => Near(p, "homework", (s, c) => c.Scouted = false)),
+            ("homework", "a report opened yesterday", p => Near(p, "homework", (s, c) => c.Scouted = Yesterday(p))),
+            ("ryos-night", "you land the last hit", p => { var made = Near(p, "ryos-night"); return (TagHit(cards, you: true), made.context); }),
+            ("ryos-night", "their own card ends it", p => { var made = Near(p, "ryos-night"); return (TagHit(cards, you: false, theirs: true), made.context); }),
+            ("ryos-night", "Ryo wins by deck-out", p => { var made = Near(p, "ryos-night"); return (Scripted(cards, () => false, M.Damage(1, 800)), made.context); }),
+            ("ryos-night", "another partner", p => Near(p, "ryos-night", (s, c) => c.Partner = "kit")),
+            ("by-the-window", "19 turns", p => Near(p, "by-the-window", (s, c) => s.Tally.Turns = 19)),
+            ("by-the-window", "another opponent", p => Near(p, "by-the-window", (s, c) => c.Opponent = "vera")),
         };
         bad.Clear();
         foreach (var (id, what, make) in misses)
         {
             var p = CareerTest.Fresh();
             var (stats, context) = make(p);
-            bool found = env.Data.AfterDuel(p, stats, context).Finds.Any(e => e.Def.Id == id);
-            // The broken rules: one attack still counts for Fortress Patience, and nine do for No Retreat.
-            bool want = Br("edges") && (what == "1 attack" || what == "9 attacks");
+            bool found = env.After(p, id, stats, context).Finds.Any(e => e.Def.Id == id);
+            // The broken rules: one attack still counts for Fortress Patience, nine do for No Retreat, and 19 turns for By the Window.
+            bool want = Br("edges") && (what == "1 attack" || what == "9 attacks" || what == "19 turns");
             if (found != want) bad.Add($"{id} at {what}: {(found ? "found" : "not found")}");
         }
-        Check($"each of the {misses.Length} near misses finds nothing of it, all {Table.Length} covered{Short(bad)}", bad.Count == 0 && misses.Select(m => m.id).Distinct().Count() == Table.Length);
+        Check($"each of the {misses.Length} near misses finds nothing of it, all {env.Duels.Count} duels covered{Short(bad)}", bad.Count == 0 && misses.Select(m => m.id).Distinct().Count() == env.Duels.Count);
         // Each on a save of its own (the counters move on every loss). Plays It Out is the one a loss finds, so it is won.
         bad.Clear();
         foreach (var (id, make) in env.Duels)
@@ -1107,10 +1297,11 @@ public static class SecretsTest
             var (s, c) = make(p);
             int had = Secrets.FoundCount(p, env.Data);
             s.Tally.Winner = c.Winner = 1 - c.Winner;
-            if (env.Data.AfterDuel(p, s, c).Finds.Count > 0 || Secrets.FoundCount(p, env.Data) != had) bad.Add(id);
+            if (env.After(p, id, s, c).Finds.Count > 0 || Secrets.FoundCount(p, env.Data) != had) bad.Add(id);
         }
-        Check($"the same {Table.Length} duels with the other result find nothing{Short(bad)}", bad.Count == 0);
+        Check($"the same {env.Duels.Count} duels with the other result find nothing{Short(bad)}", bad.Count == 0);
         Readings(Check, env);
+        Days(Check, env);
 
         var set = Scripted(cards, M.Damage(0, 3000), M.Lp(0, 1));
         var paid = Scripted(cards, M.Damage(0, 3000), M.Cost(0, 1000), M.Recover(0, 500));
@@ -1124,6 +1315,94 @@ public static class SecretsTest
             deckOut.Value("exact") == 0 && deckOut.Value("lasthit") == 0 && env.Data.AfterDuel(CareerTest.Fresh(), deckOut, Won("ryo")).Finds.Count == 0);
         Finishers(Check, Br, env);
         Endings(Check, Br, env);
+    }
+
+    /// <summary>A card first printed that year.</summary>
+    private static uint Printed(Env env, int year) => env.Cards.All.Where(c => c.Alias == 0 && env.Facts.FirstYear(c.Code) == year).Min(c => c.Code);
+
+    /// <summary>R3's days and decks: every on: on its day alone and never without a calendar; what still counts at the edge of each near miss.</summary>
+    private static void Days(Action<string, bool> Check, Env env)
+    {
+        var bad = new List<string>();
+        int count = 0;
+        foreach (var (id, day) in DaySecrets)
+        {
+            var how = env.How(id);
+            bool Found(Func<Profile, IGameCalendar?> calendar)
+            {
+                count++;
+                var p = CareerTest.Fresh();
+                if (how.Make == null) { how.Ready(p); return env.Data.Raise(p, how.Raise, calendar(p)).Finds.Any(e => e.Def.Id == id); }
+                var (s, c) = how.Make(p);
+                return env.Data.AfterDuel(p, s, c, calendar(p)).Finds.Any(e => e.Def.Id == id);
+            }
+            for (int d = 0; d < 7; d++)
+                if (Found(p => env.On(p, d)) != (d == day)) bad.Add($"{id} on a {GameCalendar.DayName(d)}");
+            if (Found(_ => null)) bad.Add($"{id} with no calendar");
+            if (Found(_ => NullCalendar.Instance)) bad.Add($"{id} with the null calendar");
+        }
+        Check($"the {DaySecrets.Length} secrets with a day, {count} tries: found on their own, on none of the other six (the day before and after too) and never without a running calendar{Short(bad)}",
+            bad.Count == 0 && DaySecrets.Select(d => d.id).SequenceEqual(Table.Where(t => t.need.Contains("on:")).Select(t => t.id)));
+
+        uint Sig(string who) => env.Unlocks.SignatureOf(who);
+        bad.Clear();
+        var hits = new (string id, string what, Action<Profile, DuelStats, CareerContext> change)[]
+        {
+            ("throwback", "one card exactly 10 years old", (p, s, c) => c.MainDeck = Old(39, Printed(env, env.Facts.ShopYear(p) - 10))),
+            ("trade-night", "a signature only in the Extra Deck", (p, s, c) => { c.MainDeck = Old(38, Sig("hollis"), Sig("brask")); c.ExtraDeck = new[] { Sig("blackwing") }; }),
+            ("trade-night", "all three only in the Extra Deck", (p, s, c) => { c.MainDeck = Old(40); c.ExtraDeck = new[] { Sig("hollis"), Sig("brask"), Sig("blackwing") }; }),
+            ("trade-night", "4 signatures", (p, s, c) => c.MainDeck = Old(36, Sig("hollis"), Sig("brask"), Sig("tink"), Sig("vera"))),
+            ("by-the-window", "Gus", (p, s, c) => c.Opponent = "old-gus"),
+            ("by-the-window", "Wren, 25 turns", (p, s, c) => { c.Opponent = "goat-control"; s.Tally.Turns = 25; }),
+        };
+        foreach (var (id, what, change) in hits)
+        {
+            var p = CareerTest.Fresh();
+            var (s, c) = env.How(id).Make!(p);
+            change(p, s, c);
+            if (!env.After(p, id, s, c).Finds.Any(e => e.Def.Id == id)) bad.Add($"{id}: {what}");
+        }
+        Check($"what still counts: {string.Join("; ", hits.Select(h => h.what))}{Short(bad)}", bad.Count == 0);
+
+        // The facts themselves, and a tag duel's second opponent as the app asks for him (the shipped entry is one-on-one).
+        {
+            var p = CareerTest.Fresh();
+            OpenShop(p, env.Facts, env.Camp.Circuits, 2012);
+            int year = env.Facts.ShopYear(p);
+            var ages = new[] { Old(40), Old(39, Printed(env, year - 9)), Old(39, Printed(env, year)), Old(39, Printed(env, year + 3)), Old(39, 1007), Old(0) }.Select(d => Secrets.DeckAge(p, d, env.Facts)).ToList();
+            var ofElf = year - env.Facts.FirstYear(MysticalElf);
+            var none = new SecretFacts { FirstYear = env.Facts.FirstYear };
+            Check($"the shop in {year}: DeckAge of 2002's cards {ages[0]}, one 9 years old {ages[1]}, one of this year {ages[2]}, one newer than the shop {ages[3]}, one with no year {ages[4]}, no deck {ages[5]}, no shop year {Secrets.DeckAge(p, Old(40), none)} (want {ofElf}, 9, 0, 0, 0, -1, -1)",
+                ages.SequenceEqual(new[] { ofElf, 9, 0, 0, 0, -1 }) && ofElf >= 10 && Secrets.DeckAge(p, Old(40), none) == -1);
+            var any = env.Parse("acc: x | duel | X\ntext: t\ntag: yes\nneed: won deckage<=100\npays: title:t\nhidden: note | place\nfind: few\ntitle: t | T\n");
+            var c = Won("ryo");
+            c.MainDeck = Array.Empty<uint>();
+            bool unknown = any.AfterDuel(p, Plain(env.Cards), c).Finds.Count > 0;
+            var d = Won("ryo");
+            bool known = any.AfterDuel(p, Plain(env.Cards), d).Finds.Count > 0;
+            Check($"deckage<=100: an unknown deck {(unknown ? "meets" : "doesn't meet")} it, a known one {(known ? "does" : "doesn't")}", any.Problems.Count == 0 && !unknown && known);
+            var few = env.Parse("acc: x | duel | X\ntext: t\ntag: yes\nneed: won decksigs<=100\npays: title:t\nhidden: note | place\nfind: few\ntitle: t | T\n");
+            var e = Won("ryo");
+            e.MainDeck = Array.Empty<uint>();
+            unknown = few.AfterDuel(CareerTest.Fresh(), Plain(env.Cards), e).Finds.Count > 0;
+            known = few.AfterDuel(CareerTest.Fresh(), Plain(env.Cards), Won("ryo")).Finds.Count > 0;
+            Check($"decksigs<=100: an unknown deck {(unknown ? "meets" : "doesn't meet")} it, a known one with none {(known ? "does" : "doesn't")}", few.Problems.Count == 0 && !unknown && known);
+        }
+        {
+            var tagged = env.Parse("acc: x | duel | X\ntext: t\ntag: yes\nneed: on:thu won firsttry scouted\npays: title:t\nhidden: note | place\nfind: few\ntitle: t | T\n");
+            var p = CareerTest.Fresh();
+            var calendar = env.On(p, 3);
+            Secrets.NoteScouted(p, "kit", calendar);
+            bool Finds(params string[] opponents)
+            {
+                var c = Won("vera", tag: true, partner: "rookie-ryo");
+                c.Reward = new DuelReward { FirstWin = true };
+                c.Scouted = opponents.Any(o => Secrets.ScoutedToday(p, o, calendar));
+                return tagged.AfterDuel(p, Plain(env.Cards, tag: true), c, calendar).Finds.Count > 0;
+            }
+            bool first = Finds("vera"), second = Finds("vera", "kit");
+            Check($"tag, only the second opponent's report opened: the first alone {(first ? "counts" : "doesn't count")}, either of the two {(second ? "counts" : "doesn't")}", tagged.Problems.Count == 0 && !first && second);
+        }
     }
 
     /// <summary>R2's checks one at a time (R2 spec 2.1): what each reads at its edges, on data made for it.</summary>
@@ -1331,13 +1610,13 @@ public static class SecretsTest
                 c.End = CareerContext.EndOf(reason);
                 if (mode is CareerMode m && !c.Tag) c.Mode = m;
                 if (turns > 0) s.Tally.Turns = turns;
-                var r = env.Data.AfterDuel(p, s, c);
+                var r = env.After(p, id, s, c);
                 if (r.Finds.Count > 0 || Secrets.FoundCount(p, env.Data) != before) found.Add(id);
             }
             return found;
         }
-        int ends = Br("edges") ? Table.Length : 0;
-        void None(string what, List<string> found) => Check($"{what}: {found.Count} of the {Table.Length} found (want {ends}){Short(found)}", found.Count == ends);
+        int ends = Br("edges") ? env.Duels.Count : 0;
+        void None(string what, List<string> found) => Check($"{what}: {found.Count} of the {env.Duels.Count} found (want {ends}){Short(found)}", found.Count == ends);
         var cap = Scripted(env.Cards, M.Damage(0, 7999), M.Damage(1, 7999));
         var capped = Won("ryo");
         capped.End = CareerContext.EndOf(DuelRunner.ReasonTurnCap);
@@ -1361,7 +1640,7 @@ public static class SecretsTest
         None("the other side conceding", Found(DuelRunner.ReasonConceded));
 
         // The core's reasons: LP 0 (1), no cards left (2), Exodia (0x10). Only the first has a finishing hit.
-        var byLp = new[] { "keychain", "patience-weapon", "exact-change", "first-dragon", "still-starts", "gem-finish", "lend-a-hand" };
+        var byLp = new[] { "keychain", "patience-weapon", "exact-change", "first-dragon", "still-starts", "gem-finish", "lend-a-hand", "ryos-night" };
         foreach (var (what, reason, want) in new[] { ("their LP at 0", 1, env.Duels.Select(d => d.id).ToList()), ("a deck-out", 2, env.Duels.Select(d => d.id).Except(byLp).ToList()),
                      ("Exodia", 0x10, env.Duels.Select(d => d.id).Except(byLp).ToList()), ("a Yata-lock (a deck-out called early)", DuelRunner.ReasonYataLock, env.Duels.Select(d => d.id).Except(byLp).ToList()) })
         {
@@ -1370,8 +1649,8 @@ public static class SecretsTest
         }
         // First Dragon's flag is a circuit's and Out of the Box wants a bracket: the alley can't have either.
         var alley = Found(1, CareerMode.Alley).Except(new[] { "first-dragon", "out-of-the-box" }).ToList();
-        int alleyWant = Br("edges") ? 0 : Table.Length - 2;
-        Check($"in the alley by LP: {alley.Count} of the {Table.Length - 2} that can be are found (want {alleyWant})", alley.Count == alleyWant);
+        int alleyWant = Br("edges") ? 0 : env.Duels.Count - 2;
+        Check($"in the alley by LP: {alley.Count} of the {env.Duels.Count - 2} that can be are found (want {alleyWant})", alley.Count == alleyWant);
         var decked = Scripted(env.Cards, M.Damage(1, 800));
         var context = Won("ryo", run: 1);
         context.End = CareerContext.EndOf(2);
@@ -1390,11 +1669,19 @@ public static class SecretsTest
         List<string> Again(Profile p)
         {
             var bad = new List<string>();
+            // An event raised again changes not one byte.
+            foreach (var how in env.Meetings.Where(m => m.Make == null))
+            {
+                how.Ready(p);
+                var text = env.Save(p);
+                var r = data.Raise(p, how.Raise, env.Day(p, how.Id));
+                if (r.Earned.Count > 0 || r.Events.Count > 0 || r.Scenes.Count > 0 || env.Save(p) != text) bad.Add($"{how.Id}: raised again");
+            }
             foreach (var (id, make) in env.Duels)
             {
                 var (s, c) = make(p);
                 int times = p.Career.Earned[id].Times, tokens = p.Tokens, copies = Copies(p), seen = p.Seen.Count, unlocks = p.Unlocks.Count, backs = p.Road.Souvenirs.Count;
-                var r = data.AfterDuel(p, s, c);
+                var r = env.After(p, id, s, c);
                 var said = r.Events.Where(e => e == Secrets.FirstEvent || Secrets.All(data).Any(d => e == "accomplish:" + d.Id)).ToList();
                 var rec = p.Career.Earned[id];
                 if (IsCareer(id) ? rec.Times != times || rec.Tier != 1 : rec.Times != times + 1) bad.Add($"{id}: Times {times} then {rec.Times}, tier {rec.Tier}");
@@ -1411,7 +1698,7 @@ public static class SecretsTest
         int secretTokens = 0;
         var finds = new List<string>();
         var stray = new List<string>();
-        foreach (var (id, _) in env.Duels)
+        foreach (var id in env.Meetings.Select(m => m.Id))
         {
             var r = env.Meet(save, id);
             var got = r.Finds.Select(e => e.Def.Id).ToList();
@@ -1420,8 +1707,8 @@ public static class SecretsTest
             secretTokens += r.Finds.SelectMany(e => e.Rewards).Where(x => x.Kind == "tokens").Sum(x => x.Amount);
         }
         int all = Table.Length, kept = save.Collection.All.Count(c => c.IsKeepsake);
-        Check($"the {all} duels in order each find their own ({finds.Count}), {kept} keepsake, {save.Road.Souvenirs.Count} backs, {RecipeBook.Gifts(env.Camp.Circuits, save).Count} recipe{Short(stray)}",
-            finds.Count == all && stray.Count == 0 && Secrets.FoundCount(save, data) == all && kept == 1 && save.Road.Souvenirs.SetEquals(new[] { "machine-oil", "dented-armor" })
+        Check($"the {all} duels and events in order each find their own ({finds.Count}), {kept} keepsakes, {save.Road.Souvenirs.Count} backs and tints, {RecipeBook.Gifts(env.Camp.Circuits, save).Count} recipe{Short(stray)}",
+            finds.Count == all && stray.Count == 0 && Secrets.FoundCount(save, data) == all && kept == 2 && save.Road.Souvenirs.SetEquals(new[] { "machine-oil", "dented-armor", "parcel-tape", "trade-binder", "window-seat" })
             && RecipeBook.Gifts(env.Camp.Circuits, save).Count == 1);
         var bad = Again(save);
         Check($"met again: Times + 1 and nothing in Earned, no token, event, scene, copy, back, recipe or key{Short(bad)}", bad.Count == 0);
@@ -1463,7 +1750,7 @@ public static class SecretsTest
         run.Duel(CareerTest.Ctx(opponent: "kit"), CareerTest.Full(env.Cards));
         Note();
         bool listed = held.Count > 0;
-        foreach (var (_, make) in env.Duels) { var (s, c) = make(run.P); run.Duel(c, s); Note(); }
+        foreach (var how in env.Meetings) { env.Drive(run, how); Note(); }
         var leaked = held.Where(id => data.Find(id)!.Hidden).ToList();
         Check($"no secret is in the week's set after all {all} with the calendar on ({Secrets.FoundCount(run.P, data)} found; {held.Count - leaked.Count} listed ones were){Short(leaked)}",
             listed && leaked.Count == 0 && Secrets.FoundCount(run.P, data) == all);
@@ -1719,25 +2006,28 @@ public static class SecretsTest
 
         var found = AlleyTest.Opened(env.Camp.Starter, env.Cards, env.Camp.Printings, env.Camp.Library, 0x5EC8);
         found.Career.BackfillDone = true;
-        foreach (var (id, _) in env.Duels) env.Meet(found, id);
+        foreach (var how in env.Meetings) env.Meet(found, how.Id);
         string text = env.Save(found);
         var loaded = env.Load(text);
         Check($"a save with all {Table.Length} found loads back equal ({text.Length:N0} bytes)", env.Save(loaded) == text && Secrets.FoundCount(loaded, env.Data) == Table.Length
-            && loaded.Road.Souvenirs.SetEquals(found.Road.Souvenirs) && loaded.Road.Souvenirs.Count == 2 && RecipeBook.Gifts(env.Camp.Circuits, loaded).Count == 1);
+            && loaded.Road.Souvenirs.SetEquals(found.Road.Souvenirs) && loaded.Road.Souvenirs.Count == 5 && RecipeBook.Gifts(env.Camp.Circuits, loaded).Count == 1);
         // A save from before R2 has none of its totals: it loads and writes back as it was, and none of them appears.
         bool New(string l) => l.StartsWith("career ", StringComparison.Ordinal) && (CareerSecrets.Any(c => l.StartsWith($"career {c.key} ", StringComparison.Ordinal)) || l.StartsWith("career " + CareerStats.DeckRunPrefix, StringComparison.Ordinal));
         string older = string.Join("\n", with.Split('\n').Where(l => !New(l)));
         int dropped = with.Split('\n').Count(New);
         var oldSave = env.Load(older);
         Check($"a save from before R2 ({older.Length:N0} bytes, {dropped} new line taken out) loads and writes the same bytes, nothing found", dropped > 0 && env.Save(oldSave) == older && Secrets.FoundCount(oldSave, env.Data) == 0);
+        // A save from before R3 has no lesson or report counted: six duels add none, and it writes back the same bytes.
+        int r3 = with.Split('\n').Count(l => l.StartsWith("career " + CareerStats.LessonPrefix, StringComparison.Ordinal) || l.StartsWith("career " + CareerStats.ScoutedPrefix, StringComparison.Ordinal));
+        Check($"an R2 save ({with.Length:N0} bytes, {r3} of R3's totals in it, want 0) loads and writes the same bytes", r3 == 0 && env.Save(env.Load(with)) == with);
         var keys = text.Split('\n').Select(l => l.Split(' ')[0]).Distinct().Except(with.Split('\n').Select(l => l.Split(' ')[0])).Where(k => k.StartsWith("secret")).ToList();
         Check($"no line of its own{Short(keys)}", keys.Count == 0);
 
         // The save says found, but the rewards are gone (an older build, a hand edit): the load gives none of them.
         foreach (bool old in new[] { false, true })
         {
-            var stripped = string.Join("\n", text.Split('\n').Where(l => !l.Contains("secret:last-line") && !l.Contains(Accomplishments.PosterSeenPrefix)
-                && !l.Contains("machine-oil") && !l.Contains("dented-armor") && !l.Contains(RecipeBook.GiftPrefix)));
+            var stripped = string.Join("\n", text.Split('\n').Where(l => !l.Contains("secret:last-line") && !l.Contains("secret:signed-for") && !l.Contains(Accomplishments.PosterSeenPrefix)
+                && !new[] { "machine-oil", "dented-armor", "parcel-tape", "trade-binder", "window-seat" }.Any(l.Contains) && !l.Contains(RecipeBook.GiftPrefix)));
             var p = env.Load(stripped);
             if (old) p.Career.BackfillDone = false;
             int tokens = p.Tokens, copies = p.Collection.All.Count(), seen = p.Seen.Count;
@@ -1766,10 +2056,26 @@ public static class SecretsTest
         Check($"TitlesListed has {data.TitlesListed(p).Count} titles (want 26) and names no secret's (One to Spare listed: {Titled("one-to-spare")}, want {wantTitle})",
             data.TitlesListed(p).Count == 26 && Titled("one-to-spare") == wantTitle && !TitleTable.Skip(1).Any(t => Titled(t.id)));
         env.Meet(p, "one-to-spare");
-        Check("once found, it is in Listed and its title in TitlesListed; the other seven aren't", data.Listed(p).Where(d => d.Hidden).Select(d => d.Id).SequenceEqual(new[] { "one-to-spare" })
+        Check("once found, it is in Listed and its title in TitlesListed; the other ten aren't", data.Listed(p).Where(d => d.Hidden).Select(d => d.Id).SequenceEqual(new[] { "one-to-spare" })
             && Titled("one-to-spare") && !TitleTable.Skip(1).Any(t => Titled(t.id)) && data.TitlesListed(p).Count == 27);
-        Check("SecretOnly: the 8 titles and 8 posters, no listed one, nothing unknown", TitleTable.All(t => data.SecretOnly("title", t.id)) && PosterTable.All(t => data.SecretOnly("poster", t.id))
-            && data.Titles.Count(t => data.SecretOnly("title", t.Id)) == 8 && data.Posters.Count(t => data.SecretOnly("poster", t.Id)) == 8 && !data.SecretOnly("title", "nobody"));
+        Check("SecretOnly: the 11 titles and 9 posters, no listed one, nothing unknown", TitleTable.All(t => data.SecretOnly("title", t.id)) && PosterTable.All(t => data.SecretOnly("poster", t.id))
+            && data.Titles.Count(t => data.SecretOnly("title", t.Id)) == 11 && data.Posters.Count(t => data.SecretOnly("poster", t.Id)) == 9 && !data.SecretOnly("title", "nobody"));
+        // The event secrets: in no list before they're found, and then in Listed, one by one.
+        {
+            var e = CareerTest.Fresh();
+            var rows = new List<string>();
+            foreach (var (id, _) in EventSecrets)
+            {
+                bool before = data.Listed(e).Any(d => d.Id == id);
+                env.Meet(e, id);
+                bool there = data.Listed(e).Any(d => d.Id == id);
+                rows.Add($"{id} {before} then {there}");
+                if (before || !there) rows[^1] += " WRONG";
+            }
+            var others = data.Listed(e).Where(d => d.Hidden).Select(d => d.Id).ToList();
+            Check($"event secrets in Listed: {string.Join(", ", rows)}; {data.FoundSecrets(e, AccScope.Event)} found of the scope, nothing else hidden shown",
+                !rows.Any(x => x.EndsWith("WRONG")) && data.FoundSecrets(e, AccScope.Event) == 4 && others.All(id => Secrets.Found(e, id)) && data.All.Count(d => d.Scope == AccScope.Event) == 4);
+        }
         string key = Accomplishments.PosterSeenPrefix + "exact-change";
         bool early = p.Seen.Contains(key);
         env.Meet(p, "exact-change");
@@ -1819,9 +2125,10 @@ public static class SecretsTest
         // FindNow (F12): a duel's rewards, record and events, once.
         var f = CareerTest.Fresh();
         var now = data.FindNow(f, "overkill");
-        Check($"FindNow finds once ({string.Join(" ", now.Events)}, {f.Tokens} token); again, a listed or an unknown id: nothing",
+        Check($"FindNow finds once ({string.Join(" ", now.Events)}, {f.Tokens} token), an event secret too; again, a listed or an unknown id: nothing",
             now.Finds.Count == 1 && f.Tokens == 1 && now.Events.SequenceEqual(new[] { "accomplish:overkill", Secrets.FirstEvent }) && Secrets.Found(f, "overkill")
-            && new[] { "overkill", "knockout", "nobody" }.All(id => data.FindNow(f, id) is var r && r.Earned.Count == 0 && r.Events.Count == 0) && f.Tokens == 1);
+            && data.FindNow(f, "ring-the-bell").Finds.Count == 1 && Secrets.Found(f, "ring-the-bell")
+            && new[] { "overkill", "ring-the-bell", "knockout", "nobody" }.All(id => data.FindNow(f, id) is var r && r.Earned.Count == 0 && r.Events.Count == 0) && f.Tokens == 1);
     }
 
     // ---------------- 9. triggers ----------------
@@ -2305,34 +2612,34 @@ public static class SecretsTest
 
     private static void Step13Looks(Action<string, bool> Check, Func<string, bool> Br, Env env)
     {
-        Console.WriteLine("\n 13. The card backs a secret opens (R2 spec 3.2):");
+        Console.WriteLine("\n 13. The card backs and the tint a secret opens (R2 spec 3.2, R3 spec 3.4):");
         var road = env.Road;
-        var backs = new[] { ("still-starts", "machine-oil"), ("no-retreat", "dented-armor") };
+        var backs = new[] { ("still-starts", "machine-oil", "back"), ("no-retreat", "dented-armor", "back"), ("return-address", "parcel-tape", "back"), ("trade-night", "trade-binder", "back"), ("by-the-window", "window-seat", "tint") };
         Souvenir? Item(Profile p, string id) => Souvenirs.Catalogue(road, p.Road).FirstOrDefault(x => x.Id == id);
-        foreach (var (secret, id) in backs)
+        foreach (var (secret, id, kind) in backs)
         {
             var other = backs.First(b => b.Item2 != id).Item2;
             var p = CareerTest.Fresh();
             p.Road.EarnMiles(5000);
             int listed = Souvenirs.Catalogue(road, p.Road).Count;
-            bool bought = Souvenirs.Buy(p.Road, road, id), wore = Souvenirs.Equip(p.Road, road, "back", id), want = Br("looks");
+            bool bought = Souvenirs.Buy(p.Road, road, id), wore = Souvenirs.Equip(p.Road, road, kind, id), want = Br("looks");
             Check($"{id} unfound: {(Item(p, id) == null ? "not in the stand" : "IN THE STAND")}, Buy {bought} (want {want}), Equip {wore}, {p.Road.MilesSpent} Miles spent",
                 Item(p, id) == null && bought == want && !wore && p.Road.MilesSpent == 0 && p.Road.Miles == 5000 && p.Road.Souvenirs.Count == 0);
             int dp = p.Dp, tokens = p.Tokens;
             var r = env.Meet(p, secret);
-            int paid = p.Dp - dp - r.FirstDp - r.CareerDp;
+            int paid = p.Dp - dp - r.FirstDp - r.CareerDp - r.DayDp - r.WeekDp;
             var item = Item(p, id);
             Check($"{secret} found: {id} owned {item?.Owned}, open {item?.Open}, price {item?.Price}, one item more ({Souvenirs.Catalogue(road, p.Road).Count - listed}), not worn; {other} still unseen; no Miles, DP {paid}",
-                item != null && item.Owned && item.Open && item.Price == 0 && item.Kind == "back" && item.LockReason == "" && Souvenirs.Catalogue(road, p.Road).Count == listed + 1 && !p.Road.Equipped.ContainsKey("back")
+                item != null && item.Owned && item.Open && item.Price == 0 && item.Kind == kind && item.LockReason == "" && Souvenirs.Catalogue(road, p.Road).Count == listed + 1 && !p.Road.Equipped.ContainsKey(kind)
                 && Item(p, other) == null && p.Road.Miles == 5000 && p.Road.MilesSpent == 0 && paid == 0 && p.Road.Souvenirs.SetEquals(new[] { id }));
             bool again = Souvenirs.Buy(p.Road, road, id);
-            bool on = Souvenirs.Equip(p.Road, road, "back", id) && p.Road.Equipped.GetValueOrDefault("back") == id && !Souvenirs.Equip(p.Road, road, "back", other) && !Souvenirs.Equip(p.Road, road, "tint", id);
+            bool on = Souvenirs.Equip(p.Road, road, kind, id) && p.Road.Equipped.GetValueOrDefault(kind) == id && !Souvenirs.Equip(p.Road, road, kind, other) && !Souvenirs.Equip(p.Road, road, kind == "back" ? "tint" : "back", id);
             var q = env.Reload(p);
             q.NewGamePlus(env.Camp.Circuits);
             var kept = env.Reload(q);
-            bool off = Souvenirs.Equip(kept.Road, road, "back", null) && kept.Road.Souvenirs.Contains(id);
-            Check($"bought again {again} (want False); worn {on}; after a save, a load and New Game+ owned {Item(kept, id)?.Owned}, still worn {q.Road.Equipped.GetValueOrDefault("back") == id}; taken off and kept {off}",
-                !again && on && Item(kept, id)?.Owned == true && q.Road.Equipped.GetValueOrDefault("back") == id && off && kept.Road.MilesSpent == 0 && tokens <= kept.Tokens);
+            bool off = Souvenirs.Equip(kept.Road, road, kind, null) && kept.Road.Souvenirs.Contains(id);
+            Check($"bought again {again} (want False); worn {on}; after a save, a load and New Game+ owned {Item(kept, id)?.Owned}, still worn {q.Road.Equipped.GetValueOrDefault(kind) == id}; taken off and kept {off}",
+                !again && on && Item(kept, id)?.Owned == true && q.Road.Equipped.GetValueOrDefault(kind) == id && off && kept.Road.MilesSpent == 0 && tokens <= kept.Tokens);
         }
     }
 
@@ -2411,5 +2718,391 @@ public static class SecretsTest
             circuits.Character("kit")?.Id == "kit" && circuits.Character("nobody") == null && without.Character("kit") == null && RecipeBook.Gifts(without, p).Count == 0
             && RecipeBook.Unlocked(without, p).Count == unlocked && RecipeBook.New(without, p) == fresh && RecipeBook.Newest(without, p).Count == unlocked
             && orders.All(o => RecipeBook.Ordered(without, p, o).All(g => g.Name != "GIFTS" && !g.Rows.Any(Kit))));
+    }
+
+    // ---------------- 15. events ----------------
+
+    private static void Step15Events(Action<string, bool> Check, Func<string, bool> Br, Env env)
+    {
+        Console.WriteLine("\n 15. The screen events (R3 spec 3.2):");
+        var data = env.Data;
+        string CalendarLines(Profile p) => string.Join("|", env.Save(p).Split('\n').Where(l => l.StartsWith("calendar", StringComparison.Ordinal)));
+        int again = Br("events") ? 1 : 0;   // the broken rule: the second raise pays again
+        foreach (var (id, raise) in EventSecrets)
+        {
+            var p = env.Camp.Save(0);
+            env.How(id).Ready(p);
+            int dp = p.Dp, tokens = p.Tokens;
+            var calendar = CalendarLines(p);
+            var one = data.Raise(p, raise, env.On(p, 0));
+            var text = env.Save(p);
+            var two = data.Raise(p, raise, env.On(p, 0));
+            bool same = env.Save(p) == text;
+            Check($"\"{raise}\" finds [{Ids(one.Finds)}], events {string.Join(" ", one.Events)}; again {two.Finds.Count} (want {again}), the save {(same ? "the same" : "CHANGED")}; {p.Dp - dp} DP, {p.Tokens - tokens} tokens, Times {p.Career.Earned.GetValueOrDefault(id)?.Times}",
+                one.Finds.Select(e => e.Def.Id).SequenceEqual(new[] { id }) && one.Earned.Count == 1 && one.Dp == 0 && one.Events.SequenceEqual(new[] { "scorebook", "accomplish:" + id, Secrets.FirstEvent }.Where(e => id != "return-address" || e.StartsWith("accomplish:")))
+                && two.Finds.Count == again && two.Events.Count == 0 && same && p.Dp == dp && p.Tokens == tokens && p.Career.Earned[id].Times == 1 && CalendarLines(p) == calendar);
+            // The next save load knows it too.
+            var q = env.Reload(p);
+            var r = data.Raise(q, raise, env.On(q, 0));
+            if (r.Earned.Count > 0 || !Secrets.Found(q, id)) Check($"\"{raise}\" after a save and a load finds nothing", false);
+        }
+
+        // Nothing for a name nobody has, an entry's own id, a listed entry, another day, or a check unmet.
+        var bad = new List<string>();
+        int tries = 0;
+        void Nothing(string what, string raise, Func<Profile, IGameCalendar?> calendar, Action<Profile>? ready = null)
+        {
+            tries++;
+            var p = env.Camp.Save(0);
+            ready?.Invoke(p);
+            var text = env.Save(p);
+            var r = data.Raise(p, raise, calendar(p));
+            if (r.Earned.Count > 0 || r.Events.Count > 0 || r.Scenes.Count > 0 || env.Save(p) != text) bad.Add(what);
+        }
+        foreach (var name in new[] { "nothing-has-this", "", "Bell", "bell ", "event:bell", "ring-the-bell", "knockout", "overkill", "signed-for", "won" }) Nothing($"\"{name}\"", name, p => env.On(p, 0), p => { p.Seen.Add("finale"); MarkFound(p, "first-page"); });
+        foreach (var id in new[] { "early-delivery", "return-address" })
+        {
+            var how = env.How(id);
+            for (int d = 1; d < 7; d++) { int day = d; Nothing($"{how.Raise} on a {GameCalendar.DayName(d)}", how.Raise, p => env.On(p, day), how.Ready); }
+            Nothing(how.Raise + " with no calendar", how.Raise, _ => null, how.Ready);
+            Nothing(how.Raise + " with the null calendar", how.Raise, _ => NullCalendar.Instance, how.Ready);
+        }
+        Nothing("the bell before the finale", "bell", p => env.On(p, 0));
+        Nothing("a postcard before Signed For", "postcard", p => env.On(p, 0));
+        Check($"{tries} raises that name nothing, a listed entry or a duel's, or come on another day, find nothing and leave the save as it was{Short(bad)}", bad.Count == 0);
+        {
+            // With no calendar the two that want no day still work.
+            var p = CareerTest.Fresh();
+            env.How("ring-the-bell").Ready(p);
+            var got = new[] { "bell", "lessonagain" }.SelectMany(n => data.Raise(p, n, null).Finds.Select(e => e.Def.Id)).ToList();
+            Check($"with no calendar: {string.Join(", ", got)} (want the bell and the lessons)", got.SequenceEqual(new[] { "ring-the-bell", "twice-on-purpose" }));
+        }
+
+        // "day.duels" alone, with no "on:" beside it to need a calendar too: 0 duels today is only true where a day is running.
+        {
+            const string text = "acc: x | event | X\ntext: t\nneed: event:probe day.duels==0\npays: title:t\nhidden: note | place\nfind: few\ntitle: t | T\n";
+            foreach (var (what, calendar, want) in new (string, Func<Profile, IGameCalendar?>, int)[]
+                     {
+                         ("no calendar", _ => null, again),
+                         ("the null calendar", _ => NullCalendar.Instance, again),
+                         ("a stopped calendar on a Wednesday", _ => new StoppedCalendar(), again),
+                         ("a running one", p => env.On(p, 2), 1 - again),
+                     })
+            {
+                var probe = env.Parse(text);
+                var p = env.Camp.Save(0);
+                var c = calendar(p);
+                int finds = probe.Raise(p, "probe", c).Finds.Count;
+                Check($"day.duels==0 with no \"on:\", {what} ({(c == null ? "none" : $"running {c.Running}, {c.DuelsToday} duels today")}): {finds} finds (want {want})",
+                    probe.Problems.Count == 0 && finds == want && (c == null || c.DuelsToday == 0));
+            }
+        }
+
+        // The Scorebook's scene is the first accomplishment's, unless the third duel brought it already.
+        foreach (var (duels, scene) in new[] { (0, true), (2, true), (3, false), (40, false) })
+        {
+            var p = env.Camp.Save(0);
+            env.How("ring-the-bell").Ready(p);
+            if (duels > 0) p.Career.Totals["duels"] = duels;
+            bool nothing = p.Career.Earned.Count == 0;
+            var r = data.Raise(p, "bell", env.On(p, 0));
+            bool want = scene != (again == 1);
+            Check($"the first find of a save with {p.Career.Total("duels")} duels and nothing earned: events {string.Join(" ", r.Events)} (want the Scorebook's scene: {(want ? "yes, first" : "no")})",
+                nothing && r.Finds.Count == 1 && r.Events.Count(e => e == "scorebook") == (want ? 1 : 0) && (!want || r.Events[0] == "scorebook"));
+        }
+
+        // A hundred times each, all four, beside the save as it was before.
+        {
+            var p = env.Camp.Save(0);
+            foreach (var (id, _) in EventSecrets) env.How(id).Ready(p);
+            int dp = p.Dp, tokens = p.Tokens, exp = p.Exp, finds = 0, copies = p.Collection.All.Count();
+            var calendar = CalendarLines(p);
+            int Week() => p.Career.WeekSets.Values.Sum(v => v.Count);
+            for (int i = 0; i < 100; i++) foreach (var (_, raise) in EventSecrets) finds += data.Raise(p, raise, env.On(p, 0)).Finds.Count;
+            Check($"100 raises of each: {finds} finds (want 4), {p.Dp - dp} DP, {p.Tokens - tokens} tokens, {p.Exp - exp} EXP, {p.Collection.All.Count() - copies} copies, {p.DpEarned.Values.Sum()} DP in the ledger, {Week()} in the week's sets; the calendar {(CalendarLines(p) == calendar ? "as it was" : "MOVED")}",
+                finds == 4 && p.Dp == dp && p.Tokens == tokens && p.Exp == exp && copies == p.Collection.All.Count() && p.DpEarned.Values.Sum() == 0 && Week() == 0 && CalendarLines(p) == calendar && calendar.Length > 0
+                && p.Career.Total("duels") == 0);
+        }
+
+        // The lessons: twice each from nothing; once more each where an old save has them seen and none counted.
+        var lessons = ChainLessons.All;
+        List<bool> Pass(Profile p, IEnumerable<ChainLesson> order) => order.Select(l =>
+        {
+            bool before = p.Seen.Contains(l.SeenKey);
+            p.Seen.Add(l.SeenKey);
+            return Secrets.PassLesson(p, l.Id, before);
+        }).ToList();
+        string Said(IEnumerable<bool> passes) => string.Join(" ", passes.Select(x => x ? "yes" : "no"));
+        {
+            var p = CareerTest.Fresh();
+            var got = Pass(p, lessons.Concat(lessons));
+            var third = Pass(p, lessons.Take(1));
+            Check($"a new save, the {lessons.Count} lessons twice: {Said(got)} (want yes at the 6th alone), then {Said(third)}; totals {string.Join(", ", lessons.Select(l => p.Career.Total(CareerStats.LessonPrefix + l.Id)))}",
+                lessons.Count == 3 && got.SequenceEqual(new[] { false, false, false, false, false, true }) && third[0] && lessons.Select(l => p.Career.Total(CareerStats.LessonPrefix + l.Id)).SequenceEqual(new[] { 3, 2, 2 })
+                && data.Raise(p, "lessonagain", null).Finds.Count == 1);
+            var one = CareerTest.Fresh();
+            var six = Pass(one, Enumerable.Repeat(lessons[0], 6));
+            Check($"one lesson six times: {Said(six)} (want no)", !six.Any(x => x));
+        }
+        {
+            var old = CareerTest.Fresh();
+            foreach (var l in lessons) old.Seen.Add(l.SeenKey);
+            var got = Pass(old, lessons);
+            int first = old.Career.Total(CareerStats.LessonPrefix + lessons[0].Id);
+            Pass(old, lessons.Take(1));
+            int then = old.Career.Total(CareerStats.LessonPrefix + lessons[0].Id);
+            Check($"an old save, each once more: {Said(got)} (want yes at the 3rd); the old pass is counted once ({first}, then {then}; want 2, 3)", got.SequenceEqual(new[] { false, false, true }) && first == 2 && then == 3);
+            var part = CareerTest.Fresh();
+            part.Seen.Add(lessons[0].SeenKey);
+            var mixed = Pass(part, lessons.Concat(lessons.Skip(1)));
+            Check($"an old save with one lesson seen: {Said(mixed)} (want yes at the 5th, one more of it and two of the others)", mixed.SequenceEqual(new[] { false, false, false, false, true }));
+            int totals = part.Career.Totals.Count;
+            Check("a lesson that isn't one of the three counts nothing", !Secrets.PassLesson(part, "first-duel", true) && part.Career.Totals.Count == totals);
+        }
+
+        // The Pick before the first duel: the driver's calendar counts one, and Monday is over for it.
+        {
+            var run = env.Camp.Drive(env.Camp.Save(0), data: data);
+            run.Duel(Won("ryo"), Plain(env.Cards));
+            int duels = run.C.DuelsToday, weekday = run.C.Weekday;
+            bool late = data.Raise(run.P, "pickbought", run.C).Finds.Count > 0;
+            var fresh = env.Camp.Drive(env.Camp.Save(0), data: data);
+            bool early = data.Raise(fresh.P, "pickbought", fresh.C).Finds.Count > 0;
+            Check($"the Pick bought on {GameCalendar.DayName(weekday)} after {duels} duel: {(late ? "found" : "not found")}; before it: {(early ? "found" : "not found")}", duels == 1 && weekday == 0 && !late && early);
+        }
+    }
+
+    /// <summary>A calendar that isn't running, on a day that isn't a new save's Monday.</summary>
+    private sealed class StoppedCalendar : IGameCalendar
+    {
+        public bool Running => false;
+        public int Day => 9;
+        public int Week => 1;
+        public int Weekday => 2;
+        public int DuelsToday => 0;
+        public int DuelsThisWeek => 0;
+        public string? DailyOffer => null;
+        public bool WeekliesOpen => false;
+        public int DailyMin => 0;
+        public int WeeklyMin => 0;
+        public int WeekCap => 0;
+        public event Action<int, int>? DayStarted { add { } remove { } }
+    }
+
+    // ---------------- 16. week ----------------
+
+    private static void Step16Week(Action<string, bool> Check, Func<string, bool> Br, Env env)
+    {
+        Console.WriteLine("\n 16. The day of the week and the reports, through a real calendar (R3 spec 3.2):");
+        // The day's last duel, with no override: Count, AfterDuel, then the turn. It still has the day it was played on.
+        foreach (var (id, day) in DaySecrets.Where(d => !IsEvent(d.id)))
+        {
+            (bool found, int before, int after) Last(int weekday)
+            {
+                var run = env.Camp.Drive(env.Camp.Save(weekday), data: env.Data);
+                while (run.C.TimeLeft > 1) run.Duel(Won("kit"), Plain(env.Cards));
+                int before = run.C.Weekday;
+                var (s, c) = env.How(id).Make!(run.P);
+                bool found = run.Duel(c, s).Finds.Any(e => e.Def.Id == id);
+                return (found, before, run.C.Weekday);
+            }
+            var own = Last(day);
+            var eve = Last((day + 6) % 7);
+            // The broken rule: the next day's weekday, so the eve's last duel counts and the day's own doesn't.
+            bool want = !Br("week");
+            Check($"{id}: {GameCalendar.DayName(own.before)}'s last duel (it is {GameCalendar.DayName(own.after)} after) {(own.found ? "finds" : "doesn't find")} it, {GameCalendar.DayName(eve.before)}'s {(eve.found ? "does" : "doesn't")} (want {(want ? "finds, doesn't" : "doesn't, does")})",
+                own.before == day && own.after == (day + 1) % 7 && eve.after == day && own.found == want && eve.found == !want);
+        }
+
+        // The reports: today's kept, other days' dropped by the next one opened.
+        {
+            var run = env.Camp.Drive(env.Camp.Save(3), data: env.Data);
+            var p = run.P;
+            string Totals() => string.Join(" ", p.Career.Totals.Where(t => t.Key.StartsWith(CareerStats.ScoutedPrefix, StringComparison.Ordinal)).OrderBy(t => t.Key, StringComparer.Ordinal).Select(t => $"{t.Key} {t.Value}"));
+            Secrets.NoteScouted(p, "vera", null);
+            Secrets.NoteScouted(p, "vera", NullCalendar.Instance);
+            string none = Totals();
+            Secrets.NoteScouted(p, "vera", run.C);
+            Secrets.NoteScouted(p, "kit", run.C);
+            Secrets.NoteScouted(p, "kit", run.C);
+            string today = Totals();
+            bool both = Secrets.ScoutedToday(p, "vera", run.C) && Secrets.ScoutedToday(p, "kit", run.C) && !Secrets.ScoutedToday(p, "hollis", run.C) && !Secrets.ScoutedToday(p, "vera", null) && !Secrets.ScoutedToday(p, "vera", NullCalendar.Instance);
+            while (run.C.Day == 0) run.Duel(Won("ryo"), Plain(env.Cards));
+            bool stale = Secrets.ScoutedToday(p, "vera", run.C) || Secrets.ScoutedToday(p, "kit", run.C);
+            Secrets.NoteScouted(p, "hollis", run.C);
+            string next = Totals();
+            Check($"reports opened with no calendar: [{none}]; on day 1: [{today}]; next day none counts ({!stale}), and one more opened leaves [{next}]",
+                none == "" && today == "scouted-kit 1 scouted-vera 1" && both && !stale && next == "scouted-hollis 2" && Secrets.ScoutedToday(p, "hollis", run.C));
+
+            foreach (var l in ChainLessons.All.Take(2)) Secrets.PassLesson(p, l.Id, false);
+            var text = env.Save(p);
+            var back = env.Load(text);
+            var lines = text.Split('\n').Select(l => l.TrimEnd('\r')).Where(l => l.StartsWith("career " + CareerStats.LessonPrefix, StringComparison.Ordinal) || l.StartsWith("career " + CareerStats.ScoutedPrefix, StringComparison.Ordinal)).ToList();
+            Check($"both totals in the save: {string.Join(", ", lines)}; loaded and written the same",
+                lines.OrderBy(l => l, StringComparer.Ordinal).SequenceEqual(ChainLessons.All.Take(2).Select(l => $"career lesson-{l.Id} 1").Append("career scouted-hollis 2").OrderBy(l => l, StringComparer.Ordinal))
+                && env.Save(back) == text && Secrets.ScoutedToday(back, "hollis", env.Camp.Cal(back)) && !CareerStats.Keys.Any(k => k.StartsWith(CareerStats.LessonPrefix) || k.StartsWith(CareerStats.ScoutedPrefix)));
+        }
+    }
+
+    // ---------------- 17. bryony ----------------
+
+    private static void Step17Bryony(Action<string, bool> Check, Func<string, bool> Br, Env env)
+    {
+        Console.WriteLine("\n 17. Bryony (R3 spec 3.2, 3.3):");
+        var circuits = env.Camp.Circuits;
+        var guests = env.Camp.Guests;
+        var guest = guests.All.FirstOrDefault(g => g.Character.Id == "bryony");
+        Check($"guests.txt has Bryony: {guest?.Deck}, {guest?.Unlock}, hidden {guest?.Hidden}, rematch rate {guest?.RateRematch}, prize {guest?.Prize}, tag {guest?.HasTag}",
+            guest != null && guest.Decks.SequenceEqual(new[] { "dinosaurs-rage" }) && guest.Unlock == "secret:early-delivery" && guest.Hidden && guest.RateRematch && guest.Prize == 0 && !guest.HasTag
+            && guests.All.Count(g => g.Hidden || g.RateRematch) == 1);
+        if (guest == null) return;
+        // A save a few circuits on, where a first win would pay more than a rematch.
+        Profile Save()
+        {
+            var p = env.Camp.Save(0);
+            for (int c = 0; c < 3; c++) Clear(p, circuits, c);
+            return p;
+        }
+        {
+            var p = Save();
+            bool There() => guests.Listed(circuits, p).Contains(guest);
+            int shown = guests.Listed(circuits, p).Count;
+            bool before = There() || GuestList.IsUnlocked(guest, circuits, p);
+            // Everything else done: still not there, and nothing says what opens her.
+            for (int c = 0; c < circuits.All.Count; c++) Clear(p, circuits, c);
+            foreach (var l in ChainLessons.All) p.Seen.Add(l.SeenKey);
+            foreach (var t in Table) if (t.id != "early-delivery") MarkFound(p, t.id);
+            bool cleared = There() || GuestList.IsUnlocked(guest, circuits, p);
+            string text = GuestList.UnlockText(guest, p);
+            p = Save();
+            env.Meet(p, "early-delivery");
+            Check($"a new save shows {shown} guests, Bryony {(before ? "among them" : "not")}; every circuit, lesson and other secret done, {(cleared ? "there" : "still not")} (\"{text}\"); after Early Delivery listed {There()}, unlocked {GuestList.IsUnlocked(guest, circuits, p)}",
+                !before && !cleared && text == "" && shown == guests.All.Count - 1 && There() && GuestList.IsUnlocked(guest, circuits, p) && guests.Listed(circuits, p).Count == guests.All.Count);
+        }
+        {
+            var p = Save();
+            var says = Enumerable.Range(0, 7).Select(d => env.On(p, d).StartBlocked("guest:bryony")).ToList();
+            var off = new GameCalendar(CalendarSchedule.Empty, p, () => true, _ => false);
+            var other = Enumerable.Range(0, 7).Select(d => env.On(p, d).StartBlocked("guest:kit")).ToList();
+            Check($"her Mondays: {string.Join(", ", says.Select((s, d) => $"{GameCalendar.ShortName(d)} {(s == null ? "open" : $"\"{s}\"")}"))}; with no calendar {off.StartBlocked("guest:bryony") ?? "open"}; other guests open every day",
+                says[0] == null && says.Skip(1).All(s => !string.IsNullOrEmpty(s) && s!.StartsWith("Mondays")) && says[6]!.Contains("tomorrow") && off.StartBlocked("guest:bryony") == null && other.All(s => s == null));
+            var targets = env.Camp.Schedule.Events.Where(e => e.Target.StartsWith("guest:", StringComparison.Ordinal)).Select(e => e.Target.Substring(6)).ToList();
+            Check($"calendar.txt's guest targets: {string.Join(", ", targets)}, each a guest; the schedule has {env.Camp.Schedule.Problems.Count} problems", targets.SequenceEqual(new[] { "bryony" }) && targets.All(t => guests.All.Any(g => g.Character.Id == t)) && env.Camp.Schedule.Problems.Count == 0);
+        }
+
+        // Ten wins, the first among them: the rematch rate. The broken rule: the first at the circuit's.
+        {
+            var p = Save();
+            env.Meet(p, "early-delivery");
+            int circuit = circuits.Current(p), full = circuits.DuelDp(circuit, false);
+            var pay = new List<int>();
+            bool repeat = true, first = false;
+            int dp = p.Dp;
+            for (int i = 0; i < 10; i++)
+            {
+                if (GuestList.PrizeDue(guest, p)) first = true;
+                var r = GuestList.Record(p, circuits, guest, false, 0);
+                pay.Add(r.Dp);
+                repeat &= r.Repeat && !r.Summary.Contains("prize");
+                first |= r.FirstWin;
+                dp += r.Dp;   // her level-ups pay tokens alone
+            }
+            var want = Enumerable.Repeat(Circuits.RepeatWinDp, 10).ToList();
+            if (Br("bryony")) want[0] = full;
+            Check($"ten wins pay {string.Join(" ", pay)} (want {string.Join(" ", want)}; the circuit's rate is {full}); all rematches {repeat}, a prize or first win {first}; the save has {p.Dp - dp} DP more", pay.SequenceEqual(want) && repeat && !first && full > Circuits.RepeatWinDp && p.Dp == dp && Circuits.RepeatWinDp == 150);
+            int loss = GuestList.Record(p, circuits, guest, false, 1).Dp, quit = GuestList.Record(p, circuits, guest, false, 1, conceded: true).Dp, lent = GuestList.Record(p, circuits, guest, false, 0, loaner: true).Dp;
+            var q = Save();
+            int loss0 = GuestList.Record(q, circuits, guest, false, 1).Dp, quit0 = GuestList.Record(q, circuits, guest, false, 1, conceded: true).Dp, lent0 = GuestList.Record(q, circuits, guest, false, 0, loaner: true).Dp;
+            Check($"a loss {loss}, a concession {quit}, a loaner's win {lent}; the same before any win: {loss0}, {quit0}, {lent0} (want 50, 0, 75 twice)", (loss, quit, lent) == (50, 0, 75) && (loss0, quit0, lent0) == (50, 0, 75));
+            // One loss short of a level: her level-ups pay Card Tokens, never DP, also before she is ever beaten; an ordinary guest's first pays DP.
+            (int dp, int tokens, int ups) Level(Guest against)
+            {
+                var s = Save();
+                s.Exp = Enumerable.Range(1, 2_000_000).First(x => Leveling.LevelFor(x + 1) >= 6);
+                int dp0 = s.Dp, tokens0 = s.Tokens;
+                var got = GuestList.Record(s, circuits, against, false, 1);
+                return (s.Dp - dp0 - got.Dp, s.Tokens - tokens0, got.LevelUps.Count);
+            }
+            var hers = Level(guest);
+            var ines = Level(guests.All[0]);
+            Check($"a level gained by a loss to her, never beaten: {hers.ups} level, {hers.dp} DP and {hers.tokens} tokens; to {guests.All[0].Character.Name}, {ines.dp} DP and {ines.tokens} tokens", hers.ups == 1 && ines.ups == 1 && hers.dp == 0 && hers.tokens > 0 && ines.dp > 0);
+            p.NewGamePlus(circuits);
+            var plus = GuestList.Record(p, circuits, guest, false, 0);
+            Check($"New Game+: she is still there {guests.Listed(circuits, p).Contains(guest)}, and a win pays {plus.Dp} (want 150)", guests.Listed(circuits, p).Contains(guest) && plus.Dp == 150 && plus.Repeat && !plus.FirstWin);
+        }
+
+        // The first win, as the app records it on a Monday: Signed For, and one keepsake.
+        {
+            const uint Sabersaurus = 37265642;
+            var run = env.Camp.Drive(Save(), data: env.Data);
+            env.Meet(run.P, "early-delivery");
+            List<string> Win()
+            {
+                var reward = GuestList.Record(run.P, circuits, guest, false, 0);
+                return run.Duel(CareerTest.Ctx(mode: CareerMode.Guest, opponent: "bryony", reward: reward), Plain(env.Cards), "guest:bryony").Finds.Select(e => e.Def.Id).ToList();
+            }
+            int day = run.C.Weekday, left = run.C.TimeLeft;
+            var first = Win();
+            int spent = left - run.C.TimeLeft;
+            var second = Win();
+            var copies = run.P.Collection.All.Where(c => c.Code == Sabersaurus).ToList();
+            Check($"her first win, on a {GameCalendar.DayName(day)}, finds [{string.Join(", ", first)}] and costs {spent}; the second finds {second.Count}; {copies.Count} {env.Cards.Get(Sabersaurus)?.Name}: {string.Join(", ", copies.Select(c => $"{c.Rarity} \"{c.Keepsake}\" paid {c.Paid}"))}",
+                first.SequenceEqual(new[] { "signed-for" }) && second.Count == 0 && spent == 1 && copies.Count == 1 && copies[0].Rarity == Rarity.Common && copies[0].Keepsake == Keepsakes.SecretPrefix + "signed-for" && copies[0].Paid == 0
+                && Keepsakes.IsSecret(copies[0]) && env.Cards.Get(Sabersaurus)?.Name == "Sabersaurus");
+        }
+    }
+
+    // ---------------- 18. names ----------------
+
+    /// <summary>JAK-230: a character or a card the data names that isn't there, and a range no number is in.</summary>
+    private static void Step18Names(Action<string, bool> Check, Func<string, bool> Br, Env env)
+    {
+        Console.WriteLine("\n 18. The names and numbers the data gives (JAK-230, R3 spec 3.2):");
+        var people = env.Camp.Roster.Select(r => r.Id).ToHashSet();
+        IReadOnlyList<string> Names(Accomplishments data) => data.CheckNames(people.Contains, c => env.Cards.Get(c) != null);
+        bool broken = Br("names");   // the broken rule: a fault is no problem, and a sound entry is one
+        string Entry(string need, string pays = "title:t") => $"acc: x | duel | X\ntext: t\nneed: won{need}\npays: {pays}\nhidden: note | place\nfind: few\ntitle: t | T\n";
+        foreach (var (what, text, atLoad, faults) in new[]
+                 {
+                     ("finisher:sig:nobody", Entry(" finisher:sig:nobody"), 0, 1),
+                     ("finisher:sig:kit, who has no signature card", Entry(" finisher:sig:kit"), 0, 1),
+                     ("finisher:sig:vera, who has one", Entry(" finisher:sig:vera"), 0, 0),
+                     ("vs:alley-regular, who has no profile", Entry(" vs:alley-regular"), 0, 0),
+                     ("partner:alley-regular, who is never one", Entry(" partner:alley-regular"), 0, 1),
+                     ("keepsake:99999999:common", Entry("", "keepsake:99999999:common"), 0, 1),
+                     ("endlp>=5 endlp<=1", Entry(" endlp>=5 endlp<=1"), 1, 1),
+                     ("vs:vera,nobody", Entry(" vs:vera,nobody"), 0, 1),
+                     ("partner:nobody", Entry(" partner:nobody"), 0, 1),
+                     ("finisher:code:99999999", Entry(" finisher:code:99999999"), 0, 1),
+                     ("usedorplayed:code:99999999>=1", Entry(" usedorplayed:code:99999999>=1"), 0, 1),
+                     ("card:99999999", Entry(" own card:99999999"), 0, 1),
+                 })
+        {
+            var data = env.Parse(text);
+            int parsed = data.Problems.Count;
+            var added = Names(data);
+            var again = Names(data);
+            int want = broken ? 1 - faults : faults;
+            Check($"{what}: {parsed} problem at the load, {added.Count} more from the names, {data.Problems.Count} in all (want {want}), a second call {again.Count} more{Short(data.Problems.ToList(), 2)}",
+                data.Problems.Count == want && parsed == atLoad && added.Count == faults - atLoad && added.All(data.Problems.Contains) && again.Count == 0);
+        }
+        {
+            // A fresh parse, so no other step's call is in its problems.
+            var data = env.Parse(env.Text);
+            var added = Names(data);
+            var again = Names(data);
+            Check($"the shipped file: {data.Problems.Count} problems, {added.Count} from the names, {again.Count} from a second call{Short(data.Problems.ToList())}", data.Problems.Count == 0 && added.Count == 0 && again.Count == 0);
+            var blind = env.Parse(Entry(" finisher:code:99999999", "keepsake:99999999:common"));
+            Check("with no card data to ask, no card is a problem", blind.CheckNames(people.Contains, _ => true).Count == 0 && blind.Problems.Count == 0);
+        }
+        // A renumbered card is looked up by its new number.
+        var table = CardRenumbers.Current;
+        try
+        {
+            CardRenumbers.Use(CardRenumbers.Parse($"99999999 {MysticalElf}\n"));
+            var data = env.Parse(Entry(" finisher:code:99999999", "keepsake:99999999:common"));
+            Check($"99999999 renumbered to {MysticalElf}: {Names(data).Count} problems (want 0)", data.Problems.Count == 0);
+        }
+        finally { CardRenumbers.Use(table); }
     }
 }

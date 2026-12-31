@@ -2240,6 +2240,56 @@ when: accomplish:rookie-again
 rookie-ryo: The deck you walked in with? Against THIS?
 rookie-ryo: Okay. New notebook. Page one: you. Again. Still.
 
+# Stage R3 (docs/dev/SECRETS-R3-WORDS-2026-12-30.md 4).
+scene: gus-bell
+when: accomplish:ring-the-bell
+place: alley
+-: The bell rings out across the alley. Upstairs, a chair scrapes and a door opens.
+old-gus: Be right with you! ...Huh. Old habit. That bell goes, I look for a customer.
+baz: Still mine, Gus! ...Mostly!
+old-gus: Keep it. Nice to know it still works on me.
+
+scene: vera-twice
+when: accomplish:twice-on-purpose
+vera: All three. Again. And nobody made you.
+old-gus: That's two of you now. I should print certificates.
+vera: Don't.
+
+# Bryony (campaign/guests.txt). The last line of her first scene is the hint for signed-for.
+scene: bryony-arrives
+when: accomplish:early-delivery
+-: A horn sounds twice out front. A tall woman in a rain-faded green jacket backs in with a crate.
+bryony: One crate, dry, on time. ...And the first Pick's gone. I get the first Pick. Every week.
+old-gus: Kid beat you to it, Bryony. Take it up with them.
+bryony: Huh. I'm only here Mondays. Truck's parked, and I carry a deck. Find me a chair.
+bryony: Bottom of the crate, there's one with no address on it. Never met anybody to leave it with.
+
+scene: bryony-signed
+when: accomplish:signed-for
+-: Bryony reaches the bottom of the crate and comes up with one card in a plain sleeve: Sabersaurus.
+bryony: No name, no address. It's been round the whole run more times than I have. Yours now.
+bryony: Put your name there. ...That's a squiggle. Fine. Everybody's is.
+
+scene: bryony-postcard
+when: accomplish:return-address
+-: Postcard: a long road, a small bus. On the back, in your handwriting: Bryony, care of Gus's.
+bryony: It beat you home. I drove it like it was eggs.
+bryony: You even put a return address. Nobody does. I signed for it. First time on that side of the pen.
+-: She leaves you the end of a roll of parcel tape. The postcard goes in her top pocket.
+
+scene: gus-throwback
+when: accomplish:throwback
+old-gus: Not a card in there under ten years old, and it still won. Sit down a minute.
+-: Gus reaches under the counter and brings up a shoebox, its lid taped on twice.
+old-gus: The one from '04. The folding table's long gone. I kept the box.
+old-gus: There's a page for it in your album now. Go easy on the lid.
+
+scene: ryos-night
+when: accomplish:ryos-night
+rookie-ryo: That was ME! The last hit! On Tag Night! I had a pose and I forgot to DO it!
+rookie-ryo: I'm drawing it instead. Two pages. You're in the corner. It's a big corner!
+old-gus: He'll be unbearable till Monday. Good for him.
+
 # The week at Gus's (docs/dev/CALENDAR-SPEC-2026-12-01.md): plays once, at the save's first day turn.
 scene: calendar
 when: calendar

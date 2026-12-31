@@ -1837,13 +1837,13 @@ public static class AlbumTest
         var story = Story.Load(Path.Combine(root, "campaign", "story.txt"));
         var ids = roster.Select(r => r.Id).ToHashSet();
         Check($"spreads.txt parses with no problems ({cat.All.Count} spreads){(cat.Problems.Count > 0 ? ": " + string.Join(" | ", cat.Problems) : "")}",
-            cat.Problems.Count == 0 && cat.All.Count == 10);
-        Check($"the 8 launch spreads, Office Hours (a secret's, hidden) and the Road in shelf order ({string.Join(", ", cat.All.Select(s => s.Id))}), 8-12 slots each, a note and a done line each, every curator a character "
-              + $"({string.Join(", ", cat.All.Select(s => s.Curator).Distinct())}), First Pages, Office Hours and the Road the only ones that don't count, Office Hours the only hidden one",
-            cat.All.Select(s => s.Id).SequenceEqual(new[] { "first-pages", "ryos-notebook", "first-box", "rivals", "lecture", "foil-case", "dragon-shelf", "gem-row", "office-hours", "the-road" })
+            cat.Problems.Count == 0 && cat.All.Count == 11);
+        Check($"the 8 launch spreads, Office Hours and The Shoebox (secrets', hidden) and the Road in shelf order ({string.Join(", ", cat.All.Select(s => s.Id))}), 8-12 slots each, a note and a done line each, every curator a character "
+              + $"({string.Join(", ", cat.All.Select(s => s.Curator).Distinct())}), First Pages, Office Hours, The Shoebox and the Road the only ones that don't count, Office Hours and The Shoebox the only hidden ones",
+            cat.All.Select(s => s.Id).SequenceEqual(new[] { "first-pages", "ryos-notebook", "first-box", "rivals", "lecture", "foil-case", "dragon-shelf", "gem-row", "office-hours", "the-shoebox", "the-road" })
             && cat.All.All(s => s.Slots.Count >= 8 && s.Slots.Count <= 12 && s.Note.Length > 0 && s.Note.Length <= 105 && s.Done.Length > 0 && ids.Contains(s.Curator))
-            && cat.All.Where(s => !s.Counts).Select(s => s.Id).SequenceEqual(new[] { "first-pages", "office-hours", "the-road" })
-            && cat.All.Where(s => s.Hidden).Select(s => s.Id).SequenceEqual(new[] { "office-hours" }) && cat.Get("the-road") != null && cat.Get("rivals")!.Title == "First Rivals");
+            && cat.All.Where(s => !s.Counts).Select(s => s.Id).SequenceEqual(new[] { "first-pages", "office-hours", "the-shoebox", "the-road" })
+            && cat.All.Where(s => s.Hidden).Select(s => s.Id).SequenceEqual(new[] { "office-hours", "the-shoebox" }) && cat.Get("the-road") != null && cat.Get("rivals")!.Title == "First Rivals");
         var paying = cat.All.Where(s => s.PaysCover.Length > 0).ToList();
         Check($"only Hollis's Lecture pays, and what it pays is an earned cover unlocked by its stamp ({string.Join(", ", paying.Select(s => $"{s.Id} -> {s.PaysCover}"))})",
             paying.Count == 1 && paying[0].Id == "lecture" && covers.Get(paying[0].PaysCover) is Cover lb && lb.Tier == CoverTier.Earned && lb.Unlock == AlbumSpreads.StampId("lecture")
@@ -2543,11 +2543,11 @@ public static class AlbumTest
         // ---- 16.1 The file ---------------------------------------------------------------------------------------------
         var ranks = road.Slots.Select(x => x.Rules.Count == 1 && x.Rules[0].Kind == SpreadRuleKind.Road ? x.Rules[0].Arg : "?").ToList();
         Check($"the-road: The Road, curated by kit, opens: road, count: no, LINES 4.2's note and done, 11 slots road:0..road:10 in rank order ({string.Join(" ", ranks)}); "
-              + $"10 spreads, no problems, the three that don't count are {string.Join(", ", cat.All.Where(s => !s.Counts).Select(s => s.Id))}",
-            cat.Problems.Count == 0 && cat.All.Count == 10 && cat.All[^1] == road && road.Title == "The Road" && road.Curator == "kit" && road.Opens.SequenceEqual(new[] { "road" }) && !road.Counts
+              + $"11 spreads, no problems, the four that don't count are {string.Join(", ", cat.All.Where(s => !s.Counts).Select(s => s.Id))}",
+            cat.Problems.Count == 0 && cat.All.Count == 11 && cat.All[^1] == road && road.Title == "The Road" && road.Curator == "kit" && road.Opens.SequenceEqual(new[] { "road" }) && !road.Counts
             && road.Note == "Eleven pockets, one per rank. Whatever the road pays, it pays once. No peeking."
             && road.Done == "Eleven for eleven. I've driven that road more times than I can count. Never filled the page." && road.PaysCover == ""
-            && ranks.SequenceEqual(Enumerable.Range(0, 11).Select(i => i.ToString())) && cat.All.Where(s => !s.Counts).Select(s => s.Id).SequenceEqual(new[] { "first-pages", "office-hours", AlbumRoad.SpreadId }));
+            && ranks.SequenceEqual(Enumerable.Range(0, 11).Select(i => i.ToString())) && cat.All.Where(s => !s.Counts).Select(s => s.Id).SequenceEqual(new[] { "first-pages", "office-hours", "the-shoebox", AlbumRoad.SpreadId }));
         Check($"the words: \"{AlbumRoad.SealedWords(4)}\", \"{AlbumRoad.LipWords(4)}\", \"{AlbumRoad.GoneWords(4, null)}\", \"{AlbumRoad.GoneWords(4, "X")}\"; ids road:0..road:10 valid keepsake ids, reveal keys album-road:<n>",
             AlbumRoad.SealedWords(4) == "Road Rank 4 · ?????" && AlbumRoad.LipWords(10) == "Road Rank 10" && AlbumRoad.GoneWords(4, null) == "Road Rank 4 · Gone"
             && AlbumRoad.GoneWords(4, "X") == "X · Gone" && Enumerable.Range(0, 11).All(r => Keepsakes.ValidId(AlbumRoad.KeepsakeId(r))) && AlbumRoad.RevealKey(7) == "album-road:7");
@@ -2775,7 +2775,7 @@ public static class AlbumTest
             var allTimes = new List<double>();
             for (int i = 0; i < 9; i++) { sw.Restart(); foreach (var s in cat.All) AlbumSpreads.Match(big, s, idx, Ctx(big)); allTimes.Add(sw.Elapsed.TotalMilliseconds); }
             allTimes.Sort();
-            Check($"timing on {big.Collection.Total} copies: the Road matches in under 5 ms (median {ts[ts.Count / 2]:F2} ms, {pg.Filled} filled) and all 9 spreads in under 20 ms (median {allTimes[allTimes.Count / 2]:F1} ms)",
+            Check($"timing on {big.Collection.Total} copies: the Road matches in under 5 ms (median {ts[ts.Count / 2]:F2} ms, {pg.Filled} filled) and all {cat.All.Count} spreads in under 20 ms (median {allTimes[allTimes.Count / 2]:F1} ms)",
                 ts[ts.Count / 2] < 5 && pg.Complete && allTimes[allTimes.Count / 2] < 20);
         }
         Directory.Delete(tmp, true);

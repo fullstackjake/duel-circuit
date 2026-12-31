@@ -115,7 +115,7 @@ namespace YgoCampaign.Game
             // (Every accomplishment and career tier already earned: a capsule duel then pays nothing in the Scorebook, so the DP
             // rows see the entries alone, as -roadcheck does.)
             foreach (var acc in _campaign.Career.All)
-                p.Career.Earned[acc.Id] = new AccRecord { Id = acc.Id, Times = acc.Scope == AccScope.Duel ? 1 : 0, Tier = acc.Scope == AccScope.Career ? acc.Tiers.Count : 0, First = "2026-01-01" };
+                p.Career.Earned[acc.Id] = new AccRecord { Id = acc.Id, Times = acc.Scope is AccScope.Duel or AccScope.Event ? 1 : 0, Tier = acc.Scope == AccScope.Career ? acc.Tiers.Count : 0, First = "2026-01-01" };
             p.AlbumOpened = true;
             foreach (var seen in new[] { "album-gift", "album-tip:front", "album-tip:spreads" }) p.Seen.Add(seen);
             foreach (var sc in _story.Scenes.Where(sc => !real.IsTrigger(sc.Trigger))) Story.MarkSeen(p, sc);

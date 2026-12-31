@@ -373,7 +373,7 @@ namespace YgoCampaign.Game
             var wantTail = " · " + StrengthText.Stars(4, UiTheme.Current) + " · Best after the Master band";
             // The band part only while that band isn't cleared, on every open guest; none on a locked one.
             var guestProblems = new List<string>();
-            foreach (var g in _campaign.Guests.All)
+            foreach (var g in _campaign.Guests.Listed(circuits, profile))
             {
                 var row = _scenes.LastGuestRows.FirstOrDefault(r => r.Id == g.Character.Id);
                 if (row == null) { guestProblems.Add($"{g.Character.Id}: no row"); continue; }

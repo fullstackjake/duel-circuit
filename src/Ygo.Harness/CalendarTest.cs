@@ -237,8 +237,9 @@ public static class CalendarTest
             ("tag-night", "tagcup:" + TagNight, 2, false), ("tag-cup", "tagcup:*", 2, false), ("library-cup", "library:*", 3, false), ("every-era", "everyera", 0, true),
             ("locals", "locals", 2, false), ("alley-brawl", "bracket:brawl", 2, false), ("midnight-open", "bracket:midnight", 3, false),
             ("invitational", "bracket:invitational", 3, false), ("road-run", "road", 0, true), ("capsule", "capsule", 0, true),
+            ("bryony", "guest:bryony", 1, false),
         };
-        int wantCount = Br("data") ? 9 : 10;
+        int wantCount = Br("data") ? 10 : 11;
         bool eventsOk = s.Events.Count == wantCount && want.All(w => s.Events.Any(e => e.Id == w.id && e.Target == w.target && e.WholeDay == w.day && (w.day || e.Cost == w.cost)));
         Check($"{wantCount} events with 4.3's costs ({string.Join(", ", s.Events.Select(e => $"{e.Id} {(e.WholeDay ? "day" : e.Cost.ToString())}"))})", eventsOk);
         {
@@ -254,8 +255,9 @@ public static class CalendarTest
                 && road.WholeDay == cap.WholeDay && road.Resumes == cap.Resumes && road.HoldsFromEntry == cap.HoldsFromEntry);
         }
         var night = s.Events.FirstOrDefault(e => e.Id == "tag-night");
-        Check($"Tag Night gated to Friday ({(night == null ? "missing" : string.Join(",", night.Days.Select(GameCalendar.ShortName)))}); no other event gated",
-            night != null && night.Days.SequenceEqual(new[] { 4 }) && s.Events.Where(e => e.Id != "tag-night").All(e => e.Days.Count == 0));
+        Check($"Tag Night gated to Friday ({(night == null ? "missing" : string.Join(",", night.Days.Select(GameCalendar.ShortName)))}) and Bryony to Monday; no other event gated",
+            night != null && night.Days.SequenceEqual(new[] { 4 }) && s.Events.Single(e => e.Id == "bryony").Days.SequenceEqual(new[] { 0 })
+            && s.Events.Where(e => e.Id != "tag-night" && e.Id != "bryony").All(e => e.Days.Count == 0));
         var sat = s.ProductToday(5);
         Check($"the product: {sat?.Id ?? "none"} ({sat?.Kind}) {sat?.Limit} a day on Saturday only",
             sat != null && sat.Id == "tournament-pack" && sat.Kind == "tournament" && sat.Limit == 5 && s.Products.Count == 1

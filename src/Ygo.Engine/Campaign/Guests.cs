@@ -27,7 +27,8 @@ namespace Ygo.Engine.Campaign
         public bool HasTag { get; internal set; }
         /// <summary>
         /// "lessons" (all of Gus's lessons passed), "band:&lt;band&gt;" (every circuit in it cleared), "tagwins:&lt;n&gt;" (tag duels won),
-        /// "final" (the Format Library's Every Era final won: <see cref="Campaign.Library.FinalCleared"/>; locked with no Library loaded).
+        /// "final" (the Format Library's Every Era final won: <see cref="Campaign.Library.FinalCleared"/>; locked with no Library loaded),
+        /// "secret:&lt;id&gt;" (that secret found: <see cref="Secrets.Found"/>).
         /// </summary>
         public string Unlock = "";
         /// <summary>The Library the "final" rule asks (the one <see cref="GuestList.Parse"/> was given; each guest holds it), or null.</summary>
@@ -48,6 +49,10 @@ namespace Ygo.Engine.Campaign
         /// per save (<see cref="GuestList.PrizeDue"/>), so this is read by nothing; "once" stays allowed in guests.txt.
         /// </summary>
         public bool PrizeOnce;
+        /// <summary>"hidden: yes": in no list and no total until unlocked (<see cref="GuestList.Listed"/>).</summary>
+        public bool Hidden;
+        /// <summary>"rate: rematch": every win, the first too, is a rematch: the rematch rate, no prize, and level-ups in Card Tokens only.</summary>
+        public bool RateRematch;
     }
 
     public sealed class GuestList
@@ -56,9 +61,12 @@ namespace Ygo.Engine.Campaign
 
         public GuestList(IReadOnlyList<Guest> guests) => All = guests;
 
+        /// <summary>The guests a screen may show: all but hidden ones that are still locked.</summary>
+        public IReadOnlyList<Guest> Listed(Circuits circuits, Profile profile) => All.Where(g => !g.Hidden || IsUnlocked(g, circuits, profile)).ToList();
+
         /// <summary>
         /// Reads guests.txt: "guest: &lt;character&gt; &lt;deck&gt;[, &lt;deck&gt;...] [+ &lt;partner&gt; &lt;deck&gt;]", then "unlock:",
-        /// "tagunlock:", "blurb:" and "prize:" lines. Guests with an unknown character (or partner) are skipped.
+        /// "tagunlock:", "blurb:", "prize:", "hidden: yes" and "rate: rematch" lines. Guests with an unknown character (or partner) are skipped.
         /// </summary>
         public static GuestList Parse(string text, IEnumerable<Personality> roster, Library? library = null)
         {
@@ -97,6 +105,8 @@ namespace Ygo.Engine.Campaign
                     case "unlock" when current != null: current.Unlock = value; break;
                     case "tagunlock" when current != null: current.TagUnlock = value; break;
                     case "blurb" when current != null: current.Blurb = value; break;
+                    case "hidden" when current != null: current.Hidden = value.Equals("yes", StringComparison.OrdinalIgnoreCase); break;
+                    case "rate" when current != null: current.RateRematch = value.Equals("rematch", StringComparison.OrdinalIgnoreCase); break;
                     case "prize" when current != null:
                         var prize = value.Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
                         if (prize.Length > 0) int.TryParse(prize[0], out current.Prize);
@@ -144,10 +154,10 @@ namespace Ygo.Engine.Campaign
         /// <summary>
         /// Whether the next win pays the guest's prize: every guest's prize pays once per save (one on one: <see cref="PrizeKey"/>;
         /// <paramref name="tag"/>: the tag duel's, <see cref="TagPrizeKey"/>), so their first win this cycle with no prize paid in any
-        /// cycle. <see cref="Guest.PrizeOnce"/> is no longer read ("once" stays allowed in guests.txt).
+        /// cycle. <see cref="Guest.PrizeOnce"/> is no longer read ("once" stays allowed in guests.txt). Never for <see cref="Guest.RateRematch"/>.
         /// </summary>
         public static bool PrizeDue(Guest guest, Profile profile, bool tag = false) =>
-            !profile.MatchWins.ContainsKey(Key(guest, tag)) && !BeatenBefore(guest, profile, tag);
+            !guest.RateRematch && !profile.MatchWins.ContainsKey(Key(guest, tag)) && !BeatenBefore(guest, profile, tag);
 
         /// <summary>The guest's prize (one on one, or <paramref name="tag"/>) was paid in this save: beaten in this cycle or an earlier one.</summary>
         private static bool BeatenBefore(Guest guest, Profile profile, bool tag) =>
@@ -183,6 +193,7 @@ namespace Ygo.Engine.Campaign
             switch (kind)
             {
                 case "lessons": return ChainLessons.All.All(l => profile.Seen.Contains(l.SeenKey));
+                case "secret": return Secrets.Found(profile, arg);
                 case "final": return library != null && library.FinalCleared(profile);
                 case "band":
                     var inBand = Enumerable.Range(0, circuits.All.Count).Where(i => circuits.All[i].Band.Equals(arg, StringComparison.OrdinalIgnoreCase)).ToList();
@@ -227,6 +238,7 @@ namespace Ygo.Engine.Campaign
                     if (!circuits.IsTagCupOpen(cup, profile)) return $"Clear {c.Name}, a Tag Cup that opens after {circuits.All[c.After].Name}";
                     int won = Enumerable.Range(0, c.Matches.Count).Count(m => profile.MatchWins.ContainsKey(Circuits.TagKey(cup, m)));
                     return $"Clear the Tag Cup {c.Name} ({won} of {c.Matches.Count} tag matches won)";
+                case "secret": return "";   // never said
                 default: return "";
             }
         }
@@ -241,7 +253,7 @@ namespace Ygo.Engine.Campaign
         /// Records a duel against a guest (<paramref name="tag"/>: them and their partner). A win pays like a match of the
         /// circuit you're on, plus the guest's prize the first time; a rematch (a win when you'd already won that duel this
         /// cycle, or its prize was paid in an earlier one) pays <see cref="Circuits.RepeatWinDp"/>, and its level-ups pay Card Tokens only; a loss or draw pays a little. Wins count against
-        /// the guest (and their partner), so they can partner you afterwards. A win with your <paramref name="loaner"/> deck
+        /// the guest (and their partner), so they can partner you afterwards. For <see cref="Guest.RateRematch"/> every duel is a rematch. A win with your <paramref name="loaner"/> deck
         /// pays half the duel's DP (the prize in full).
         /// </summary>
         public static DuelReward Record(Profile profile, Circuits circuits, Guest guest, bool tag, int winner, bool loaner = false, bool conceded = false)
@@ -253,7 +265,7 @@ namespace Ygo.Engine.Campaign
             bool wonBefore = profile.MatchWins.ContainsKey(key);
             // Beaten in an earlier cycle (the prize paid): a rematch in every sense but this cycle's MatchWins (spec section 3.3).
             bool beatenBefore = BeatenBefore(guest, profile, tag);
-            bool rematch = wonBefore || beatenBefore;
+            bool rematch = wonBefore || beatenBefore || guest.RateRematch;
             int prize = 0;
             if (winner == 0)
             {

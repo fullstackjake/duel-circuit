@@ -201,7 +201,7 @@ public static class WallStudy
             int LastOf(string band) => Enumerable.Range(0, circuits.All.Count).LastOrDefault(i => circuits.All[i].Band == band);
             int After(Guest g) => g.Unlock.StartsWith("band:") ? LastOf(g.Unlock.Substring(5).Trim())
                 : g.Unlock.StartsWith("tagwins:") ? circuits.TagCups[0].After : g.Unlock == "final" ? circuits.All.Count - 1 : 0;
-            foreach (var g in guests.All)
+            foreach (var g in guests.All.Where(g => !g.Hidden))   // a hidden guest is no wall
             {
                 walls.Add(($"{g.Character.Name}: {g.Deck}", GuestList.Key(g, false), After(g), g.Character, g.Deck, null, ""));
                 if (g.HasTag)

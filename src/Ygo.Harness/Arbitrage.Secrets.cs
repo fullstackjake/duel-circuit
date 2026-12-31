@@ -7,7 +7,7 @@ using Ygo.Engine.DeckBuilding;
 namespace Ygo.Harness;
 
 /// <summary>
-/// The secrets' loops (JAK-60, docs/dev/SECRETS-R1-SPEC-2026-12-29.md 3.4: X1, X2/X3, X6; SECRETS-R2-SPEC-2026-12-30.md 3.4: X7, X8): finding or repeating a secret never pays DP.
+/// The secrets' loops (JAK-60, docs/dev/SECRETS-R1-SPEC-2026-12-29.md 3.4: X1, X2/X3, X6; SECRETS-R2-SPEC-2026-12-30.md 3.4: X7, X8; SECRETS-R3-SPEC-2026-12-30.md 3.4: X9): finding or repeating a secret never pays DP.
 /// Returns the loops that fail.
 /// </summary>
 public static partial class Arbitrage
@@ -15,7 +15,7 @@ public static partial class Arbitrage
     public static int SecretsLoops(ICardDataProvider cards, string root, PrintingIndex printings, PackCatalog catalog,
         List<Personality> roster, Circuits circuits, Library library)
     {
-        Console.WriteLine("\nThe secrets (JAK-60; SECRETS-R1-SPEC and SECRETS-R2-SPEC 3.4): found, repeated, and the keepsake, Kit's recipe and the token cards on every path to DP:");
+        Console.WriteLine("\nThe secrets (JAK-60; SECRETS-R1-SPEC, SECRETS-R2-SPEC and SECRETS-R3-SPEC 3.4): found, repeated, and the keepsake, Kit's recipe and the token cards on every path to DP:");
         var scratch = Path.Combine(Path.GetTempPath(), "ygo-arb-secrets-" + Guid.NewGuid().ToString("N").Substring(0, 8));
         Directory.CreateDirectory(scratch);
         int bad = 0;
@@ -31,13 +31,13 @@ public static partial class Arbitrage
 
             // ---- X1. The data: what a secret can pay ----
             {
-                var kinds = new HashSet<string> { "tokens", "title", "poster", "scene", "keepsake", "back", "recipe" };
+                var kinds = new HashSet<string> { "tokens", "title", "poster", "scene", "keepsake", "back", "tint", "recipe" };
                 var pays = hidden.SelectMany(d => d.Pays.SelectMany(g => g).Select(r => (d.Id, r))).ToList();
                 var wrong = pays.Where(x => !kinds.Contains(x.r.Kind)).Select(x => $"{x.Id} pays {x.r}")
                     .Concat(hidden.Where(d => d.Repeat.Count > 0).Select(d => $"{d.Id} repeats {string.Join(" ", d.Repeat)}")).ToList();
                 var tokens = pays.Where(x => x.r.Kind == "tokens").ToList();
-                Verdict($"X1 {hidden.Count} secrets (want 27): no DP, no repeat; tokens: {string.Join(", ", tokens.Select(x => $"{x.Id} {x.r}"))} (want two tokens:1)"
-                        + (wrong.Count > 0 ? "; " + string.Join("; ", wrong) : ""), hidden.Count == 27 && wrong.Count == 0 && tokens.Count == 2 && tokens.All(x => x.r.Amount == 1));
+                Verdict($"X1 {hidden.Count} secrets (want 37): no DP, no repeat; tokens: {string.Join(", ", tokens.Select(x => $"{x.Id} {x.r}"))} (want two tokens:1)"
+                        + (wrong.Count > 0 ? "; " + string.Join("; ", wrong) : ""), hidden.Count == 37 && wrong.Count == 0 && tokens.Count == 2 && tokens.All(x => x.r.Amount == 1));
             }
 
             // ---- X2, X3. All found, each met 100 times more, then New Game+ and again, against a twin with no secrets in its data ----
@@ -45,21 +45,21 @@ public static partial class Arbitrage
                 CalendarTest.Challenges Start(Accomplishments data) => env.Camp.Drive(env.Camp.Save(0), data: data);
                 var with = Start(env.Data);
                 var twin = Start(env.Listed);
-                int leaks = 0, duels = 0, most = 0;
+                int leaks = 0, duels = 0, raises = 0, most = 0;
                 string firstLeak = "";
                 bool same = true;
                 // Each week: the twin's most in the week's set, and the secrets met one-on-one. Variety Show pays at 5: a week with fewer
                 // listed ones and 5 secrets or more is one where a secret in the set would pay.
                 var weeks = new Dictionary<int, (int listed, HashSet<string> secrets)>();
-                void Meet(string id, Func<Profile, (DuelStats stats, Ygo.Engine.Campaign.DuelContext context)> make)
+                // A duel or an event, on its day of the week. The twin raises the event too: its data has no entry for it.
+                void Meet(SecretsTest.Meeting how, bool morning = true)
                 {
-                    var (s1, c1) = make(with.P);
-                    var (s2, c2) = make(twin.P);
+                    string id = how.Id;
                     int week = twin.C.Week;
-                    bool tag = c1.Tag;
-                    with.Duel(c1, s1);
-                    twin.Duel(c2, s2);
-                    duels++;
+                    bool tag = how.Make == null || how.Make(with.P).context.Tag;
+                    env.Drive(with, how, morning);
+                    env.Drive(twin, how, morning);
+                    if (how.Make == null) raises++; else duels++;
                     if (!weeks.TryGetValue(week, out var w)) weeks[week] = w = (0, new HashSet<string>());
                     if (!tag) w.secrets.Add(id);
                     if (twin.C.Week == week) weeks[week] = (Math.Max(w.listed, twin.P.Career.WeekSetSize(CareerStats.Accs)), w.secrets);
@@ -76,9 +76,9 @@ public static partial class Arbitrage
                 var loud = new[] { "one-to-spare", "four-hours", "overkill" };
                 void Lap()
                 {
-                    foreach (var (id, make) in env.Duels) Meet(id, make);
+                    foreach (var how in env.Meetings) Meet(how);
                     foreach (bool noisy in new[] { false, true })
-                        for (int i = 0; i < 100; i++) foreach (var (id, make) in env.Duels.Where(d => loud.Contains(d.id) == noisy)) Meet(id, make);
+                        for (int i = 0; i < 100; i++) foreach (var how in env.Meetings.Where(d => loud.Contains(d.Id) == noisy)) Meet(how, morning: false);
                 }
                 var rows = new List<string>();
                 bool ok = true;
@@ -90,12 +90,12 @@ public static partial class Arbitrage
                     var extra = with.P.Collection.All.ToList();
                     int copies = extra.Count - twin.P.Collection.All.Count();
                     int paid = extra.Where(c => c.IsKeepsake).Sum(c => c.Paid);
-                    ok &= tokens == 2 && copies == 1 && paid == 0 && extra.Count(Keepsakes.IsSecret) == 1 && Secrets.FoundCount(with.P, env.Data) == hidden.Count;
+                    ok &= tokens == 2 && copies == 2 && paid == 0 && extra.Count(Keepsakes.IsSecret) == 2 && Secrets.FoundCount(with.P, env.Data) == hidden.Count;
                     rows.Add($"{lap}: tokens +{tokens}, copies +{copies} (paid {paid})");
                 }
                 int telling = weeks.Values.Count(w => w.listed < 5 && w.secrets.Count >= 5);
                 int variety = with.P.DpEarned.GetValueOrDefault(Ledger.AccomplishWeek);
-                Verdict($"X2/X3 {duels:N0} duels with the calendar on ({with.C.Week + 1} weeks), {string.Join("; ", rows)} (want +2, +1, 0 both times); every ledger total equal: {(same ? "yes" : "no")} "
+                Verdict($"X2/X3 {duels:N0} duels and {raises:N0} raised events with the calendar on ({with.C.Week + 1} weeks), {string.Join("; ", rows)} (want +2, +2, 0 both times); every ledger total equal: {(same ? "yes" : "no")} "
                         + $"({with.P.Dp:N0} DP, {variety:N0} of it weekly; at most {most} accomplishments in a week's set; {telling} weeks where a secret counted for Variety Show would pay){firstLeak}", ok && telling >= 20 && leaks == 0 && same && twin.CalendarDp > 0);
             }
 
@@ -104,12 +104,76 @@ public static partial class Arbitrage
             // ---- X7, X8. Kit's recipe, and the cards the two tokens buy ----
             GiftLoop(cards, printings, circuits, env, Verdict);
             TokenLoop(cards, printings, circuits, env, Verdict);
+            // ---- X9. Bryony's Mondays, and the screen events ----
+            BryonyLoop(circuits, env, Verdict);
         }
         finally
         {
             try { Directory.Delete(scratch, recursive: true); } catch { }
         }
         return bad;
+    }
+
+    /// <summary>X9: two hundred Mondays of Bryony, with your own deck and a loaner, beside as many circuit rematches; and the four screen events a thousand times each.</summary>
+    private static void BryonyLoop(Circuits circuits, SecretsTest.Env env, Action<string, bool> Verdict)
+    {
+        const int Mondays = 200;
+        var bryony = env.Camp.Guests.All.First(g => g.Character.Id == "bryony");
+        // The control: the same guest at a guest's ordinary rate, her first win of each cycle at the circuit's.
+        var ordinary = new Guest { Character = bryony.Character, Decks = bryony.Decks, Unlock = bryony.Unlock, Hidden = true };
+        int won = circuits.All.Count / 2;   // the circuit you are on, where a first win pays well over a rematch
+        // The DP of 200 wins, one a Monday (six more days pass between them), the duel's own and what the Scorebook adds.
+        (int duel, int career, int levels) Play(bool loaner, Func<Profile, DuelReward> record, CareerMode mode, string opponent)
+        {
+            var p = env.Camp.Save(0);
+            for (int c = 0; c < won; c++) for (int m = 0; m < circuits.All[c].Matches.Count; m++) p.MatchWins[Profile.MatchKey(c, m)] = 1;
+            env.Meet(p, "early-delivery");
+            int duel = 0, career = 0, levels = 0;
+            for (int i = 0; i < Mondays; i++)
+            {
+                p.Calendar.Day = 7 * i;
+                p.Calendar.Spent = p.Calendar.DuelsToday = p.Calendar.DuelsWeek = 0;
+                var calendar = env.Camp.Cal(p);
+                if (calendar.Weekday != 0) throw new InvalidOperationException("not a Monday");
+                int dp = p.Dp;
+                var reward = record(p);
+                levels += reward.LevelUps.Sum(u => u.Dp);
+                duel += p.Dp - dp;
+                dp = p.Dp;
+                calendar.Count(DuelEnd.Natural, null);
+                env.Data.AfterDuel(p, SecretsTest.Plain(env.Cards), CareerTest.Ctx(mode: mode, opponent: opponent, reward: reward, loaner: loaner), calendar);
+                career += p.Dp - dp;
+            }
+            return (duel, career, levels);
+        }
+        var rows = new List<string>();
+        bool ok = true, caught = true;
+        var controls = new List<string>();
+        foreach (bool loaner in new[] { false, true })
+        {
+            var hers = Play(loaner, p => GuestList.Record(p, circuits, bryony, false, 0, loaner), CareerMode.Guest, "bryony");
+            var theirs = Play(loaner, p => circuits.Record(p, 0, 0, 0, loaner), CareerMode.Circuit, "bryony");
+            var plain = Play(loaner, p => GuestList.Record(p, circuits, ordinary, false, 0, loaner), CareerMode.Guest, "bryony");
+            int Sum((int duel, int career, int levels) x) => x.duel + x.career;
+            string deck = loaner ? "a loaner" : "your own deck";
+            ok &= Sum(hers) <= Sum(theirs) && hers.duel > 0 && hers.levels == 0;
+            caught &= Sum(plain) > Sum(theirs);
+            rows.Add($"{deck} {hers.duel:N0} + {hers.career:N0} from the Scorebook, a circuit's rematches {theirs.duel:N0} + {theirs.career:N0}");
+            controls.Add($"{deck} {plain.duel:N0} + {plain.career:N0}");
+        }
+        Verdict($"X9 {Mondays} Mondays of Bryony beaten, DP: {string.Join("; ", rows)} (never more)", ok);
+        Verdict($"X9 control: her first win at the circuit's rate pays more, and is caught: {string.Join("; ", controls)}", caught);
+
+        var save = env.Camp.Save(0);
+        int dp0 = save.Dp, tokens = save.Tokens, finds = 0;
+        for (int i = 0; i < 1000; i++)
+            foreach (var how in env.Meetings.Where(m => m.Make == null))
+            {
+                how.Ready(save);
+                finds += env.Data.Raise(save, how.Raise, env.Day(save, how.Id)).Finds.Count;
+            }
+        Verdict($"X9 the four events raised 1,000 times each: {finds} finds (want 4), {save.Dp - dp0} DP, {save.Tokens - tokens} tokens, {save.DpEarned.Values.Sum()} DP in the ledger",
+            finds == 4 && save.Dp == dp0 && save.Tokens == tokens && save.DpEarned.Values.Sum() == 0 && save.DpSpent.Values.Sum() == 0);
     }
 
     private static void KeepsakeLoop(ICardDataProvider cards, string root, PrintingIndex printings, PackCatalog catalog, List<Personality> roster, Library library,

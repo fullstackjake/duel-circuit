@@ -288,6 +288,9 @@ namespace YgoCampaign.Game
 #if ENABLE_INPUT_SYSTEM
             // Down from the header: the duelists (the next-up Duel), not the day strip a search would find (JAK-116).
             if (dir.y < 0 && dir.x == 0 && !repeat && !PanelOpen && PadFocus.Current is RectTransform from && ArrowNav.InFront(_root, from) && PadHeaderDown(from)) return true;
+            // (The bell left of the chalkboard's row needs no rule of its own: the shared search finds it, and the row again. The
+            // mutant bellpad of -secretscheck keeps the frame on the row.)
+            if (dir.x < 0 && CampaignState.SecretsMutant("bellpad") && _boardRow != null && PadFocus.Current == _boardRow) return true;
             if (dir.x == 0 || _partnerStep == null || repeat || PanelOpen) return false;
             var current = PadFocus.Current;
             if (current != null && !ArrowNav.InFront(_root, current)) return false;

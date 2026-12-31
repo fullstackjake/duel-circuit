@@ -23,7 +23,17 @@ namespace YgoCampaign.Game
         /// voice hears of no secret (CampaignState.Alley). Stage R2's (docs/dev/SECRETS-R2-SPEC-2026-12-30.md): odileline (the Grading
         /// Desk never hints), backtab (the Locker's Backs tab is always there), backleak (it lists backs you don't own), giftprice (a
         /// gift recipe's packs at the base price), giftgroup (its rows lose their GIFTS heading), rewardword (a back and a recipe have
-        /// no word); and in DuelController.Career and .Toss, bossflag, theirmain, chosesecond, concedenote and savenote.
+        /// no word); and in DuelController.Career and .Toss, bossflag, theirmain, chosesecond, concedenote and savenote. Stage R3's
+        /// (docs/dev/SECRETS-R3-SPEC-2026-12-30.md 3.6): unbindyear and unbindsigs (two more facts left as the engine has them),
+        /// guestleak (a hidden guest may be named), guestword (Early Delivery says nothing of its guest), bellearly (the bell is out
+        /// before the finale), bellpad (the pad can't reach it), bellshow (its find waits for the next open), pickevent and pickbox (the
+        /// Pick's packs, its box, say nothing), postcard (nor does a sent one), findearly (a Road or Capsule result plays a screen find's scenes before its card), tinttab (the Backs tab leaves tints out), eventgroup
+        /// (the Scorebook leaves event secrets out); and in the duel controller's parts, lessonagain, extradeck, scouted,
+        /// guestday (her day never stops a duel) and one of its places each: dayversus (the guests screen's Duel, the results' Rematch),
+        /// dayduel (the versus's Duel!), daystart (the duel after its toss) and dayboard (the board's Rematch); firstwin (her first win
+        /// reads as a rematch); ownerfree, ownertag and ownereditor (a deck's owner column names her: in Free
+        /// Duel, in Tag setup, in the editor); freepick (free play keeps her as the remembered opponent) and one of its places each:
+        /// freedraw, freestart, freerematch, tagdraw and tagstart.
         /// </summary>
         public static string DebugSecretsMutant = "";
 
@@ -52,7 +62,15 @@ namespace YgoCampaign.Game
             var boxes = new Lazy<IReadOnlyList<IReadOnlyList<uint>>>(BoxMains);
             if (!SecretsMutant("unbindstarter")) facts.Starters = () => starters.Value;
             if (!SecretsMutant("unbindbox")) facts.BoxMains = () => boxes.Value;
+            if (!SecretsMutant("unbindyear")) facts.FirstYear = code => _printings?.FirstYear(code, _cards.Get(code)?.Alias ?? 0) ?? 0;
+            facts.ShopYear = profile => Circuits.ShopYear(profile);
+            if (!SecretsMutant("unbindsigs")) facts.Signatures = () => Unlocks.Signatures.Values.Where(c => c > 0).Distinct().ToList();
             Career.Facts = facts;
+            // What only the loaded game can tell: a character or a card the data names that isn't there.
+            // (The day's cast is every profile, those without a built-in deck too; it's empty while the calendar is off: nothing to tell by.)
+            bool cards = _printings != null, cast = _dayCast.Count > 0;
+            foreach (var problem in Career.CheckNames(id => !cast || _dayCast.ContainsKey(id), code => !cards || _cards.Get(code) != null))
+                UnityEngine.Debug.LogWarning($"accomplishments.txt: {problem}");
         }
 
         /// <summary>The starter decks' names, both editions, that are the game's own files.</summary>
@@ -78,6 +96,69 @@ namespace YgoCampaign.Game
         public bool? DebugSecretVoice(string id) => Voice.SecretFound?.Invoke(id);
         /// <summary>For checks: the same of the alley's voice.</summary>
         public bool? DebugAlleySecretVoice(string id) => AlleyVoice.SecretFound?.Invoke(id);
+
+        // ---- Stage R3's (docs/dev/SECRETS-R3-SPEC-2026-12-30.md 3.5) ------------------------------------------------------
+
+        /// <summary>
+        /// A screen event (the bell, a lesson passed again, Gus's Pick bought, a postcard sent): finds its secret, queues its card and
+        /// scenes, and saves. False when nothing was found. The campaign screen shows them the next time it opens.
+        /// </summary>
+        public bool RaiseSecret(string name) => Profile != null && ShowFinds(Career.Raise(Profile, name, Calendar));
+
+        /// <summary>A result's finds queued (their card, then their scenes) and saved; false when it has none.</summary>
+        private bool ShowFinds(CareerResult result)
+        {
+            if (result.Finds.Count == 0) return false;
+            PendingUnlocks.AddRange(CareerCards(result));
+            int waiting = _storyQueue.Count;
+            QueueAlleyStory(CareerEvents(result), new Dictionary<string, string>());
+            if (_storyQueue.Count > waiting) _findStory.Add(_storyQueue[^1]);
+            Save();
+            return true;
+        }
+
+        /// <summary>
+        /// The scenes of finds a screen raised, whose card waits in <see cref="PendingUnlocks"/>. Not in the save, as the cards aren't:
+        /// after a load they play on the next campaign screen like any queued scene.
+        /// </summary>
+        private readonly HashSet<QueuedStory> _findStory = new HashSet<QueuedStory>();
+
+        /// <summary>
+        /// The queue for a duel's result (<see cref="TakeQueuedStory"/>). <paramref name="showsCards"/> false: a result panel that
+        /// shows no unlock cards (the Road's, the Capsule's) leaves a find's scenes queued, so its card still comes first, on the
+        /// campaign screen. A results screen shows the waiting cards on its Continue, before these scenes: it takes them all.
+        /// </summary>
+        public List<QueuedStory> TakeResultStory(bool showsCards)
+        {
+            _findStory.RemoveWhere(b => !_storyQueue.Contains(b) && !_storyInHand.Contains(b)); // (played, or another save's)
+            var held = showsCards || PendingUnlocks.Count == 0 || SecretsMutant("findearly") ? new List<QueuedStory>() : _storyQueue.Where(_findStory.Contains).ToList();
+            _storyQueue.RemoveAll(held.Contains);
+            var taken = TakeQueuedStory();
+            _storyQueue.AddRange(held);
+            return taken;
+        }
+
+        /// <summary>A scouting report was shown for these characters: today's reports remember them, saved when that's news.</summary>
+        public void NoteScouted(IEnumerable<string> characters)
+        {
+            if (Profile == null) return;
+            bool news = false;
+            foreach (var id in characters.Where(id => id.Length > 0).Distinct().ToList())
+            {
+                if (Secrets.ScoutedToday(Profile, id, Calendar)) continue;
+                Secrets.NoteScouted(Profile, id, Calendar);
+                news |= Secrets.ScoutedToday(Profile, id, Calendar);
+            }
+            if (news) Save();
+        }
+
+        /// <summary>Whether a duelist may be named outside the story: false for a hidden guest you haven't beaten.</summary>
+        public bool MayShow(string characterId) =>
+            SecretsMutant("guestleak") || !Guests.All.Any(g => g.Hidden && g.Character.Id == characterId) || Profile?.HasBeaten(characterId) == true;
+
+        /// <summary>The guest a secret opens ("unlock: secret:&lt;id&gt;" in guests.txt), or null.</summary>
+        private Guest? SecretGuest(AccDef d) =>
+            SecretsMutant("guestword") ? null : Guests.All.FirstOrDefault(g => g.Unlock.Trim() == "secret:" + d.Id);
 
         // ---- The seal and the Found card ---------------------------------------------------------------------------------
 
@@ -113,6 +194,7 @@ namespace YgoCampaign.Game
             if (finds.Count == 1)
             {
                 if (finds[0].Def.HiddenHint.Length > 0) card.Lines.Add(finds[0].Def.HiddenHint);
+                if (SecretGuest(finds[0].Def) != null) card.Lines.Add("A new guest, on Mondays");
                 card.Lines.AddRange(finds[0].Rewards.Select(r => SecretGave(finds[0].Def, r)).Where(l => l.Length > 0));
                 return card;
             }
@@ -133,20 +215,29 @@ namespace YgoCampaign.Game
             "keepsake" => SecretKeepsake(d) is CardCopy copy ? $"A keepsake: {_cards.Get(copy.Code)?.Name ?? copy.Code.ToString()}" : "",
             "back" when !SecretsMutant("rewardword") => "A card back for your deck",
             "recipe" when !SecretsMutant("rewardword") => "Kit's deck list",
-            "scene" => $"Something {(_sceneSpeakers.TryGetValue(r.Id, out var who) ? SpeakerName(who) : "Gus")} wants to tell you",
+            "tint" => "A mat tint for your side of the table",
+            "scene" => $"Something {(_sceneSpeakers.TryGetValue(r.Id, out var who) ? SceneSpeaker(who) : "Gus")} wants to tell you",
             _ => "",
         };
+
+        /// <summary>A scene's speaker by the name the scenes call them: the first when it is their id ("Bryony Tumbrel" is "Bryony"), else as <see cref="SpeakerName"/>.</summary>
+        private string SceneSpeaker(string id)
+        {
+            var first = CharacterName(id).Split(' ')[0];
+            return string.Equals(first, id, StringComparison.OrdinalIgnoreCase) ? first : SpeakerName(id);
+        }
 
         /// <summary>Who speaks first in each story scene (its id to a character's), for the Found card's words; set by LoadCareer.</summary>
         private Dictionary<string, string> _sceneSpeakers = new Dictionary<string, string>();
 
-        /// <summary>What a secret gave, in a word ("Keepsake", "Poster", "Title", "Card back", "Recipe", "Card Token", "Scene": the first that fits).</summary>
-        public static string SecretRewardWord(AccDef d)
+        /// <summary>What a secret gave, in a word ("Guest" for one a guest waits on, else "Keepsake", "Poster", "Title", "Card back", "Recipe", "Mat tint", "Card Token", "Scene": the first that fits).</summary>
+        public string SecretRewardWord(AccDef d)
         {
+            if (SecretGuest(d) != null) return "Guest";
             var kinds = new HashSet<string>(d.Pays.SelectMany(g => g).Select(r => r.Kind));
             if (SecretsMutant("rewardword")) kinds.ExceptWith(new[] { "back", "recipe" });
             return kinds.Contains("keepsake") ? "Keepsake" : kinds.Contains("poster") ? "Poster" : kinds.Contains("title") ? "Title"
-                : kinds.Contains("back") ? "Card back" : kinds.Contains("recipe") ? "Recipe"
+                : kinds.Contains("back") ? "Card back" : kinds.Contains("recipe") ? "Recipe" : kinds.Contains("tint") ? "Mat tint"
                 : kinds.Contains("tokens") ? "Card Token" : kinds.Contains("scene") ? "Scene" : "";
         }
 
@@ -174,11 +265,7 @@ namespace YgoCampaign.Game
         {
             if (Profile == null) return null;
             var result = Career.FindNow(Profile, id);
-            if (result.Finds.Count == 0) return null;
-            PendingUnlocks.AddRange(CareerCards(result));
-            QueueAlleyStory(CareerEvents(result), new Dictionary<string, string>());
-            Save();
-            return result;
+            return ShowFinds(result) ? result : null;
         }
 
         /// <summary>F12: drops the secret's record only (its rewards stay).</summary>

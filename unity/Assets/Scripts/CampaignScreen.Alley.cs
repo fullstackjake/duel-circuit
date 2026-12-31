@@ -321,12 +321,14 @@ namespace YgoCampaign.Game
             AlleyMaterials.Backdrop(_circuitList, 0, 0, MapWidth, height, T.Sign);
 
             _rowTops.Clear();
+            RectTransform? boardRow = null;
             for (int i = 0; i < rows.Count; i++)
             {
                 var (name, sub, open, cleared, progress, click) = rows[i];
                 bool selected = i == _selectedAlley && (i < data.Tables.Count || i == Chalkboard);
                 float y = 24 + i * AlleyStep;
                 var row = Ui.Box(_circuitList, 40, y, MapWidth - 80, AlleyRow);
+                if (i == Chalkboard) boardRow = row;
                 Ui.Image(row, (selected ? T.RowSelected : T.Panel).WithAlpha(open ? 0.96f : 0.8f));
                 Ui.Image(Ui.Box(row, 0, 0, 6, AlleyRow), selected ? T.Highlight : open ? T.Brass : T.Locked).raycastTarget = false;
                 if (selected)
@@ -353,8 +355,78 @@ namespace YgoCampaign.Game
                 if (click != null) Ui.Clickable(row, () => { Sounds.Play("click"); click(); }, style: HoverStyle.Row);
                 _rowTops.Add(y);
             }
+            _bell = _boardRow = null;
+            if (Chalkboard < _rowTops.Count)
+            {
+                _boardRow = boardRow;
+                if (profile.Seen.Contains(Story.FinaleEvent) || CampaignState.SecretsMutant("bellearly")) DrawBell(_rowTops[Chalkboard]);
+            }
             return height;
         }
+
+        // ---- The shop's old bell (JAK-60) ---------------------------------------------------------------------------------
+
+        /// <summary>The bell's hit box and the chalkboard's row beside it, while the map shows them.</summary>
+        private RectTransform? _bell, _boardRow;
+        /// <summary>When the bell last rang (unscaled), and how often on this screen.</summary>
+        private float _bellRang = -10;
+        private int _bellRings;
+
+        /// <summary>
+        /// The bell that hung over the shop's door, by Baz's chalkboard once the finale has played: left of the board's row
+        /// (<paramref name="top"/>), in the map's margin. It rings whenever it's clicked, and says nothing.
+        /// </summary>
+        private void DrawBell(float top)
+        {
+            var T = UiTheme.Current;
+            _bell = Ui.Box(_circuitList, 0, top + 28, 40, 48);
+            _bell.name = "Bell";
+            Ui.Clickable(_bell, RingBell);
+            _bell.gameObject.AddComponent<TipOnHover>().Title = "The shop's old bell";
+            // Hung by its middle, so it swings from its yoke.
+            var bell = Ui.Box(_bell, 6, 8, 28, 32);
+            bell.pivot = new Vector2(0.5f, 1);
+            bell.anchoredPosition = new Vector2(20, -8);
+            var dark = Color.Lerp(T.Brass, T.Scrim, 0.45f);
+            void Disc(float x, float y, float size, Color color)
+            {
+                var image = Ui.Image(Ui.Box(bell, x, y, size, size), color);
+                image.sprite = AlbumMaterials.Disc;
+                image.raycastTarget = false;
+            }
+            void Shape(Color color, params Vector2[] points)
+            {
+                var shape = Ui.Box(bell, 0, 0, 28, 32).gameObject.AddComponent<UiPolygon>();
+                shape.SetPoints(points.Select(p => new Vector2(p.x, -p.y)));
+                shape.color = color;
+                shape.raycastTarget = false;
+            }
+            Disc(10, 0, 8, dark); // the yoke
+            Disc(10.5f, 24, 7, dark); // the clapper, under the lip
+            Shape(T.Brass, new Vector2(10, 5), new Vector2(18, 5), new Vector2(21.5f, 9), new Vector2(23, 18), new Vector2(27, 25), new Vector2(1, 25), new Vector2(5, 18), new Vector2(6.5f, 9));
+            Shape(T.Gold, new Vector2(10.5f, 8), new Vector2(13, 8), new Vector2(11, 21), new Vector2(7.5f, 21), new Vector2(8.5f, 12)); // the light on it
+            Shape(dark, new Vector2(1, 25), new Vector2(27, 25), new Vector2(28, 28), new Vector2(0, 28));
+            var swing = bell.gameObject.AddComponent<BellSwing>();
+            swing.Rang = _bellRang; // (a map drawn again mid-swing goes on with it)
+        }
+
+        /// <summary>A click on the bell: it rings (once a second at most) and swings; what that finds shows on this screen at once.</summary>
+        private void RingBell()
+        {
+            if (Time.unscaledTime - _bellRang < 1) return;
+            _bellRang = Time.unscaledTime;
+            _bellRings++;
+            Sounds.Play("prize_ping", ui: true);
+            if (_bell != null && _bell.GetComponentInChildren<BellSwing>() is BellSwing swing) swing.Rang = _bellRang;
+            if (_state.RaiseSecret("bell") && !CampaignState.SecretsMutant("bellshow")) Open();
+        }
+
+        /// <summary>For checks: the bell's hit box and the chalkboard's row as drawn (null: not on the map), and how often it has rung.</summary>
+        internal RectTransform? DebugBell => _alleyView && _bell != null && _bell.gameObject.activeInHierarchy ? _bell : null;
+        internal RectTransform? DebugBoardRow => _alleyView && _boardRow != null && _boardRow.gameObject.activeInHierarchy ? _boardRow : null;
+        internal int DebugBellRings => _bellRings;
+        /// <summary>For checks: the alley's list at its end, where the chalkboard is.</summary>
+        internal void DebugScrollToBoard() => _scroll.verticalNormalizedPosition = 0;
 
         private static string TierName(AlleyTier tier) => tier switch
         {
@@ -1305,5 +1377,19 @@ namespace YgoCampaign.Game
 
         /// <summary>The screen's background color (the theme it was built in).</summary>
         public Color DebugBase => _root.GetComponent<Image>() is Image image && image != null ? image.color : Color.clear;
+    }
+
+    /// <summary>The old bell's swing: 12 degrees each way over 0.4 s from <see cref="Rang"/>; still under Reduced motion.</summary>
+    public sealed class BellSwing : MonoBehaviour
+    {
+        private const float Length = 0.4f, Angle = 12;
+        /// <summary>When it was rung (unscaled time).</summary>
+        public float Rang = -10;
+
+        private void Update()
+        {
+            float t = (Time.unscaledTime - Rang) / Length;
+            transform.localEulerAngles = new Vector3(0, 0, t < 1 && !FxSettings.ReducedMotion ? Angle * Mathf.Sin(t * 2 * Mathf.PI) : 0);
+        }
     }
 }
