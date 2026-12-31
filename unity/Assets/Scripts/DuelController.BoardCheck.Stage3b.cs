@@ -27,7 +27,11 @@ namespace YgoCampaign.Game
         /// <summary>Part B's `-boardmutant` names and every row each one fails, its own row first (as the runs show them).</summary>
         private static readonly (string name, string rows)[] BoardStage3bMutantNames =
         {
-            ("plateonart", "S3-2a"), ("platenolevel", "S3-2b"), ("largeeverywhere", "S3-2c"), ("glyphtag", "S3-4, S3-6b, S3-7a, S3-8"), ("labelleak", "S3-6"),
+            ("plateonart", "S3-2a"), ("platenolevel", "S3-2b"), ("largeeverywhere", "S3-2c"), ("glyphtag", "S3-4, S3-4b, S3-6b, S3-7a, S3-8"), ("labelleak", "S3-6"),
+            // The leftovers (JAK-142, JAK-143): set labels' size and contrast, the pile's tag, a big hand's tags, and the halves
+            // no mutant covered: Small's own strip and today's Peek tag (both Classic's, so the stored board fails too).
+            ("tinylabel", "S3-6"), ("thinplate", "S3-6"), ("looselabel", "S3-6"), ("hyphencut", "S3-6"), ("piletop", "S3-4"), ("longtag", "S3-4b"),
+            ("bigsmall", "S3-2c, S3-0"), ("nopeek", "S3-6, S3-0"),
         };
 
         private IEnumerator BoardStage3bRows(string folder, Action<string, bool> report)
@@ -479,6 +483,7 @@ namespace YgoCampaign.Game
                 var ink = Ui.Hex("#0E121B");
                 var gold = Ui.Hex("#FFC940");
                 static bool Near(Color a, Color b) => Mathf.Abs(a.r - b.r) <= 0.01f && Mathf.Abs(a.g - b.g) <= 0.01f && Mathf.Abs(a.b - b.b) <= 0.01f;
+                float captionGap = 99; // the least room between a pile's tag and its caption's plate, in units
                 string? TagProblem(CardView? v, string who, string word, string place, Vector2 size)
                 {
                     if (v == null) return $"{who}: no card";
@@ -500,9 +505,28 @@ namespace YgoCampaign.Game
                     float unit = v.transform.lossyScale.x;
                     var centre = BoardView.ScreenRect((RectTransform)v.transform).center;
                     Vector2 off = (box.center - centre) / unit;
-                    float want = place switch { "pile" => size.y / 2 - 14, "sideways" => size.x / 2 + 10, "hand" => size.y / 2, _ => size.y / 2 + 10 };
+                    float want = place switch { "pile" => -size.y / 2 + 13, "sideways" => size.x / 2 + 10, "hand" => size.y / 2, _ => size.y / 2 + 10 };
                     if (place != "hand" && (Mathf.Abs(off.y - want) > 1 / unit + 0.5f || Mathf.Abs(off.x) > 1 / unit + 0.5f)) list.Add($"at ({off.x:0.0}, {off.y:0.0}) (want (0, {want}))");
                     if (Mathf.Abs(box.height / unit - 18) > 1 / unit + 0.5f) list.Add($"{box.height / unit:0.0} high (want 18)");
+                    if (place == "pile")
+                    {
+                        // Clear of the pile's count, its caption's plate, and the top card's name (a plain face's two name lines
+                        // reach down to 0.56 of the card, a picture's name bar to 0.885).
+                        var whole = Box(v.transform);
+                        var name = Rect.MinMaxRect(whole.xMin, whole.yMin + 0.56f * whole.height, whole.xMax, whole.yMax);
+                        var count = v.transform.Find("Number")?.GetComponent<Text>();
+                        var caption = v.GetComponentInChildren<HintPlateFollower>();
+                        if (count == null || caption == null || caption.Plate == null) list.Add("no count or caption to compare with");
+                        else
+                        {
+                            // (The caption is taller with Large labels: 2 units clear, 1.3 px at 1280x720, in both.)
+                            float gap = (box.yMin - Box(caption.Plate.transform).yMax) / unit;
+                            captionGap = Mathf.Min(captionGap, gap);
+                            if (gap < 2) list.Add($"{gap:0.0} units above the caption's plate (want 2)");
+                            foreach (var (what, part) in new[] { ("the top card's name", name), ("the count", BoardView.GlyphRect(count)), ("the caption", Box(caption.Plate.transform)) })
+                                if (Hits(box, part)) list.Add($"{Fmt(box)} covers {what} {Fmt(part)}");
+                        }
+                    }
                     return list.Count > 0 ? $"{who}: {string.Join(", ", list)}" : null;
                 }
                 var normal = mains[0];
@@ -523,18 +547,26 @@ namespace YgoCampaign.Game
                     var set = Acting(new CardRef(mains[2].Code, 0, Location.Hand, 2), new CardRef(normal.Code, 0, Location.MZone, 1),
                         new CardRef(mains[1].Code, 0, Location.MZone, 3), new CardRef(mains[2].Code, 0, Location.Grave, 2));
                     Mats(h == 800 ? darkMat : brightMat);
-                    yield return Show(b, set);
-                    string board = CardView.ActionWord; // (BoardView sets it around its card building: "CAN PLAY" for this decision)
-                    foreach (var (v, who, place, size) in new[]
-                             {
-                                 (At(0, Location.Hand, 2), $"{w}x{h} board hand card", "hand", new Vector2(90, 126)),
-                                 (At(0, Location.MZone, 1), $"{w}x{h} board field card", "field", CardView.FieldSize),
-                                 (At(0, Location.MZone, 3), $"{w}x{h} board sideways card", "sideways", CardView.FieldSize),
-                                 (_view.ViewAt(0, Location.Grave, 0)?.GetComponent<CardView>(), $"{w}x{h} board GY", "pile", CardView.FieldSize),
-                             })
-                        if (TagProblem(v, who, "CAN PLAY", place, size) is string s) problems.Add(s);
-                    if (board != "CAN PLAY") problems.Add($"{w}x{h}: ActionWord \"{board}\" after an idle decision's render");
-                    yield return Shot($"s3-tags-{w}x{h}{(h == 800 ? "-dark" : "")}");
+                    // With Action tags alone, then with everything Clear turns on (Large labels change a pile's caption).
+                    foreach (bool whole in new[] { false, true })
+                    {
+                        if (whole) { BoardDisplay.Override = BoardDisplay.Switches.Clear; _view.ApplyBoardDisplay(); }
+                        yield return Show(b, set);
+                        string board = CardView.ActionWord; // (BoardView sets it around its card building: "CAN PLAY" for this decision)
+                        string which = $"{w}x{h} {(whole ? "Clear's " : "")}board";
+                        foreach (var (v, who, place, size) in new[]
+                                 {
+                                     (At(0, Location.Hand, 2), $"{which} hand card", "hand", new Vector2(90, 126)),
+                                     (At(0, Location.MZone, 1), $"{which} field card", "field", CardView.FieldSize),
+                                     (At(0, Location.MZone, 3), $"{which} sideways card", "sideways", CardView.FieldSize),
+                                     (_view.ViewAt(0, Location.Grave, 0)?.GetComponent<CardView>(), $"{which} GY", "pile", CardView.FieldSize),
+                                 })
+                            if (TagProblem(v, who, "CAN PLAY", place, size) is string s) problems.Add(s);
+                        if (board != "CAN PLAY") problems.Add($"{which}: ActionWord \"{board}\" after an idle decision's render");
+                        yield return Shot($"s3-tags-{(whole ? "clear-" : "")}{w}x{h}{(h == 800 ? "-dark" : "")}");
+                    }
+                    BoardDisplay.Override = On(tags: true);
+                    _view.ApplyBoardDisplay();
 
                     // Every place and both words, built as the board builds them (both seats, both positions, hand, pile).
                     var page = Ui.Overlay(transform, "S3bTags", 31000);
@@ -592,10 +624,60 @@ namespace YgoCampaign.Game
                 yield return Show(offBoard, offSet);
                 int on = Tags();
                 CardView.PlainFaces = false;
-                Report($"S3-4 action tags: \"CAN PLAY\" and \"TARGET\" on hand, field (both seats, both positions) and pile cards at 3 sizes, gold / white with #0E121B words, one line, upright, in place; "
+                Report($"S3-4 action tags: \"CAN PLAY\" and \"TARGET\" on hand, field (both seats, both positions) and pile cards at 3 sizes, gold / white with #0E121B words, one line, upright, in place, a pile's {captionGap:0.0} units or more above its caption (Clear's too); "
                        + $"off {off} tags{(rewired ? "" : " (the saved key still decides PlayableTabs: part A's rewiring not in this build)")}, -noplaytabs {noPlayTabs}, on {on}"
                        + (problems.Count > 0 ? $": {problems.Count} problems: {string.Join("; ", problems.Take(8))}" : ""),
                     problems.Count == 0 && off == 0 && noPlayTabs == 0 && on >= 2);
+            }
+
+            // ==== S3-4b: a big hand: no playable card's tag covers the next one's; the full word wherever it fits ===============
+            {
+                var problems = new List<string>();
+                var notes = new List<string>();
+                FxSettings.PlayableTabsOverride = true;
+                CardView.PlainFaces = true;
+                BoardDisplay.Override = BoardDisplay.Switches.Clear;
+                foreach (var (w, h) in new[] { (1920, 1080), (1280, 720) })
+                {
+                    yield return Resize(w, h);
+                    foreach (var word in new[] { "CAN PLAY", "TARGET" })
+                    {
+                        float full = 0; // the full word's tag, measured on a hand of 5
+                        foreach (int n in new[] { 5, 10, 12, 13, 16, 18 })
+                        {
+                            var b = Staged();
+                            for (int i = 0; i < n; i++)
+                            {
+                                var c = mains[i % mains.Count];
+                                b.Players[0].Hand.Add(new FieldCard { Code = c.Code, Position = Position.FaceUpAttack, Type = c.Type, Level = c.Level & 0xff, Attack = c.Attack, Defense = c.Defense, IsPublic = true });
+                            }
+                            var set = word == "TARGET" ? new ChoiceSet { Title = "", Prompt = new SelectCardPrompt { Min = 1, Max = 1 } } : new ChoiceSet { Title = "", Prompt = new IdlePrompt() };
+                            for (int i = 0; i < n; i++) set.Choices.Add(new Choice { Label = $"Card {i}", Verb = "Activate", Card = new CardRef(mains[i % mains.Count].Code, 0, Location.Hand, (uint)i) });
+                            yield return Show(b, set);
+                            string who = $"{w}x{h} {n} cards \"{word}\"";
+                            var views = Enumerable.Range(0, n).Select(i => At(0, Location.Hand, i)).ToList();
+                            if (views.Any(v => v == null || v.DebugActionTag.Length == 0)) { problems.Add($"{who}: a playable card without a tag"); continue; }
+                            float unit = ((RectTransform)_view.PadRoot!).lossyScale.x;
+                            var tags = views.Select(v => Box(v!.transform.Find("Act"))).ToList();
+                            if (n == 5) full = ((RectTransform)views[0]!.transform.Find("Act")).rect.width;
+                            float spacing = Mathf.Min(90 * 0.86f, 760f / n); // (BoardView's hand)
+                            string want = full <= spacing ? word : word == "TARGET" ? "PICK" : "PLAY";
+                            var words = views.Select(v => v!.DebugActionTag).Distinct().ToList();
+                            if (words.Count != 1 || words[0] != want) problems.Add($"{who}: \"{string.Join("\", \"", words)}\" (want \"{want}\": the full tag is {full:0} wide, the cards {spacing:0.0} apart)");
+                            int over = 0;
+                            float most = 0;
+                            for (int i = 0; i + 1 < n; i++)
+                                if (Hits(tags[i], tags[i + 1])) { over++; most = Mathf.Max(most, (tags[i].xMax - tags[i + 1].xMin) / unit); }
+                            if (over > 0) problems.Add($"{who}: {over} tags under the next one's (up to {most:0} units)");
+                            notes.Add($"{who}: {words[0]}, tags {((RectTransform)views[0]!.transform.Find("Act")).rect.width:0} wide, cards {spacing:0.0} apart, {over} covered");
+                            if (n >= 13) yield return Shot($"s3-hand{n}-{(word == "TARGET" ? "target" : "play")}-{w}x{h}");
+                        }
+                    }
+                }
+                CardView.PlainFaces = false;
+                Debug.Log($"board check: note S3-4b {string.Join("; ", notes)}");
+                Report($"S3-4b a hand of 5 to 18 playable cards at 2 sizes: every tag clear of the next card's, the full word where it fits, PLAY or PICK where it doesn't"
+                       + (problems.Count > 0 ? $": {problems.Count} problems: {string.Join("; ", problems.Take(8))}" : ""), problems.Count == 0);
             }
 
             // ==== S3-6: set card labels: yours only, inside the card, clear of "set this turn"; off: today's Peek ================
@@ -603,6 +685,34 @@ namespace YgoCampaign.Game
                 var problems = new List<string>();
                 FxSettings.PlayableTabsOverride = false;
                 var setMonster = mains[3];
+                // A Spell whose name has a word too wide for the plate at 14: it breaks, it doesn't shrink.
+                var wideSpell = pack.All.Where(c => Any(c) && (c.Type & CardType.Spell) != 0).OrderByDescending(c => c.Name.Split(' ').Max(x => x.Length)).ThenBy(c => c.Code).First();
+                // A name cut right after a hyphen the label added: "Someword" / "Recom-" / "bination", drawn "Someword" / "Recom…".
+                // Found with the label's own word breaker: its first word fills a line, and its second breaks early enough that
+                // "Recom-…" would fit (at the plate's width and a little under, for canvas rounding).
+                CardInfo? cutName = null;
+                string cutPiece = "?";
+                {
+                    var scratch = Ui.Text(Ui.Rect("S3CutProbe", _view.PadRoot!), "", 14, Color.white);
+                    scratch.font = Typography.Font(Face.Condensed);
+                    float Wide(string x) => CardView.TextWidth(scratch, x, 14);
+                    string Piece(string name, float width)
+                    {
+                        scratch.text = name;
+                        CardView.FitWords(scratch, width, 14, 14);
+                        var first = scratch.text.Split('\n')[0].Split(' ');
+                        return first.Length == 2 && scratch.text.Contains('\n') && first[1].EndsWith("-") ? first[1] : "";
+                    }
+                    foreach (var c in pack.All.Where(c => Any(c) && (c.Type & (CardType.Spell | CardType.Trap)) != 0 && !c.Name.Contains('-') && c.Name.Contains(' ')).OrderBy(c => c.Code))
+                    {
+                        string piece = Piece(c.Name, 72), one = c.Name.Split(' ')[0];
+                        if (piece.Length == 0 || piece != Piece(c.Name, 66) || Wide(one) > 64 || Wide(one + " " + piece) < 80 || Wide(piece + "…") > 62) continue;
+                        (cutName, cutPiece) = (c, piece.TrimEnd('-'));
+                        break;
+                    }
+                    Destroy(scratch.gameObject);
+                }
+                cutName ??= wideSpell; // (none found: the row says so below)
                 BoardState SetBoard()
                 {
                     var b = Staged();
@@ -611,11 +721,15 @@ namespace YgoCampaign.Game
                         b.Players[p].SpellTraps[0] = Down(spell);
                         b.Players[p].SpellTraps[1] = Down(trap, setThisTurn: true);
                         b.Players[p].SpellTraps[2] = Down(longTrap);
+                        b.Players[p].SpellTraps[3] = Down(wideSpell);
+                        b.Players[p].SpellTraps[4] = Down(cutName);
                         b.Players[p].Monsters[1] = Down(setMonster);
                     }
                     return b;
                 }
-                var cases = new[] { (Location.SZone, 0, "Spell", spell), (Location.SZone, 1, "Trap", trap), (Location.SZone, 2, "Trap", longTrap), (Location.MZone, 1, "Monster", setMonster) };
+                var cases = new[] { (Location.SZone, 0, "Spell", spell), (Location.SZone, 1, "Trap", trap), (Location.SZone, 2, "Trap", longTrap), (Location.SZone, 3, "Spell", wideSpell),
+                    (Location.SZone, 4, (cutName.Type & CardType.Trap) != 0 ? "Trap" : "Spell", cutName), (Location.MZone, 1, "Monster", setMonster) };
+                float worst = 21; // the worst contrast of a kind's colour on its plate
                 string? LabelProblem(CardView? v, string who, string kind, CardInfo info, bool sideways)
                 {
                     if (v == null) return $"{who}: no card";
@@ -630,21 +744,35 @@ namespace YgoCampaign.Game
                     var card = Box(v.transform);
                     if (!Inside(label.screen, card, 1)) list.Add($"rect {Fmt(label.screen)} outside the card {Fmt(card)}");
                     if (v.transform.Find("SetThisTurn") is Transform stt && Hits(label.screen, Box(stt))) list.Add($"covers \"set this turn\" {Fmt(Box(stt))}");
-                    if (label.fontSize > 14 || label.fontSize * unit < CardText.NameFloor - 0.05f) list.Add($"name at {label.fontSize} ({label.fontSize * unit:0.0} px)");
+                    // Kind and name at 14 exactly, at every size (JAK-142), the name on one or two lines.
+                    if (v.DebugSetLabelLook is not { } look) list.Add("no label look");
+                    else
+                    {
+                        if (label.fontSize != 14 || look.kindSize != 14 || 14 * unit < 9.3f) list.Add($"kind at {look.kindSize}, name at {label.fontSize} ({label.fontSize * unit:0.0} px; want 14, 9.3 px or more)");
+                        if (look.nameLines > (sideways ? 1 : 2)) list.Add($"the name on {look.nameLines} lines");
+                        if (look.widest <= 0 || look.widest > look.plateWidth) list.Add($"a line {look.widest:0.0} wide on a plate of {look.plateWidth:0.0}");
+                        if (label.text.EndsWith("-…") || label.text.EndsWith(" …")) list.Add($"cut to \"{string.Join("/", parts.Skip(1))}\"");
+                        if (info == cutName && !(parts.Length == 3 && parts[2] == cutPiece + "…")) list.Add($"\"{string.Join("/", parts.Skip(1))}\" isn't cut at its hyphen (want \"{cutPiece}…\")");
+                        // Over a white card back, the worst any back can be.
+                        float ratio = Contrast(look.kind, YgoCampaign.Game.Contrast.Over(look.plate, Color.white));
+                        worst = Mathf.Min(worst, ratio);
+                        if (ratio < 4.5f) list.Add($"the kind's colour {ratio:0.0}:1 on its plate over a white back");
+                    }
                     var plate = v.transform.Find("SetLabel");
                     if (plate == null || Tilt(plate) > 0.5f) list.Add("not upright");
                     if (sideways)
                     {
                         Vector2 lo = (label.screen.min - card.center) / unit, hi = (label.screen.max - card.center) / unit;
-                        if (Mathf.Abs(lo.x + 57) > 1.5f || Mathf.Abs(hi.x - 57) > 1.5f || Mathf.Abs(lo.y + 40) > 1.5f || Mathf.Abs(hi.y + 2.8f) > 1.5f)
-                            list.Add($"at ({lo.x:0.0},{lo.y:0.0})-({hi.x:0.0},{hi.y:0.0}) (want (-57,-40)-(57,-2.8))");
+                        if (Mathf.Abs(lo.x + 57) > 1.5f || Mathf.Abs(hi.x - 57) > 1.5f || Mathf.Abs(lo.y + 40) > 1.5f || Mathf.Abs(hi.y + 0.4f) > 1.5f)
+                            list.Add($"at ({lo.x:0.0},{lo.y:0.0})-({hi.x:0.0},{hi.y:0.0}) (want (-57,-40)-(57,-0.4))");
                     }
                     else if (label.screen.yMin > card.center.y) list.Add("not at the card's screen bottom");
                     if (v.transform.Find("Face/Peek") != null) list.Add("today's Peek tag drawn too");
                     return list.Count > 0 ? $"{who}: {string.Join(", ", list)}" : null;
                 }
                 int labelled = 0, hiddenChecked = 0;
-                foreach (var (w, h) in sizes)
+                // (1920x1022: a 1080p screen with a menu bar. Letters are drawn a little wide there, and a name took a third line.)
+                foreach (var (w, h) in sizes.Append((1920, 1022)))
                 {
                     yield return Resize(w, h);
                     BoardDisplay.Override = On(labels: true);
@@ -694,10 +822,11 @@ namespace YgoCampaign.Game
                     }
                 }
                 _view.HiddenSeat = 1;
-                Report($"S3-6 set card labels: {labelled} labelled (your Spell, Trap set this turn, a long-named Trap, a sideways monster; a watched seat's turned ones) at 3 sizes, "
+                Report($"S3-6 set card labels: {labelled} labelled (your Spell, Trap set this turn, a long-named Trap, a Spell with a word too wide, a name cut in a hyphened word, a sideways monster; a watched seat's turned ones) at 4 sizes, "
+                       + $"kind and name at 14, no line wider than its plate, the kind's colour {worst:0.0}:1 or more on the plate over a white back, "
                        + $"{hiddenChecked} cards you may not see carry none; off, today's Peek (0..0.24, 10)"
                        + (problems.Count > 0 ? $": {problems.Count} problems: {string.Join("; ", problems.Take(8))}" : ""),
-                    problems.Count == 0 && labelled == 24);
+                    problems.Count == 0 && labelled == 48);
                 static bool Near3(Color a, Color b) => Mathf.Abs(a.r - b.r) <= 0.01f && Mathf.Abs(a.g - b.g) <= 0.01f && Mathf.Abs(a.b - b.b) <= 0.01f;
             }
             BoardDisplay.Override = null;
