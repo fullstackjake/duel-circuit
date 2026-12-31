@@ -126,7 +126,11 @@ namespace YgoCampaign.Game
             var circuits = _campaign.Circuits;
             var all = Secrets.All(acc);
             int listedDuel = acc.All.Count(d => d.Scope == AccScope.Duel && !d.Hidden);
-            Report(0, $"accomplishments.txt loads with {all.Count} secrets among {acc.All.Count} entries, {acc.Problems.Count} problems", all.Count == 37 && acc.Problems.Count == 0);
+            // A signature the game has but the secrets' rules can't read is the binding's fault, not the file's: row 10's.
+            const string noSignature = " has no signature card";
+            var unread = acc.Problems.Where(x => x.EndsWith(noSignature) && _campaign.Unlocks.SignatureOf(x.Substring(0, x.Length - noSignature.Length).Split(' ').Last()) != 0).ToList();
+            int problems = acc.Problems.Count - unread.Count;
+            Report(0, $"accomplishments.txt loads with {all.Count} secrets among {acc.All.Count} entries, {problems} problems", all.Count == 37 && problems == 0);
 
             // ---- Saves, duels and what the screens show -------------------------------------------------------------------------
 
@@ -796,8 +800,8 @@ namespace YgoCampaign.Game
                 var p = _campaign.Profile!;
                 p.ShopVisits = 5; // (past the first visit's own line)
                 uint vera = _campaign.Unlocks.SignatureOf("vera"), hollis = _campaign.Unlocks.SignatureOf("hollis");
-                Report(10, $"the signatures the finisher rule reads: Vera's {_campaign.DebugSecretSignature("vera")} (the game's {vera}), Hollis's {_campaign.DebugSecretSignature("hollis")} ({hollis})",
-                    vera != 0 && hollis != 0 && _campaign.DebugSecretSignature("vera") == vera && _campaign.DebugSecretSignature("hollis") == hollis);
+                Report(10, $"the signatures the finisher rule reads: Vera's {_campaign.DebugSecretSignature("vera")} (the game's {vera}), Hollis's {_campaign.DebugSecretSignature("hollis")} ({hollis}); {unread.Count} the game has and the rule can't read",
+                    vera != 0 && hollis != 0 && _campaign.DebugSecretSignature("vera") == vera && _campaign.DebugSecretSignature("hollis") == hollis && unread.Count == 0);
                 var other = _cardPack!.All.First(c => c.Alias != 0 && _cardPack!.Get(c.Alias) != null);
                 Report(10, $"an alternate art's base code: {other.Code} reads as {_campaign.DebugSecretBaseCode(other.Code)}, want {other.Alias}", _campaign.DebugSecretBaseCode(other.Code) == other.Alias);
 
@@ -1814,8 +1818,9 @@ namespace YgoCampaign.Game
                     Report(27, $"a postcard sent {string.Join("; ", read)}", right);
 
                     // The run's next duel (hand-made stats, as row 9's), which finds one of its own: its scene plays at the result's
-                    // Continue; the postcard's waits behind its card.
-                    var own = _story.Scenes.First(x => x.Trigger == "accomplish:patience-weapon").Id;
+                    // Continue; the postcard's waits behind its card. (Four Hours, against Wren whoever the seat drew: it reads the
+                    // opponent and the turns, none of row 10's bindings.)
+                    var own = _story.Scenes.First(x => x.Trigger == "accomplish:four-hours").Id;
                     var post = _story.Scenes.First(x => x.Trigger == "accomplish:return-address").Id;
                     var onRoad = new List<string>();
                     string resultLine = "(none)";
@@ -1824,12 +1829,11 @@ namespace YgoCampaign.Game
                     if (p.Road.Active is { Phase: RoadPhase.Fork }) RoadPlay.PickSeat(p.Road, road, RoadPlay.Seats(p.Road, road)[0].Kind);
                     if (p.Road.Active is { Phase: RoadPhase.Duel } next)
                     {
-                        var (_, opponent, _) = RoadPlay.Next(p.Road, road, _roster);
+                        var opponent = _roster.First(x => x.Id == "goat-control");
                         RoadPlay.BeginDuel(p.Road);
                         _campaign.Save();
                         var stats = Stats();
-                        stats.Tally.FinisherCode = _campaign.Unlocks.SignatureOf("hollis");
-                        stats.Tally.Finisher = DuelTally.Finish.Effect;
+                        stats.Tally.Turns = 30;
                         var (runner, board, stats0) = (_runner, _board, _stats);
                         _runner = null;
                         _roadDuel = new RoadDuel { Opponent = opponent, Rental = next.Deck, LiveKey = p.Road.LiveDuel ?? "", Title = "check" };
@@ -2359,11 +2363,8 @@ namespace YgoCampaign.Game
                 var p = NewSave();
                 var read = new List<string>();
                 bool right = true;
-                _scorebook.Open(ScorebookScreen.TabList);
-                yield return Frames(3);
                 List<string> Headers() => Plain(_scorebook.DebugText()).Split('\n').Where(l => Regex.IsMatch(l, @"^(TODAY|THIS WEEK|IN A DUEL|OVER A CAREER)\b")).ToList();
-                var headers0 = Headers();
-                _scorebook.Close();
+                var headers0 = new List<string>();
                 foreach (var (id, gave, word) in new[] { ("by-the-window", "A mat tint for your side of the table", "Mat tint"), ("early-delivery", "A new guest, on Mondays", "Guest") })
                 {
                     p.Career.Earned[id] = new AccRecord { Id = id, Times = 1, First = "2026-12-30" };
@@ -2380,6 +2381,7 @@ namespace YgoCampaign.Game
                     var row = _scorebook.GetComponentsInChildren<TipOnHover>(false).FirstOrDefault(t => t.name == "SecretRow" && t.Title == acc.Find(id)!.Name);
                     bool inBook = row != null && row.GetComponentsInChildren<Text>(false).Any(t => Plain(t.text) == word);
                     yield return Shot($"row-{id}");
+                    if (id == "by-the-window") headers0 = Headers(); // (before the event finds; what a duel's find does to them is row 1's)
                     _scorebook.Close();
                     read.Add($"{acc.Find(id)!.Name}: \"{gave}\" on the card {onCard}, \"{word}\" in the book {inBook}");
                     right &= onCard && inBook;
@@ -2397,7 +2399,7 @@ namespace YgoCampaign.Game
                 bool line = Plain(_scorebook.DebugText()).Split('\n').Contains("Found 2 secrets here");
                 _scorebook.Close();
                 Report(31, $"two event secrets found: rows {string.Join(" and ", events)} after the last career row {lastCareer} of {ids.Count}, \"Found 2 secrets here\" {line}; headers [{string.Join(" | ", headers1)}], before [{string.Join(" | ", headers0)}]",
-                    lastCareer >= 0 && events.All(e => e > lastCareer) && line && headers1.SequenceEqual(headers0));
+                    lastCareer >= 0 && events.All(e => e > lastCareer) && line && headers0.Count > 0 && headers1.SequenceEqual(headers0));
             }
 
             // ---- What the rows read -------------------------------------------------------------------------------------------------------------
