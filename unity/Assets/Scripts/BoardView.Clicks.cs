@@ -65,6 +65,7 @@ namespace YgoCampaign.Game
                 _pressCheckedFrame = Time.frameCount;
                 _pressSince = Time.unscaledTime;
                 _pressOnCards = !BoardChooser.Blocking && OverCards(pressing.position.ReadValue()); // (a press on the chooser isn't on the cards)
+                if (BoardChooser.Blocking && DebugStage1Mutant == "clickthrough") CloseOverlays(); // (`-boardmutant clickthrough`: it is the board's "click outside" too)
             }
             // A release never seen: the duel isn't held for good (well inside the checks' 20 s watchdog).
             if (_pressOnCards && Time.unscaledTime - _pressSince > PressHoldLimit) _pressOnCards = false;

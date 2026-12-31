@@ -948,9 +948,9 @@ namespace YgoCampaign.Game
                 p = _campaign.Profile!;
             }
 
-            // ==== U2 (JAK-54): the capsule deck editor, rows E1-E24 =============================================================================
+            // ==== U2 (JAK-54): the capsule deck editor, rows E1-E25 =============================================================================
             // (-capsulemutant ed:offlist / ed:illegal / ed:libwrite / ed:leak switches one editor rule off: E2 / E4 / E7 / E7-E8 must fail.)
-            // (JAK-123: ed:legend / ed:sidepill / ed:hint / ed:band / ed:sidezone fail E16 / E17 / E18 / E19 / E20; ed:clear / ed:tips / ed:star / ed:line fail E21 / E22 / E23 / E24.)
+            // (JAK-123: ed:legend / ed:sidepill / ed:hint / ed:band / ed:sidezone fail E16 / E17 / E18 / E19 / E20; ed:clear / ed:tips / ed:star / ed:line fail E21 / E22 / E23 / E24; ed:scope fails E25.)
             {
                 var eKeys = UnityEngine.InputSystem.InputSystem.AddDevice<UnityEngine.InputSystem.Keyboard>("CapsuleEditorKeys");
                 var ePad = UnityEngine.InputSystem.InputSystem.AddDevice<UnityEngine.InputSystem.Gamepad>("CapsuleEditorPad");
@@ -1507,6 +1507,33 @@ namespace YgoCampaign.Game
                 string Line(string? l) => l == null ? "none" : $"\"{l.Substring(0, Math.Min(12, l.Length))}...\"";
                 Report($"E24. a throw never leaves the editor's hint line behind: open {Line(lineOpen)}; a throw in Close: {Line(lineClose)} as the callback ran, {Line(lineClosed)} after; a throw while opening: {Line(lineThrow)}, {Line(lineThrown)}",
                     lineOpen != null && lineClose == null && lineClosed == null && lineThrow == null && lineThrown == null);
+
+                // ---- E25 (JAK-123's leftovers): a search that finds nothing names the pile, as the scope button does --------------------------
+                const string nothing25 = "zzqxzz";
+                (string note, string button) Empty25() => (editor.DebugEmptyResults.note, editor.DebugScopeLabel);
+                editor.Open(null, p.Collection, editor.DebugDatedList);
+                yield return Frames(3);
+                int scope25 = editor.DebugScopeIndex;
+                bool owned25 = editor.DebugScope(1);
+                editor.DebugSearch(nothing25);
+                yield return Frames(2);
+                var emptyFree = Empty25();
+                editor.DebugSearch("");
+                editor.DebugScope(scope25);
+                editor.Close();
+                yield return Frames(2);
+                OpenTest(archDeck);
+                yield return Frames(3);
+                editor.DebugSearch(nothing25);
+                yield return Frames(2);
+                var emptyCap = Empty25();
+                yield return Shot("editor-nomatch");
+                editor.DebugSearch("");
+                editor.Close();
+                yield return Frames(2);
+                Report($"E25. a search that finds nothing says \"{emptyCap.note.Replace("\n", " / ")}\" in a capsule under the button \"{emptyCap.button}\", and \"{emptyFree.note.Replace("\n", " / ")}\" under \"{emptyFree.button}\" in the campaign's editor",
+                    owned25 && emptyCap.note.EndsWith("\nLooking in: Your pile.") && emptyCap.button.EndsWith("Your pile")
+                    && emptyFree.note.EndsWith("\nLooking in: Owned only.") && emptyFree.button.EndsWith("Owned only"));
                 }
                 UnityEngine.InputSystem.InputSystem.RemoveDevice(eKeys);
                 UnityEngine.InputSystem.InputSystem.RemoveDevice(ePad);

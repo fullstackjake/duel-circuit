@@ -78,7 +78,9 @@ namespace YgoCampaign.Game
         {
             if (t != _waiting) return;
             var rt = t.rectTransform;
-            rt.anchoredPosition = new Vector2(rt.anchoredPosition.x, -2 * Row - 50 - (LargeLabelsShown && LabelSize(TextRole.Small) > UiTheme.Size(TextRole.Small) ? 3 : 0));
+            // (`-boardmutant classicdrift`: 6 lower in Classic, a change only S3-0's stored dump sees.)
+            float drift = DebugStage1Mutant == "classicdrift" && !LargeLabelsShown ? 6 : 0;
+            rt.anchoredPosition = new Vector2(rt.anchoredPosition.x, -2 * Row - 50 - drift - (LargeLabelsShown && LabelSize(TextRole.Small) > UiTheme.Size(TextRole.Small) ? 3 : 0));
         }
 
         // ---- Action word (spec part C) -------------------------------------------------------------------------------------
@@ -160,8 +162,37 @@ namespace YgoCampaign.Game
 
         /// <summary>The pill's words box: at most 340 wide (the pill 372, from x 1408: clear of the opponent's widest hand, 1383).</summary>
         private const float PillTextRoom = 340;
-        private static readonly Color PillBlue = Ui.Hex("#1D4F86"), PillBlueEdge = Ui.Hex("#4FA3FF"),
-            PillRed = Ui.Hex("#8E3B3B"), PillRedEdge = Ui.Hex("#FF5A5A");
+        /// <summary>The pill's light edge and the dark rim outside it (layout units; at 1280x720 1.3 and 1.7 px, so the rim always fills most of a pixel row).</summary>
+        internal const float PillEdge = 2, PillRimWidth = 2.5f;
+
+        /// <summary>
+        /// The pill's shape inside <paramref name="pill"/> (34 high): the dark rim just outside, then the fill with its light edge.
+        /// Also the first-run chooser's look-alike. Returns the fill's image. (`-boardmutant dimpill`: a thin edge near the
+        /// fill's own colour and no rim.)
+        /// </summary>
+        internal static Image PillLook(RectTransform pill, bool blue)
+        {
+            var rim = Ui.Stretched("Rim", pill, Vector2.zero, Vector2.one);
+            rim.offsetMin = -PillRimWidth * Vector2.one;
+            rim.offsetMax = PillRimWidth * Vector2.one;
+            var dark = Ui.Image(rim, Color.white);
+            dark.sprite = SlabTextures.RoundRect(17 + PillRimWidth, 0, BoardTheme.PillRim);
+            dark.type = Image.Type.Sliced;
+            dark.raycastTarget = false;
+            dark.enabled = DebugStage1Mutant != "dimpill";
+            var fill = Ui.Image(Ui.Stretched("Fill", pill, Vector2.zero, Vector2.one), Color.white);
+            fill.type = Image.Type.Sliced;
+            fill.raycastTarget = false;
+            fill.sprite = PillSprite(blue);
+            return fill;
+        }
+
+        private static Sprite PillSprite(bool blue)
+        {
+            var fill = blue ? BoardTheme.PillBlue : BoardTheme.PillRed;
+            if (DebugStage1Mutant == "dimpill") return SlabTextures.RoundRect(17, 0, fill, Color.Lerp(fill, blue ? BoardTheme.PillBlueEdge : BoardTheme.PillRedEdge, 0.35f), 1.5f);
+            return SlabTextures.RoundRect(17, 0, fill, blue ? BoardTheme.PillBlueEdge : BoardTheme.PillRedEdge, PillEdge);
+        }
 
         /// <summary>The pill is drawn: Board display's Turn header, in the play layout (not attract mode). Mutants: `leakclassic` always, `nopill` never.</summary>
         private bool PillWanted =>
@@ -198,9 +229,7 @@ namespace YgoCampaign.Game
             _pillGroup = rt.gameObject.AddComponent<CanvasGroup>();
             _pillGroup.blocksRaycasts = false;
             _pillGroup.interactable = false;
-            _pillFill = Ui.Image(Ui.Stretched("Fill", rt, Vector2.zero, Vector2.one), Color.white);
-            _pillFill.type = Image.Type.Sliced;
-            _pillFill.raycastTarget = false;
+            _pillFill = PillLook(rt, blue: true); // (UpdateHeaderPill sets the seat's colour)
             // Brightness only, under the words: the pulse's glint (alpha 0.18 at its peak keeps white words at 4.5:1 on red).
             _pillGlint = Ui.Image(Ui.Stretched("Glint", rt, Vector2.zero, Vector2.one), new Color(1, 1, 1, 0));
             _pillGlint.sprite = SlabTextures.RoundRect(17, 0, Color.white);
@@ -232,11 +261,11 @@ namespace YgoCampaign.Game
             var wantSize = new Vector2(Mathf.Min(372, Mathf.Ceil(width) + 32), 34);
             if (_pill.sizeDelta != wantSize) _pill.sizeDelta = wantSize;
             bool blue = BannerBlue(player);
-            var fill = blue ? PillBlue : PillRed;
+            var fill = blue ? BoardTheme.PillBlue : BoardTheme.PillRed;
             if (fill != _pillFillColor)
             {
                 _pillFillColor = fill;
-                _pillFill.sprite = SlabTextures.RoundRect(17, 0, fill, blue ? PillBlueEdge : PillRedEdge, 1.5f);
+                _pillFill.sprite = PillSprite(blue);
             }
         }
 
