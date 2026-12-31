@@ -353,7 +353,7 @@ files are in the `campaign` folder next to `personalities` (the same updates rep
 |---|---|
 | `campaign/story.txt` | The story scenes: when each plays, where, and who says what. The top of the file explains the format |
 | `campaign/circuits.txt` | The circuits, their matches and the Tag Cups. The top of the file explains the format |
-| `campaign/guests.txt` | The special guests |
+| `campaign/guests.txt` | The special guests. The top of the file explains the format; [a guest a secret opens](#secrets-data) |
 | `campaign/mats.txt` | The painted signature mats |
 | `campaign/covers.txt` | The Album's covers: name, how it is earned or bought, price and a one-line look. The top of the file explains the format. Covers are drawn in code from the look line, so a new cover is a new block; a new material word needs code |
 | `campaign/spreads.txt` | The Album's themed spreads: title, curator, when each opens, its note and done lines, and 8 to 12 slots, each a rule on one line (`set:LOB rarity:common`, `race:dragon rarity:ultra+`, `sig:vera`...). A spread fills by itself and pays only a stamp (and, with `pays: cover:<id>`, an earned cover). The top of the file explains the format. A new spread is a new block; a new rule word needs code. `hidden: yes` keeps a spread [off the shelf until it opens](#hidden-spreads-data). `--album-test` fails on a bad file, an unknown curator or cover, a slot with no way to get it, or a `card:` slot before its card is in the shop |
@@ -424,7 +424,7 @@ A bad line is named in `Road.Problems` (it never stops the game); `--road-test` 
 | `fare: <base> <per rank>`, `spare: <rank> <miles percent>` | The fare, and Kit's spare seat |
 | `miles: <kind> <base> ...` | The Miles per win (`low high third champion kit postcard`) and `step`, the percent added per rank |
 | `rule: <key> <values>`, `base:`, `rank: <n> \| <edits> \| <words>` | Rank 0's numbers, and what each rank changes. The keys and edits are at the top of the file |
-| `pin: <price>`, `souvenir: <back\|tint\|frame> \| <id> \| <name> \| <price> \| <opens> \| <look>` | Mabel's stand. `opens` is `kitwins N`, `clear N`, `runs N`, `secret <id>` (a back only, price 0: [a secret gives it](#secrets-data)) or `-`. Every other item needs a price above 0. `look` is colours and a motif word for a pattern the game draws; it takes no picture |
+| `pin: <price>`, `souvenir: <back\|tint\|frame> \| <id> \| <name> \| <price> \| <opens> \| <look>` | Mabel's stand. `opens` is `kitwins N`, `clear N`, `runs N`, `secret <id>` (a back or a tint, price 0: [a secret gives it](#secrets-data)) or `-`. Every other item needs a price above 0. `look` is colours and a motif word for a pattern the game draws; it takes no picture |
 | `safe: ...` | The authored fallback route, checked on load |
 | `reward: <rank> \| <passcode> \| <Rarity name> \| # <card name>` | The keepsake for the first clear of a rank. A rank with no line has none |
 | `pool: <name>`, then `speaker: text` lines | Line pools: `road-kit`, `road-kit-double`, `road-kit-fallback` (Kit's last-stop lines) and `stand` (Mabel's) |
@@ -478,8 +478,9 @@ and the Library, keeps the week off. See [The week at Gus's](CAMPAIGN.md#the-wee
 | `only: <weekdays> \| product:<id>` | The days a product is sold |
 
 Event targets: `tagcup:<Tag Cup name>`, `tagcup:*`, `library:<cup name>`, `library:*`, `everyera`, `locals`,
-`bracket:brawl`, `bracket:midnight`, `bracket:invitational` and `road`. A named target wins over `*`. Anything no event
-names is a single duel and costs 1.
+`bracket:brawl`, `bracket:midnight`, `bracket:invitational`, `road`, `capsule` and `guest:<id>` (a guest in
+`campaign/guests.txt`: [its weekdays](#secrets-data)). A named target wins over `*`. Anything no event names is a single
+duel and costs 1.
 
 **Change a day.** Edit its `day:` and `pick:` lines. Every weekday must keep a `day:` line. A day with no `pick:` line
 uses the rule `any`.
@@ -835,8 +836,9 @@ ratings pay per won duel.
 
 ### Secrets (data)
 
-A secret is a `duel` or `career` entry in `campaign/accomplishments.txt` with a `hidden:` line. The Scorebook does not list
-it or count it until it is found. The shipped ones are hidden from players, so read them in that file. The entry below is an example and is not in the game:
+A secret is a `duel`, `career` or `event` entry in `campaign/accomplishments.txt` with a `hidden:` line. The Scorebook
+does not list it or count it until it is found. The shipped ones are hidden from players, so read them in that file. The
+entry below is an example and is not in the game:
 
 ```
 acc: close-call | duel | Close Call
@@ -877,6 +879,38 @@ find: curious
 title: patient-one | The Patient One
 ```
 
+**Event secrets.** An `event` entry is found by something you do on a screen, with no duel. Its `need:` holds exactly one
+`event:<name>`:
+
+| Event | Happens when |
+|---|---|
+| `event:bell` | You ring the old bell in the Back Alley. The bell is there once the story's finale has played |
+| `event:lessonagain` | You pass one of Gus's three lessons, and all three have now been passed at least twice. An old save's earlier pass of a lesson counts as one |
+| `event:pickbought` | You buy a pack or a box of today's Gus's Pick. Never while the calendar is off |
+| `event:postcard` | You take the Postcard boon on the Road. A run from a route code sends none |
+
+```
+acc: early-bird | event | Early Bird
+text: On a Saturday, buy Gus's Pick before your first duel
+need: event:pickbought on:sat day.duels==0
+pays: title:early-bird tint:morning-light
+hidden: Gus: First one at the counter. | shop.txt footer
+find: curious
+
+title: early-bird | Early Bird
+```
+
+- An `event` entry must be hidden, so it needs `hidden:` and `find:`. It has one `pays:` group and no `repeat:`, `count:`,
+  `tiers:` or `days:`.
+- The only other checks it can have are `seen:`, `found:`, `on:`, `ngplus` and `day.duels`. Every other check needs a duel,
+  and is a problem here. `event:` on a `duel`, `day` or `week` entry is a problem too.
+- `day.duels` is the number of counted duels today. In a `duel` entry it includes the duel just played. It never holds while
+  the calendar is off.
+- The event names are fixed in code. The game doesn't report a name it doesn't know: that entry is never found. A new event
+  needs a call to `CampaignState.RaiseSecret`.
+- A find from the bell shows at once. One from the shop, a lesson or the Road waits for the campaign screen.
+- The Scorebook lists a found event secret under OVER A CAREER.
+
 Three career totals exist for secrets. They start at 0 on an old save, and only a duel that ended one of those four ways
 adds to them.
 
@@ -911,25 +945,41 @@ adds to them.
 | `mirror` | The number of cards your main deck shares with theirs, copies counted (3 and 2 copies share 2). In a tag duel, the lead opponent's deck |
 | `deckrun` | Wins in a row with this exact main deck, this one included. 0 with a loaner |
 | `partnerduels` | Tag duels with this partner, this one included. 0 outside a tag duel |
+| `on:<day>[,<day>]` | Today is one of these days (`mon` to `sun`). Never holds while the calendar is off. A duel that ends the day still counts for that day |
+| `firsttry` | Your first win of this match, with no loss before it. Never holds in a rematch, on the Road, in the Time Capsule or against a guest with `rate: rematch` |
+| `scouted` | You opened the opponent's scouting report today, on any screen (in a tag duel, either opponent's). Never holds while the calendar is off |
+| `deckage` | The shop's year minus the year the newest card in your main deck was first printed. A card with no known year makes it 0 |
+| `decksigs` | How many characters' signature cards are in your main and Extra Decks. Each counts once, however many copies |
 | `usedorplayed:code:<card id><op><n>` | You played that card, or used its effect, this many times this duel: the larger of the two counts. Any printing counts; the opponent's copies don't |
 
-`lostrun`, `endlp`, `lasthit`, `exact`, `theirs`, `decksize`, `mirror`, `deckrun`, `partnerduels` and `usedorplayed:`
-take `>=`, `<=` or `==` and a number. `boss`, `boxdeck`, `starterdeck`, `gemfinish` and `ngplus` are words on their own.
+`lostrun`, `endlp`, `lasthit`, `exact`, `theirs`, `decksize`, `mirror`, `deckrun`, `partnerduels`, `deckage`, `decksigs` and
+`usedorplayed:` take `>=`, `<=` or `==` and a number. `boss`, `boxdeck`, `starterdeck`, `gemfinish`, `ngplus`, `firsttry` and
+`scouted` are words on their own.
 `boxdeck` and `starterdeck` compare the main deck only, so the Extra and Side Decks may differ. A `mirror` check never
 holds when either deck is unknown. Because a deck-out has a
 `lasthit` of 0, pair `lasthit<=1000` with `exact==1` or `lasthit>=1`.
 
 **Two keys.** `<key><op><key>` compares two of this duel's values, for example `monsters==normalmon`. Both sides must be
-per-duel keys (`lostrun`, `theirs`, `decksize`, `mirror`, `deckrun` and `partnerduels` are not).
+per-duel keys (`lostrun`, `theirs`, `decksize`, `mirror`, `deckrun`, `partnerduels`, `deckage` and `decksigs` are not).
 
 ```
 need: won own mirror>=30 usedorplayed:code:83764718>=1
 ```
 
-The game checks only the shape of the ids in these checks, and that `found:` doesn't name its own entry. A mistyped id never
-holds.
+**Problems the game logs.** When the game loads, it writes a warning to its log for each problem, starting with
+`accomplishments.txt:`. The entry still loads. Besides mistakes in how a line is written, it reports these three, in any entry:
 
-**Rewards.** A secret can pay `tokens:`, `title:`, `poster:`, `scene:`, `keepsake:`, `back:` and `recipe:`.
+| Mistake | Example | The log says |
+|---|---|---|
+| A character that doesn't exist, in `vs:`, `partner:` or `finisher:sig:`, or one with no signature card in `finisher:sig:` | `finisher:sig:nobody` | `x: finisher:sig:nobody: no character nobody` |
+| A card that doesn't exist, in `finisher:code:`, `usedorplayed:code:`, `card:` or `keepsake:` | `keepsake:99999999:common` | `x: keepsake:99999999:common: no card 99999999` |
+| Checks that can't hold together: numbers on one key, or `on:` days with none in common | `endlp>=5 endlp<=1` | `x: no number meets every endlp check (endlp>=5 endlp<=1)` |
+
+Here `x` is the entry's id. Characters aren't looked up while the calendar is off. `vs:alley-regular` is allowed: it is any of
+the Back Alley's regulars, who have no profile. The game doesn't look up the ids in `seen:` and `found:` (only that `found:`
+doesn't name its own entry), and a mistyped one never holds.
+
+**Rewards.** A secret can pay `tokens:`, `title:`, `poster:`, `scene:`, `keepsake:`, `back:`, `tint:` and `recipe:`.
 
 - `keepsake:<card id>:<rarity>` gives one copy of the card, once a save. The rarity is `common`, `rare`, `super`, `ultra` or
   `secret`. The copy can't be sold, traded, staked or graded. Keep the entry's id to 40 characters or fewer.
@@ -943,16 +993,60 @@ holds.
   ```
 
   The entry then has `pays: back:quiet-grid`. The back is never sold and isn't shown until you own it. It then appears in
-  the Locker's Backs tab. Only a back can be a `secret` item. The game gives the back that `back:` names, and
-  `--secrets-test` checks that the two ids point at each other.
+  the Locker's Backs tab. The game gives the back that `back:` names, and `--secrets-test` checks that the two ids point at
+  each other.
+- `tint:<id>` gives a mat tint from `campaign/road.txt`, a wash over your half of the mat. It works as a back does: it isn't
+  put on, it is never sold, and it isn't shown until you own it. It is then worn from the Backs tab, below the backs. For the
+  example above:
+
+  ```
+  souvenir: tint | morning-light | Morning Light | 0 | secret early-bird | bg=#F2E6A8 motif=wash
+  ```
+
+  Only a back or a tint can be a `secret` item. A `secret` frame is a problem.
 - `recipe:<deck>` adds a gift recipe to the Recipe Book, under Gifts: `pays: recipe:kit-swordsoul`. `kit-swordsoul` (Kit's
   own deck) is the only gift deck, and it is fixed in code. Any other name is a problem, so a new gift needs a code change.
   It can be borrowed like any unlocked recipe, and its packs cost the Master price.
 - `secretfirst` is a story trigger for the save's first secret found. It comes after that duel's `accomplish:` scenes.
 - A title or poster that only hidden entries pay is not named until you own it.
 
-**After you edit.** Run `--secrets-test`, `--arbitrage --only Secrets`, `--career-test` and `--campaign-test`. They pin the
-shipped secrets (27 of them, two paying a Card Token), the titles, posters and hint pools, so adding or changing one means changing the harness too
+**A guest a secret opens.** A guest in `campaign/guests.txt` can wait on a secret. The character needs a
+[profile](#characters):
+
+```
+guest: night-porter beatdown
+unlock: secret:early-bird
+hidden: yes
+rate: rematch
+blurb: Works the late shift. Plays one duel before it starts.
+prize: 0
+```
+
+| Line | What it does |
+|---|---|
+| `unlock: secret:<id>` | The guest opens once that secret is found. The secret's Found card says "A new guest, on Mondays", and the Scorebook's word for what it gave is "Guest" |
+| `hidden: yes` | The guest is in no list and no total until unlocked. Free Duel, Tag setup and the deck editor don't offer or name the character until you have beaten them |
+| `rate: rematch` | Every win pays the rematch rate, the first one too. There is no first-win prize, whatever `prize:` says, and level-ups pay Card Tokens only |
+
+- Use `hidden: yes` with `unlock: secret:<id>`. Without it the guest's row is listed as "Locked:" with no reason, because the
+  game never says that a secret opens it.
+- The id isn't checked: with a mistyped one the guest never opens. Any other value of `hidden:` or `rate:` is ignored.
+
+**A guest who comes on some days.** Add an event to `campaign/calendar.txt`:
+
+```
+event: night-porter | guest:night-porter | 1 | sat
+```
+
+The guest can be challenged only on those days, before and after you beat them. On other days their row says when they are
+next here ("Saturdays · in 3 days"). A duel begun on their day counts even if it ends the day. With the calendar off they are
+there every day. The line needs a cost, but a guest duel always takes 1 time. The row's tooltip ("She drives the Monday run...")
+and the Found card's "on Mondays" are fixed in code for Bryony, so another guest or day needs a code change there. The
+calendar doesn't check that the id is a guest's; `--secrets-test` does.
+
+**After you edit.** Run `--secrets-test`, `--arbitrage --only Secrets`, `--career-test` and `--campaign-test`, and
+`--calendar-test` after a change to `calendar.txt`. They pin the shipped secrets (37 of them, two paying a Card Token), the
+titles, posters and hint pools, and the calendar's events, so adding or changing one means changing the harness too
 (`SecretsTest.Table`).
 
 ### Shop hints and line numbers (data)

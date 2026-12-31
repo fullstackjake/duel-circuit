@@ -32,7 +32,11 @@ namespace Ygo.Engine.AI
         /// <summary>"sum" (JAK-124): a direct cost attack's lethal counts only its own ATK, not the other attackers'.</summary>
         public static bool NoLethalSum;
 
-        public static readonly string[] Names = { "battle", "replay", "answer", "pay", "bounce", "repeat", "weigh", "forced", "turnlong", "sum" };
+        /// <summary>"atonce" (JAK-185): the CPU without the planner pays an attack cost of several cards as before JAK-185: at once,
+        /// with the cheapest cards whether they could still attack or not, and at skill 0.9 and up without weighing it.</summary>
+        public static bool PaySeveralAtOnce;
+
+        public static readonly string[] Names = { "battle", "replay", "answer", "pay", "bounce", "repeat", "weigh", "forced", "turnlong", "sum", "atonce" };
 
         public static void Set(string name, bool on)
         {
@@ -48,6 +52,7 @@ namespace Ygo.Engine.AI
                 case "forced": CallOffForced = on; break;
                 case "turnlong": CostCallOffForTurn = on; break;
                 case "sum": NoLethalSum = on; break;
+                case "atonce": PaySeveralAtOnce = on; break;
             }
         }
     }

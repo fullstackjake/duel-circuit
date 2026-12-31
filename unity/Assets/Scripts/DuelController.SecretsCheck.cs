@@ -15,15 +15,19 @@ using CareerDuelContext = Ygo.Engine.Campaign.DuelContext;
 namespace YgoCampaign.Game
 {
     /// <summary>
-    /// `-secretscheck &lt;folder&gt;` (absolute; with -mods &lt;a fresh empty folder&gt;; docs/dev/SECRETS-R1-SPEC-2026-12-29.md 3.6, rows 1-8, and 9-15; docs/dev/SECRETS-R2-SPEC-2026-12-30.md 3.6, rows 16-23): the
+    /// `-secretscheck &lt;folder&gt;` (absolute; with -mods &lt;a fresh empty folder&gt;; docs/dev/SECRETS-R1-SPEC-2026-12-29.md 3.6, rows 1-8, and 9-15; docs/dev/SECRETS-R2-SPEC-2026-12-30.md 3.6, rows 16-23;
+    /// docs/dev/SECRETS-R3-SPEC-2026-12-30.md 3.6, rows 24-31, and 32-33 from its review): the
     /// duel secrets in the game, on scratch saves: the seal, the Found card, the scenes, the book, the Locker, the keepsake's words,
     /// the Album's hidden spread, the F12 page, three window sizes, two palettes, the Road's and the Capsule's result lines, the
     /// bindings the engine's rules read, a real duel's context, the finisher chip's words, the turn cap and the
     /// Scorebook's filter counts; then stage R2: what a real duel says of its boss, their deck and the toss, the decks sold ready to
     /// play, the hints in the Concede dialog, Save's tooltip and the Grading Desk, the Locker's Backs, Kit's list in the Recipe Book
-    /// and the words for a back and a recipe. The duels of rows 1 to 3 are recorded with
-    /// hand-made stats and shown through the real results path (BeginCampaignResults); rows 6, 11, 14, 16, 17, 18 and
-    /// 21 play real duels to your first decision (all but 6 then end them there, through the real settle).
+    /// and the words for a back and a recipe; then stage R3: the alley's bell (mouse and pad), the lessons passed twice (played),
+    /// Gus's Pick bought on a Monday, the Road's postcard, Bryony hidden and then a Monday guest, what the new rules read, the
+    /// mat's tint in the Locker, event secrets in the Scorebook, and free play's pickers and remembered opponent, which never
+    /// name her before she's beaten. The duels of rows 1 to 3 are recorded with
+    /// hand-made stats and shown through the real results path (BeginCampaignResults); rows 6, 11, 14, 16, 17, 18, 21, 28, 29,
+    /// 30 and 33 play real duels to your first decision (all but 6 then end them there, through the real settle).
     /// `-secretsmutant &lt;name&gt;` (<see cref="SecretsMutants"/>) switches one rule off, so its own row must fail; an unknown name
     /// fails the run. Lines: "secrets check: ok/FAIL &lt;row&gt;. ...".
     /// </summary>
@@ -37,6 +41,10 @@ namespace YgoCampaign.Game
             ("context", 11), ("capsulename", 12), ("echo", 13), ("turncap", 14), ("filterlabel", 15), ("filterleak", 15),
             ("bossflag", 16), ("theirmain", 16), ("chosesecond", 16), ("unbindbox", 17), ("unbindstarter", 17), ("unbindalley", 17), ("concedenote", 18), ("savenote", 19),
             ("odileline", 20), ("backtab", 21), ("backleak", 21), ("giftprice", 22), ("giftgroup", 22), ("rewardword", 23),
+            ("bellearly", 24), ("bellpad", 24), ("bellshow", 24), ("lessonagain", 25), ("pickevent", 26), ("pickbox", 26), ("postcard", 27), ("findearly", 27), ("guestleak", 28), ("guestday", 28), ("dayversus", 28), ("dayduel", 28), ("daystart", 28), ("dayboard", 28), ("firstwin", 28),
+            ("unbindyear", 29), ("unbindsigs", 29), ("extradeck", 29), ("scouted", 29), ("tinttab", 30), ("eventgroup", 31), ("guestword", 31),
+            ("ownerfree", 32), ("ownertag", 32), ("ownereditor", 32),
+            ("freepick", 33), ("freedraw", 33), ("freestart", 33), ("tagdraw", 33), ("tagstart", 33), ("freerematch", 33), ("neverfound", 28),
         };
 
         /// <summary>The seal's tooltip, all that the results say of a find.</summary>
@@ -118,7 +126,11 @@ namespace YgoCampaign.Game
             var circuits = _campaign.Circuits;
             var all = Secrets.All(acc);
             int listedDuel = acc.All.Count(d => d.Scope == AccScope.Duel && !d.Hidden);
-            Report(0, $"accomplishments.txt loads with {all.Count} secrets among {acc.All.Count} entries, {acc.Problems.Count} problems", all.Count == 27 && acc.Problems.Count == 0);
+            // A signature the game has but the secrets' rules can't read is the binding's fault, not the file's: row 10's.
+            const string noSignature = " has no signature card";
+            var unread = acc.Problems.Where(x => x.EndsWith(noSignature) && _campaign.Unlocks.SignatureOf(x.Substring(0, x.Length - noSignature.Length).Split(' ').Last()) != 0).ToList();
+            int problems = acc.Problems.Count - unread.Count;
+            Report(0, $"accomplishments.txt loads with {all.Count} secrets among {acc.All.Count} entries, {problems} problems", all.Count == 37 && problems == 0);
 
             // ---- Saves, duels and what the screens show -------------------------------------------------------------------------
 
@@ -206,6 +218,28 @@ namespace YgoCampaign.Game
                 for (int guard = 0; guard < 80 && _storyScreen.IsOpen; guard++) { _storyScreen.DebugAdvance(); yield return Frames(3); }
                 yield return Until(() => _campaignScreen.IsOpen, 4);
                 played = secretScenes.Where(s => p.Seen.Contains(s.Id) && !before.Contains(s.Id)).Select(s => s.Id).ToList();
+            }
+
+            // The campaign screen opened, stopped on the first Secret card that waited for it (or none).
+            IEnumerator OpenToCard()
+            {
+                kinds.Clear();
+                if (!_scenes.UnlockShowing) _campaignScreen.Open(); // (leaving the shop has opened it already)
+                yield return Until(() => _scenes.UnlockShowing, 2);
+                yield return SeekSecretCard();
+            }
+            // The save's calendar, past its first day; a day of this weekday (0 Monday; until WeekdayOverride is put back), so many duels in.
+            GameCalendar Cal() => (GameCalendar)_campaign.Calendar!;
+            void OnDay(int weekday, int day, int duels = 0)
+            {
+                CampaignState.WeekdayOverride = weekday;
+                var st = Cal().State;
+                st.FirstDay = false;
+                st.Day = st.SeenDay = day;
+                st.Spent = 0;
+                st.DuelsToday = duels;
+                st.Events.Clear();
+                _campaign.Save();
             }
 
             // ---- 6 (first part). With no save the F12 page stays shut ------------------------------------------------------------------
@@ -318,7 +352,7 @@ namespace YgoCampaign.Game
                 var secretTitles = acc.Titles.Where(t => acc.SecretOnly("title", t.Id)).ToList();
                 var leaked = secretTitles.Where(t => t.Id != "one-to-spare" && after.Any(c => c.text.Contains(t.Text))).Select(t => t.Text).ToList();
                 Report(2, $"One to Spare's title: before {before.Any(c => c.text.Contains("One to Spare"))}, after {after.Any(c => c.owned && c.text == "One to Spare")}; other secret titles named: [{string.Join(", ", leaked)}] of {secretTitles.Count - 1}",
-                    !before.Any(c => secretTitles.Any(t => c.text.Contains(t.Text))) && after.Any(c => c.owned && c.text == "One to Spare") && leaked.Count == 0 && secretTitles.Count == 8);
+                    !before.Any(c => secretTitles.Any(t => c.text.Contains(t.Text))) && after.Any(c => c.owned && c.text == "One to Spare") && leaked.Count == 0 && secretTitles.Count == 11);
             }
 
             // ---- 3. Two at once; then the same duel again ------------------------------------------------------------------------------
@@ -766,8 +800,8 @@ namespace YgoCampaign.Game
                 var p = _campaign.Profile!;
                 p.ShopVisits = 5; // (past the first visit's own line)
                 uint vera = _campaign.Unlocks.SignatureOf("vera"), hollis = _campaign.Unlocks.SignatureOf("hollis");
-                Report(10, $"the signatures the finisher rule reads: Vera's {_campaign.DebugSecretSignature("vera")} (the game's {vera}), Hollis's {_campaign.DebugSecretSignature("hollis")} ({hollis})",
-                    vera != 0 && hollis != 0 && _campaign.DebugSecretSignature("vera") == vera && _campaign.DebugSecretSignature("hollis") == hollis);
+                Report(10, $"the signatures the finisher rule reads: Vera's {_campaign.DebugSecretSignature("vera")} (the game's {vera}), Hollis's {_campaign.DebugSecretSignature("hollis")} ({hollis}); {unread.Count} the game has and the rule can't read",
+                    vera != 0 && hollis != 0 && _campaign.DebugSecretSignature("vera") == vera && _campaign.DebugSecretSignature("hollis") == hollis && unread.Count == 0);
                 var other = _cardPack!.All.First(c => c.Alias != 0 && _cardPack!.Get(c.Alias) != null);
                 Report(10, $"an alternate art's base code: {other.Code} reads as {_campaign.DebugSecretBaseCode(other.Code)}, want {other.Alias}", _campaign.DebugSecretBaseCode(other.Code) == other.Alias);
 
@@ -933,6 +967,7 @@ namespace YgoCampaign.Game
                 string first = open.First(d => d.Scope == AccScope.Duel).Id;
                 var read = new List<string>();
                 bool right = true;
+                if (mutant == "eventgroup") CampaignState.DebugSecretsMutant = ""; // (every secret is listed here; that rule is row 31's)
                 foreach (var finds in new[] { new string[0], new[] { "exact-change", "last-line" }, all.Select(d => d.Id).ToArray() })
                 {
                     foreach (var id in finds.Append(first)) p.Career.Earned[id] = new AccRecord { Id = id, Times = 1, First = "2026-12-03" };
@@ -955,6 +990,7 @@ namespace YgoCampaign.Game
                     right &= ok;
                     _scorebook.Close();
                 }
+                CampaignState.DebugSecretsMutant = mutant;
                 Report(15, $"the filter's labels, one listed entry earned: {string.Join("; ", read)}", right);
             }
 
@@ -1462,6 +1498,908 @@ namespace YgoCampaign.Game
                     right &= onCard && inBook;
                 }
                 Report(23, string.Join("; ", read), right);
+            }
+
+            // ---- 24. The bell by Baz's chalkboard: after the finale only, clear of the row, by mouse and by pad; its find at once ------------
+            {
+                var p = NewSave();
+                p.AlleyOpen = true;
+                foreach (var t in _campaign.AlleyData.Tables) p.AlleyTables[t.Id] = new AlleyTableState { Cleared = true };
+                p.Seen.Remove(Story.FinaleEvent);
+                p.Seen.Remove(Story.LibraryStrandScene); // (else the finale is due, and plays as the screen opens)
+                _campaign.Save();
+                int chalkboard = _campaign.AlleyData.Tables.Count + 1;
+                _campaignScreen.DebugShowAlley(chalkboard);
+                yield return Frames(4);
+                bool early = _campaignScreen.DebugBell != null, rowEarly = _campaignScreen.DebugBoardRow != null;
+                Report(24, $"before the finale: the chalkboard's row is there ({rowEarly}), the bell is ({early})", rowEarly && !early);
+                p.Seen.Add(Story.LibraryStrandScene);
+                p.Seen.Add(Story.FinaleEvent);
+                _campaign.Save();
+                var clear = new List<string>();
+                foreach (var (w, h) in new[] { (1280, 720), (1920, 1080) })
+                {
+                    Screen.SetResolution(TourW(w, h), TourH(w, h), FullScreenMode.Windowed);
+                    yield return new WaitForSecondsRealtime(1.2f);
+                    _campaignScreen.DebugShowAlley(chalkboard);
+                    yield return Frames(4);
+                    _campaignScreen.DebugScrollToBoard(); // (the list's last row, below its fold)
+                    yield return Frames(2);
+                    yield return Shot($"alley-bell-{h}");
+                    Canvas.ForceUpdateCanvases();
+                    var (bell, row) = (_campaignScreen.DebugBell, _campaignScreen.DebugBoardRow);
+                    if (bell == null || row == null) { clear.Add($"{h}: bell {bell != null}, row {row != null}"); continue; }
+                    var box = SecretsRect(bell);
+                    if (box.xMax > SecretsRect(row).xMin + 0.5f) clear.Add($"{h}: the bell reaches {box.xMax:0.0}, the row starts at {SecretsRect(row).xMin:0.0}");
+                    if (box.xMin < 0 || box.width < 20) clear.Add($"{h}: the bell's box {box}");
+                    // A click on its middle is a click on it (nothing over it).
+                    var under = new List<UnityEngine.EventSystems.RaycastResult>();
+                    UnityEngine.EventSystems.EventSystem.current.RaycastAll(new UnityEngine.EventSystems.PointerEventData(UnityEngine.EventSystems.EventSystem.current) { position = box.center }, under);
+                    if (under.Count == 0 || !under[0].gameObject.transform.IsChildOf(bell)) clear.Add($"{h}: a click there lands on {(under.Count == 0 ? "nothing" : under[0].gameObject.name)}");
+                }
+                string bellTip = _campaignScreen.DebugBell?.GetComponent<TipOnHover>()?.Title ?? "(no bell)";
+                Report(24, $"after it, at 1280x720 and 1920x1080: hover \"{bellTip}\"; wrong: [{string.Join("; ", clear)}]", bellTip == "The shop's old bell" && clear.Count == 0);
+#if ENABLE_INPUT_SYSTEM
+                // The pad: from the chalkboard's row Left is the bell, and Right the row again.
+                {
+                    var pad = UnityEngine.InputSystem.InputSystem.AddDevice<UnityEngine.InputSystem.Gamepad>("SecretsCheckPad");
+                    IEnumerator Dpad(UnityEngine.InputSystem.LowLevel.GamepadButton b)
+                    {
+                        pad.MakeCurrent();
+                        UnityEngine.InputSystem.InputSystem.QueueStateEvent(pad, new UnityEngine.InputSystem.LowLevel.GamepadState().WithButton(b));
+                        yield return Frames(3);
+                        UnityEngine.InputSystem.InputSystem.QueueStateEvent(pad, new UnityEngine.InputSystem.LowLevel.GamepadState());
+                        yield return Frames(4);
+                    }
+                    bool onRow = false, onBell = false, back = false;
+                    try
+                    {
+                        PadSettings.Style = PadStyle.Highlight;
+                        yield return Frames(3);
+                        if (PadFocus.Current == null) yield return Dpad(UnityEngine.InputSystem.LowLevel.GamepadButton.DpadUp); // (the first press only brings the frame)
+                        if (_campaignScreen.DebugBoardRow is RectTransform row) PadFocus.FocusOn(row);
+                        yield return Until(() => PadFocus.Current == _campaignScreen.DebugBoardRow, 1);
+                        onRow = PadFocus.Current != null && PadFocus.Current == _campaignScreen.DebugBoardRow;
+                        yield return Dpad(UnityEngine.InputSystem.LowLevel.GamepadButton.DpadLeft);
+                        onBell = PadFocus.Current != null && PadFocus.Current == _campaignScreen.DebugBell;
+                        yield return Shot("alley-bell-pad");
+                        yield return Dpad(UnityEngine.InputSystem.LowLevel.GamepadButton.DpadRight);
+                        back = PadFocus.Current != null && PadFocus.Current == _campaignScreen.DebugBoardRow;
+                    }
+                    finally
+                    {
+                        PadFocus.DebugReset();
+                        PadSettings.Style = PadStyle.Cursor;
+                        UnityEngine.InputSystem.InputSystem.RemoveDevice(pad);
+                    }
+                    Report(24, $"the pad: on the chalkboard's row ({onRow}), Left is the bell ({onBell}), Right the row again ({back})", onRow && onBell && back);
+                }
+#endif
+                // Rung: found, and shown on this screen at once.
+                CampaignScenes.DebugSkipUnlockCards = false;
+                bool before = Secrets.Found(p, "ring-the-bell");
+                int rings = _campaignScreen.DebugBellRings, dp = p.Dp;
+                void Ring() => _campaignScreen.DebugBell?.GetComponent<Clickable>()?.Left?.Invoke();
+                Ring();
+                Ring(); // (within the second: the same ring)
+                yield return Until(() => _scenes.UnlockShowing, 2);
+                yield return SeekSecretCard();
+                yield return Shot("bell-card");
+                var card = SecretShown();
+                Report(24, $"rung twice in a second: {_campaignScreen.DebugBellRings - rings} ring, found before {before}, after {Secrets.Found(p, "ring-the-bell")}, the card at once {CardWords(card)}; DP {p.Dp - dp:+0;-0;0}",
+                    _campaignScreen.DebugBellRings - rings == 1 && !before && Secrets.Found(p, "ring-the-bell") && card != null && card.Title == "Found: Ring the Bell" && p.Dp == dp);
+                yield return Onward();
+                Report(24, $"then its scene plays: [{string.Join(", ", played)}]", played.Contains("gus-bell") || mutant is "scene" or "bellshow");
+                _campaign.PendingUnlocks.Clear();
+                _campaign.TakeQueuedStory();
+                _campaignScreen.DebugShowAlley(chalkboard);
+                yield return new WaitForSecondsRealtime(1.1f);
+                rings = _campaignScreen.DebugBellRings;
+                Ring();
+                yield return new WaitForSecondsRealtime(0.5f);
+                Report(24, $"rung again later: {_campaignScreen.DebugBellRings - rings} ring, a card {_scenes.UnlockShowing}, a story {_storyScreen.IsOpen}",
+                    _campaignScreen.DebugBellRings - rings == 1 && !_scenes.UnlockShowing && !_storyScreen.IsOpen && _campaign.PendingUnlocks.Count == 0);
+            }
+
+            // ---- 25. Gus's three lessons, passed twice each (played); an old save's first passes count ---------------------------------------
+            {
+                IEnumerator Lesson(int i)
+                {
+                    _scenes.Close();
+                    _campaignScreen.Close();
+                    _chainLesson = null;
+                    BeginChainLesson(i);
+                    yield return Until(() => _storyScreen.IsOpen, 3);
+                    yield return Frames(3);
+                    if (_storyScreen.IsOpen) _storyScreen.DebugFinish();
+                    yield return Until(() => _chainLesson != null && _human != null && !_lessonOver && _board.Turn <= 1, 10);
+                    var (activate, chain, targets) = i switch
+                    {
+                        0 => (new[] { ChainLessons.ReinforcementOfTheArmy }, new[] { ChainLessons.CalledByTheGrave }, new[] { ChainLessons.AshBlossom, ChainLessons.Gearfried }),
+                        1 => (new uint[0], new uint[1], new uint[0]),
+                        _ => (new[] { ChainLessons.DarkHole }, new[] { ChainLessons.InterdimensionalMatterTransporter }, new[] { ChainLessons.BlueEyes }),
+                    };
+                    if (i == 1)
+                    {
+                        // Chain ON, and Jar of Greed held until Gus's turn.
+                        CycleResponses();
+                        IEnumerator Wait()
+                        {
+                            yield return Until(() => _board.Turn == 2, 60);
+                            chain[0] = ChainLessons.JarOfGreed;
+                        }
+                        StartCoroutine(Wait());
+                    }
+                    yield return PlayChainLesson(activate, chain, targets, $"lesson-{i + 1}", _ => Frames(1));
+                    yield return Until(() => _scenes.IsOpen, 3);
+                }
+                var p = NewSave();
+                var read = new List<string>();
+                bool right = true;
+                CampaignScenes.DebugSkipUnlockCards = false;
+                int dp0 = p.Dp;
+                for (int n = 0; n < 6; n++)
+                {
+                    yield return Lesson(n % 3);
+                    bool passed = _lessonJudge?.Outcome == LessonOutcome.Passed, found = Secrets.Found(p, "twice-on-purpose");
+                    read.Add($"{(passed ? "passed" : $"NOT PASSED ({_lessonJudge?.Hint})")}{(found ? ", found" : "")}");
+                    right &= passed && found == (n == 5);
+                }
+                Report(25, $"the three lessons, twice over: {string.Join("; ", read)}; DP {p.Dp - dp0:+0;-0;0}", right && p.Dp == dp0);
+                _scenes.Close();
+                _chainLesson = null;
+                yield return OpenToCard();
+                yield return Shot("lessons-card");
+                var card = SecretShown();
+                yield return Onward();
+                Report(25, $"on the campaign screen the card {CardWords(card)}, then [{string.Join(", ", played)}]",
+                    card != null && card.Title == "Found: Twice, On Purpose" && (played.Contains("vera-twice") || mutant == "scene"));
+
+                p = NewSave();
+                foreach (var lesson in ChainLessons.All) p.Seen.Add(lesson.SeenKey); // (passed before the game counted)
+                _campaign.Save();
+                read.Clear();
+                right = true;
+                for (int i = 0; i < 3; i++)
+                {
+                    yield return Lesson(i);
+                    bool passed = _lessonJudge?.Outcome == LessonOutcome.Passed, found = Secrets.Found(p, "twice-on-purpose");
+                    read.Add($"{(passed ? "passed" : $"NOT PASSED ({_lessonJudge?.Hint})")}{(found ? ", found" : "")}");
+                    right &= passed && found == (i == 2);
+                }
+                Report(25, $"a save that had passed them all, once each: {string.Join("; ", read)}", right);
+                _scenes.Close();
+                _chainLesson = null;
+                _campaign.PendingUnlocks.Clear();
+                _campaign.TakeQueuedStory();
+                _paused = true;
+                UpdateControls();
+            }
+
+            // ---- 26. Gus's Pick bought first thing on a Monday: a pack, another pack, a box; nothing else counts -------------------------------
+            {
+                var p = NewSave();
+                DebugSetDp(p, 1_000_000);
+                CampaignScenes.DebugSkipUnlockCards = false;
+                try
+                {
+                    // (Day 5's Pick by hand, as -pickcheck does: a day that starts by itself picks its own.)
+                    OnDay(0, 5);
+                    if (_campaign.Shelves()?.Featured.FirstOrDefault(x => x.Set != null && !x.Locked && !SelectionPacks.IsHousePack(x.Set) && !ImportShelf.IsImport(x.Set))?.Set is PackSet chosen)
+                        Cal().State.Picks[5] = chosen.Info.Code;
+                    _campaign.Save();
+                    _campaignScreen.Close();
+                    _shop.Open();
+                    yield return Frames(4);
+                    var pick = _shop.DebugPick;
+                    var other = _shop.DebugShelves?.OnSale.FirstOrDefault(s => pick != null && s.Info.Code != pick.Info.Code && !ImportShelf.IsImport(s) && !SelectionPacks.IsHousePack(s));
+                    var read = new List<string>();
+                    bool right = pick != null && other != null;
+                    int waiting = 0;
+                    IEnumerator Case(string what, int weekday, int duels, bool want, Func<IEnumerator> buy)
+                    {
+                        p.Career.Earned.Remove("early-delivery");
+                        _campaign.PendingUnlocks.Clear();
+                        _campaign.TakeQueuedStory();
+                        OnDay(weekday, 5, duels);
+                        int dp = p.Dp;
+                        yield return buy();
+                        yield return Frames(3);
+                        bool found = Secrets.Found(p, "early-delivery"), paid = p.Dp < dp;
+                        waiting = _campaign.PendingUnlocks.Count(c => c.Kind == UnlockKind.Secret);
+                        bool ok = paid && found == want && waiting == (want ? 1 : 0) && !_scenes.UnlockShowing;
+                        read.Add($"{what}: {(paid ? "" : "NOT BOUGHT, ")}{(found ? "found" : "not found")}{(ok ? "" : " WRONG")}");
+                        right &= ok;
+                    }
+                    IEnumerator Pack(PackSet set)
+                    {
+                        _shop.DebugPress(set, 1);
+                        yield return new WaitForSecondsRealtime(0.3f);
+                        yield return _shop.DebugRevealAll();
+                    }
+                    IEnumerator Another()
+                    {
+                        _shop.DebugNextPack();
+                        yield return new WaitForSecondsRealtime(0.3f);
+                        yield return _shop.DebugRevealAll();
+                    }
+                    IEnumerator Box()
+                    {
+                        _shop.DebugBackToShop();
+                        yield return Frames(3);
+                        yield return _shop.DebugSeeded(pick!.Info.Code, 7, box: true);
+                    }
+                    if (right)
+                    {
+                        yield return Case("another set on Monday", 0, 0, false, () => Pack(other!));
+                        _shop.DebugBackToShop();
+                        yield return Frames(3);
+                        yield return Case("the Pick on Tuesday", 1, 0, false, () => Pack(pick!));
+                        _shop.DebugBackToShop();
+                        yield return Frames(3);
+                        yield return Case("the Pick on Monday after a duel", 0, 1, false, () => Pack(pick!));
+                        yield return Case("Another on Monday before one", 0, 0, true, Another);
+                        _shop.DebugBackToShop();
+                        yield return Frames(3);
+                        yield return Case("a box of it", 0, 0, true, Box);
+                        _shop.DebugBackToShop();
+                        yield return Frames(3);
+                        yield return Case("a pack of it", 0, 0, true, () => Pack(pick!));
+                        yield return Shot("pick-bought");
+                    }
+                    Report(26, $"the Pick is {pick?.Info.Name ?? "(none)"}; {string.Join("; ", read)}", right);
+                    _shop.DebugBackToShop();
+                    _shop.Close();
+                    yield return OpenToCard();
+                    yield return Shot("pick-card-on-campaign");
+                    var card = SecretShown();
+                    yield return Onward();
+                    // (The mutant pickevent loses this card with the pack's find.)
+                    Report(26, $"the find waited for the campaign screen: the card {CardWords(card)}, then [{string.Join(", ", played)}]",
+                        card != null && card.Title == "Found: Early Delivery" && card.Lines.Contains("Something Bryony wants to tell you") && (played.Contains("bryony-arrives") || mutant == "scene"));
+                }
+                finally { CampaignState.WeekdayOverride = null; }
+            }
+
+            // ---- 27. A postcard sent from the Road on a Monday, after Bryony's keepsake; no route code, no other boon --------------------------
+            {
+                var p = NewSave();
+                p.LibraryOpen = true;
+                DebugSetDp(p, 100_000);
+                var road = _campaign.Road;
+                CampaignScenes.DebugSkipUnlockCards = false;
+                try
+                {
+                    var read = new List<string>();
+                    bool right = true;
+                    IEnumerator Case(string what, int weekday, bool signed, bool code, string key, bool want)
+                    {
+                        p.Career.Earned.Remove("return-address");
+                        p.Career.Earned.Remove("signed-for");
+                        if (signed) p.Career.Earned["signed-for"] = new AccRecord { Id = "signed-for", Times = 1, First = "2026-12-30" };
+                        _campaign.PendingUnlocks.Clear();
+                        _campaign.TakeQueuedStory();
+                        OnDay(weekday, 5);
+                        _campaignScreen.HideRoad();
+                        if (p.Road.Active != null) RoadPlay.Forfeit(p);
+                        RoadPlay.Start(p, road, 0, RoadPlay.Preview(p, road, 0).StartOffer[0]);
+                        var run = p.Road.Active;
+                        if (run != null)
+                        {
+                            (run.Phase, run.RouteCode) = (RoadPhase.Boon, code);
+                            run.BoonOffer.Clear();
+                            run.BoonOffer.AddRange(new[] { "postcard", "rest" });
+                        }
+                        _campaign.Save();
+                        int dp = p.Dp;
+                        _campaignScreen.OpenRoad();
+                        _campaignScreen.DebugRoadTab("run");
+                        yield return Frames(4);
+                        bool pressed = _campaignScreen.DebugRoadPress(key);
+                        yield return Frames(4);
+                        bool found = Secrets.Found(p, "return-address"), ok = pressed && found == want && !_scenes.UnlockShowing && p.Dp == dp && _campaignScreen.RoadShown;
+                        read.Add($"{what}: {(pressed ? "" : "NO BUTTON, ")}{(found ? "found" : "not found")}{(ok ? "" : " WRONG")}");
+                        right &= ok;
+                    }
+                    // (Row 9's result still waits on the run tab, and row 21 left the Road on its stand.)
+                    _campaignScreen.OpenRoad();
+                    _campaignScreen.DebugRoadTab("run");
+                    yield return Frames(3);
+                    _campaignScreen.DebugRoadPress("continue");
+                    yield return Frames(3);
+                    // (Its Continue plays that duel's scenes first: read out of the way.)
+                    for (int guard = 0; guard < 80 && _storyScreen.IsOpen; guard++) { _storyScreen.DebugAdvance(); yield return Frames(3); }
+                    yield return Case("on Tuesday", 1, true, false, "boon:postcard", false);
+                    yield return Case("on a route code's run", 0, true, true, "boon:postcard", false);
+                    yield return Case("without Signed For", 0, false, false, "boon:postcard", false);
+                    yield return Case("another boon", 0, true, false, "boon:rest", false);
+                    yield return Case("on Monday", 0, true, false, "boon:postcard", true);
+                    yield return Shot("postcard-road");
+                    Report(27, $"a postcard sent {string.Join("; ", read)}", right);
+
+                    // The run's next duel (hand-made stats, as row 9's), which finds one of its own: its scene plays at the result's
+                    // Continue; the postcard's waits behind its card. (Four Hours, against Wren whoever the seat drew: it reads the
+                    // opponent and the turns, none of row 10's bindings.)
+                    var own = _story.Scenes.First(x => x.Trigger == "accomplish:four-hours").Id;
+                    var post = _story.Scenes.First(x => x.Trigger == "accomplish:return-address").Id;
+                    var onRoad = new List<string>();
+                    string resultLine = "(none)";
+                    bool back = false;
+                    var seen27 = new HashSet<string>(p.Seen);
+                    if (p.Road.Active is { Phase: RoadPhase.Fork }) RoadPlay.PickSeat(p.Road, road, RoadPlay.Seats(p.Road, road)[0].Kind);
+                    if (p.Road.Active is { Phase: RoadPhase.Duel } next)
+                    {
+                        var opponent = _roster.First(x => x.Id == "goat-control");
+                        RoadPlay.BeginDuel(p.Road);
+                        _campaign.Save();
+                        var stats = Stats();
+                        stats.Tally.Turns = 30;
+                        var (runner, board, stats0) = (_runner, _board, _stats);
+                        _runner = null;
+                        _roadDuel = new RoadDuel { Opponent = opponent, Rental = next.Deck, LiveKey = p.Road.LiveDuel ?? "", Title = "check" };
+                        _board = new BoardState { Winner = 0 };
+                        _watching = null;
+                        _stats = stats;
+                        _campaignScreen.HideRoad();
+                        FinishRoadDuel();
+                        (_runner, _board, _stats) = (runner, board, stats0);
+                        yield return Until(() => _campaignScreen.RoadShown && _campaignScreen.RoadPanel == "result", 6);
+                        resultLine = string.Join(" / ", _campaignScreen.RoadRows.Where(x => x.StartsWith("result |")));
+                        yield return Shot("postcard-next-result");
+                        _campaignScreen.DebugRoadPress("continue");
+                        yield return Frames(6);
+                        yield return Shot("postcard-next-continue");
+                        for (int guard = 0; guard < 80 && _storyScreen.IsOpen; guard++) { _storyScreen.DebugAdvance(); yield return Frames(3); }
+                        yield return Frames(4);
+                        back = _campaignScreen.RoadShown && !_scenes.UnlockShowing;
+                        onRoad = secretScenes.Select(x => x.Id).Where(id => p.Seen.Contains(id) && !seen27.Contains(id)).ToList();
+                        _roadDuel = null;
+                    }
+                    int cards = _campaign.PendingUnlocks.Count(c => c.Kind == UnlockKind.Secret && c.Title == "Found: Return Address");
+                    // (The mutant scene drops the duel's own scene.)
+                    Report(27, $"the run's next duel (\"{resultLine}\"), then its Continue: played on the Road [{string.Join(", ", onRoad)}], back on the Road {back}; the postcard's card waiting {cards}",
+                        resultLine.StartsWith("result |") && back && cards == 1 && !onRoad.Contains(post) && (onRoad.SequenceEqual(new[] { own }) || mutant == "scene"));
+                    _campaignScreen.HideRoad();
+                    yield return OpenToCard();
+                    yield return Shot("postcard-card");
+                    var card = SecretShown();
+                    yield return Onward();
+                    Report(27, $"on the campaign screen the card {CardWords(card)}, then [{string.Join(", ", played)}]; the back owned {Souvenirs.Catalogue(road, p.Road).Any(s => s.Id == "parcel-tape" && s.Owned)}",
+                        card != null && card.Title == "Found: Return Address" && (played.Contains("bryony-postcard") || mutant == "scene") && Souvenirs.Catalogue(road, p.Road).Any(s => s.Id == "parcel-tape" && s.Owned));
+                    if (p.Road.Active != null) RoadPlay.Forfeit(p);
+                    _campaign.Save();
+                }
+                finally { CampaignState.WeekdayOverride = null; }
+            }
+
+            // ---- 28. Bryony: nowhere before her secret; then a guest on Mondays, at the rematch rate ----------------------------------------------
+            {
+                var p = NewSave();
+                var bryony = _campaign.Guests.All.First(g => g.Hidden);
+                string name = bryony.Character.Name;
+                int everyone = _roster.Count;
+                try
+                {
+                    OnDay(1, 10);
+                    var notes = new List<string>();
+                    // Every list and total a player can open that could name her.
+                    IEnumerator Look(string when, bool listed, bool named)
+                    {
+                        var wrong = new List<string>();
+                        void Want(string what, bool there, bool want) { if (there != want) wrong.Add($"{what} {(there ? "names her" : "leaves her out")}"); }
+                        _scenes.Close();
+                        _campaignScreen.Close();
+                        ShowGuests();
+                        yield return Frames(3);
+                        int rows = _scenes.LastGuestRows.Count;
+                        Want("the guests screen", _scenes.LastGuestRows.Any(r => r.Id == bryony.Character.Id) || GetComponentsInChildren<Text>(false).Any(t => t.text.Contains(name)), listed);
+                        _scenes.Close();
+                        Want("Free Duel's characters", FreeCharacters().Any(i => _roster[i].Id == bryony.Character.Id), named);
+                        string line = Plain(_menu.FreeDuelLine());
+                        int known = named ? everyone : everyone - 1;
+                        if (!line.Contains($" of {known} duelists")) wrong.Add($"the menu says \"{line}\"");
+                        _tagSetup.Open();
+                        yield return Frames(3);
+                        _tagSetup.DebugOpenPicker(1, deck: false);
+                        yield return Frames(3);
+                        var tag = Picker.DebugRows();
+                        Want("the tag duel's list", tag.Any(r => r.Contains(name)), named);
+                        if (Picker.AnyOpen) Picker.Close();
+                        _tagSetup.Close();
+                        _editor.Open(null);
+                        yield return new WaitForSecondsRealtime(0.4f);
+                        var box = _editor.GetComponentsInChildren<RectTransform>(false).FirstOrDefault(t => t.name == "#opponent");
+                        box?.GetComponent<Clickable>()?.Left?.Invoke();
+                        box?.GetComponent<Button>()?.onClick.Invoke();
+                        yield return Frames(3);
+                        var bots = Picker.DebugRows();
+                        Want("the editor's bot list", bots.Any(r => r.Contains(name)), named);
+                        if (tag.Count == 0 || bots.Count == 0) wrong.Add($"a list didn't open (tag {tag.Count}, editor {bots.Count})");
+                        if (Picker.AnyOpen) Picker.Close();
+                        _editor.Close();
+                        _scorebook.Open(ScorebookScreen.TabCareer);
+                        _scorebook.DebugOpenGroups(true);
+                        yield return Frames(3);
+                        string book = Plain(_scorebook.DebugText());
+                        var total = Regex.Match(book, @"(\d+) of (\d+)\nGuests beaten\b");
+                        int all28 = _campaign.Guests.All.Count;
+                        if (!total.Success || total.Groups[2].Value != (listed ? all28 : all28 - 1).ToString() || total.Groups[1].Value != (named ? "1" : "0")) wrong.Add($"the Scorebook's guests \"{Regex.Match(book, @".*\n.*\n?Guests beaten.*\n?.*").Value.Replace("\n", " / ")}\"");
+                        _scorebook.DebugOpenGroups(false);
+                        _scorebook.Close();
+                        notes.Add($"{when}: {rows} guests, {known} duelists{(wrong.Count == 0 ? "" : $"; WRONG {string.Join(", ", wrong)}")}");
+                        yield return Frames(2);
+                    }
+                    yield return Look("before", false, false);
+                    bool found = _campaign.DebugFindSecret("early-delivery") != null;
+                    _campaign.PendingUnlocks.Clear();
+                    _campaign.TakeQueuedStory();
+                    yield return Look("found, not beaten", true, false);
+                    Report(28, $"her secret found ({found}); {string.Join("; ", notes)}", found && notes.All(n => !n.Contains("WRONG")));
+
+                    // Tuesday: her row says when, and her duel doesn't start.
+                    ShowGuests();
+                    yield return Frames(4);
+                    yield return Shot("guests-tuesday");
+                    var row = _scenes.LastGuestRows.FirstOrDefault(r => r.Id == bryony.Character.Id);
+                    string status = Plain(row?.Status ?? "(no row)"), away = row?.AwayTip ?? "";
+                    GuestVersus(bryony, false);
+                    yield return new WaitForSecondsRealtime(0.6f);
+                    for (int guard = 0; guard < 40 && _storyScreen.IsOpen; guard++) { _storyScreen.DebugAdvance(); yield return Frames(3); }
+                    bool started = _scenes.Buttons.ContainsKey("Duel!");
+                    Report(28, $"on Tuesday her row reads \"{status}\", hover \"{away}\"; her duel starts {started}", status == "Mondays · in 6 days" && away.Contains("Monday") && !started);
+
+                    // Monday: a real duel, one part of the day, the rematch rate for the first win too.
+                    OnDay(0, 12);
+                    ShowGuests();
+                    yield return Frames(4);
+                    yield return Shot("guests-monday");
+                    string monday = Plain(_scenes.LastGuestRows.FirstOrDefault(r => r.Id == bryony.Character.Id)?.Status ?? "(no row)");
+                    int spent = -1;
+                    IEnumerator Spent() { spent = Cal().State.Spent; yield break; }
+                    yield return RealWin(() => { _scenes.Close(); GuestVersus(bryony, false); }, 0, "r3-bryony", during: Spent);
+                    int parts = Cal().State.Spent - spent;
+                    var paid = _scenes.LastResults?.Earnings.FirstOrDefault() ?? ("(none)", 0);
+                    Report(28, $"on Monday (\"{monday}\") a real duel (live {live}, {last?.Mode} {last?.Opponent}): {parts} part of the day, \"{paid.what}\" +{paid.dp}, Signed For found {Secrets.Found(p, "signed-for")}",
+                        live && last?.Opponent == bryony.Character.Id && last.Winner == 0 && parts == 1 && paid == ("Win", Circuits.RepeatWinDp) && _scenes.LastResults!.Earnings.All(e => !e.what.StartsWith("First win against"))
+                        && !monday.Contains("in ") && Secrets.Found(p, "signed-for"));
+                    // Her first win pays the rematch rate but isn't one; the second is, on the banner, in the log and in the results.
+                    (string banner, string log, string results) Told()
+                    {
+                        string banner = GetComponentsInChildren<Text>(true).Select(t => t.text).FirstOrDefault(t => t.Contains("\n<color=") && t.Contains(">+")) ?? "(no banner)";
+                        string all = _view.DebugLogText.text;
+                        int at = all.LastIndexOf("Campaign: ", StringComparison.Ordinal);
+                        string log = at < 0 ? "(no log line)" : all.Substring(at).Split('\n')[0];
+                        return (Plain(banner.Substring(banner.IndexOf('\n') + 1)), Plain(log), _scenes.LastResults?.Earnings.FirstOrDefault().what ?? "(none)");
+                    }
+                    var first = Told();
+                    yield return RealWin(() => { _scenes.Close(); GuestVersus(bryony, false); }, 0, "r3-bryony-again");
+                    var second = Told();
+                    Report(28, $"her first win reads \"{first.banner}\", \"{first.log}\", \"{first.results}\"; the next (live {live}, {p.WinsAgainst(bryony.Character.Id)} wins) \"{second.banner}\", \"{second.log}\", \"{second.results}\"",
+                        live && p.WinsAgainst(bryony.Character.Id) == 2
+                        && new[] { first.banner, first.log }.All(t => t.Contains(" DP") && !t.Contains("ematch")) && first.results == "Win"
+                        && new[] { second.banner, second.log }.All(t => t.Contains("(rematch)")) && second.results.Contains("ematch"));
+                    // The results' Rematch, the day turned meanwhile.
+                    CampaignState.WeekdayOverride = 1;
+                    bool again = _scenes.Buttons.TryGetValue("Rematch", out var rematch);
+                    rematch?.Invoke();
+                    yield return new WaitForSecondsRealtime(0.6f);
+                    bool atGuests = _scenes.Buttons.ContainsKey($"Duel:{bryony.Character.Id}") && !_scenes.Buttons.ContainsKey("Duel!");
+                    Report(28, $"its Rematch on another day (there {again}) goes back to the guests {atGuests}", again && atGuests);
+
+                    // The other three ways in, each on its own (a real toss, so a duel that gets past shows it).
+                    bool Home() => _scenes.IsOpen && _scenes.Buttons.ContainsKey($"Duel:{bryony.Character.Id}") && !_scenes.Buttons.ContainsKey("Duel!") && p.LiveDuel == null;
+                    IEnumerator Away()
+                    {
+                        _autoToss = true;
+                        _paused = true;
+                        UpdateControls();
+                        _scenes.Close();
+                        _campaign.EndLiveDuel();
+                        _campaign.Save();
+                        yield return Frames(3);
+                    }
+                    yield return Away();
+                    CampaignState.WeekdayOverride = 0;
+                    GuestVersus(bryony, false);
+                    yield return Until(() => _scenes.Buttons.ContainsKey("Duel!"), 6);
+                    CampaignState.WeekdayOverride = 1; // (the day turned with her versus up)
+                    _autoToss = false;
+                    bool press = _scenes.Buttons.TryGetValue("Duel!", out var go28);
+                    go28?.Invoke();
+                    yield return new WaitForSecondsRealtime(0.5f);
+                    Report(28, $"Duel! on her versus once the day has turned (there {press}) goes back to the guests {Home()}", press && Home());
+                    yield return Away();
+                    _autoToss = false;
+                    bool hers = _guestDuel?.guest == bryony && _watching == null;
+                    _view.DebugRematch();
+                    yield return new WaitForSecondsRealtime(0.5f);
+                    Report(28, $"the board's Rematch after her duel ({hers}) goes back to the guests {Home()}", hers && Home());
+                    // The board's Rematch on her own day, but on a save that never found her (her duel left on the board by a Start over).
+                    yield return Away();
+                    CampaignState.WeekdayOverride = 0;
+                    p.Career.Earned.TryGetValue("early-delivery", out var kept);
+                    int beaten = p.WinsAgainst(bryony.Character.Id);
+                    p.Career.Earned.Remove("early-delivery");
+                    p.Wins.Remove(bryony.Character.Id);
+                    _autoToss = false;
+                    hers = _guestDuel?.guest == bryony && !GuestList.IsUnlocked(bryony, _campaign.Circuits, p);
+                    _view.DebugRematch();
+                    yield return new WaitForSecondsRealtime(0.5f);
+                    bool unmet = _scenes.IsOpen && _scenes.LastGuestRows.Count > 0 && _scenes.LastGuestRows.All(x => x.Id != bryony.Character.Id)
+                        && !new[] { "Go first", "Go second", "Continue", "Duel!" }.Any(_scenes.Buttons.ContainsKey) && p.LiveDuel == null;
+                    string there = string.Join(", ", _scenes.Buttons.Keys);
+                    Report(28, $"the board's Rematch on Monday with her never found ({hers}) goes to the guests without her {unmet} (buttons {there})", hers && unmet);
+                    yield return Shot("guests-never-found");
+                    p.Wins[bryony.Character.Id] = beaten;
+                    if (kept != null) p.Career.Earned["early-delivery"] = kept;
+                    CampaignState.WeekdayOverride = 1;
+                    yield return Away();
+                    BeginLiveDuel(LiveDuels.Guest, guest: bryony.Character.Id);
+                    bool wasLive = p.LiveDuel != null;
+                    int serial = _duelSerial;
+                    StartGuestDuel(bryony, false, "", 0);
+                    yield return new WaitForSecondsRealtime(0.5f);
+                    Report(28, $"her duel starting after its toss (live in the save {wasLive}) goes back to the guests {Home()}, no duel begun {serial == _duelSerial}", wasLive && Home() && serial == _duelSerial);
+                    yield return Away();
+                    notes.Clear();
+                    _campaign.PendingUnlocks.Clear();
+                    _campaign.TakeQueuedStory();
+                    yield return Look("beaten", true, true);
+                    Report(28, notes[0], !notes[0].Contains("WRONG"));
+                }
+                finally { CampaignState.WeekdayOverride = null; }
+                _scenes.Close();
+                _paused = true;
+                UpdateControls();
+            }
+
+            // ---- 32. A deck's owner column names no hidden guest you haven't beaten: Free Duel, the tag duel, the editor's bot test ------------
+            {
+                if (mutant == "guestleak") CampaignState.DebugSecretsMutant = ""; // (row 28's own)
+                var p = NewSave();
+                var bryony = _campaign.Guests.All.First(g => g.Hidden);
+                string name = bryony.Character.Name;
+                // A deck of hers that no one before her in the roster plays: once she may be named, its owner is her.
+                int her = _roster.FindIndex(r => r.Id == bryony.Character.Id);
+                string deck = _roster[her].Decks.FirstOrDefault(d => !_roster.Take(her).Any(r => r.Decks.Contains(d))) ?? "";
+                int other = FreeCharacters().First(i => i != her && !_roster[i].Decks.Contains(deck));
+                var picks = (_pickCharacter[0], _pickCharacter[1], _pickDeck[0], _pickDeck[1]);
+                var read = new List<string>();
+                bool right = deck.Length > 0;
+                IEnumerator Owners(string when, bool named)
+                {
+                    void Note(string where, string title)
+                    {
+                        var rows = Picker.DebugRows();
+                        // (The box sold under the same title is a row of its own, nobody's.)
+                        var titled = rows.Where(r => r.StartsWith(title + " · ") || r.StartsWith("✓ " + title + " · ")).ToList();
+                        string row = string.Join("\" and \"", titled);
+                        bool ok = titled.Count > 0 && rows.Any(r => r.Contains(name)) == named && titled.Any(r => r.Contains(name)) == named;
+                        read.Add($"{when}, {where}: \"{row}\"{(ok ? "" : " WRONG")}");
+                        right &= ok;
+                        if (Picker.AnyOpen) Picker.Close();
+                    }
+                    _scenes.Close();
+                    _campaignScreen.Close();
+                    (_pickCharacter[0], _pickCharacter[1], _pickDeck[0], _pickDeck[1]) = (-1, other, _allDecks[0], DeckChoices(_roster[other])[0]);
+                    ShowFreeDuel();
+                    yield return Frames(3);
+                    OpenFreeDeckPicker(1);
+                    yield return Frames(3);
+                    if (!named) yield return Shot("owners-free");
+                    Note("Free Duel", CachedDeckTitle(deck));
+                    _scenes.Close();
+                    _tagSetup.Open();
+                    yield return Frames(3);
+                    _tagSetup.DebugOpenPicker(0, deck: true); // (your own seat: every deck, A to Z)
+                    yield return Frames(3);
+                    Note("the tag duel", CachedDeckTitle(deck));
+                    _tagSetup.Close();
+                    _editor.Open(null);
+                    yield return new WaitForSecondsRealtime(0.4f);
+                    var box = _editor.GetComponentsInChildren<RectTransform>(false).FirstOrDefault(t => t.name == "#opponentdeck");
+                    box?.GetComponent<Clickable>()?.Left?.Invoke();
+                    box?.GetComponent<Button>()?.onClick.Invoke();
+                    yield return Frames(3);
+                    Note("the editor", CachedDeckTitle(deck));
+                    _editor.Close();
+                    yield return Frames(2);
+                }
+                yield return Owners("before", false);
+                p.Wins[bryony.Character.Id] = 1;
+                yield return Owners("beaten", true);
+                p.Wins.Remove(bryony.Character.Id);
+                (_pickCharacter[0], _pickCharacter[1], _pickDeck[0], _pickDeck[1]) = picks;
+                Report(32, $"who plays \"{deck}\": {string.Join("; ", read)}", right);
+                CampaignState.DebugSecretsMutant = mutant;
+            }
+
+            // ---- 33. Free play's remembered opponent: a hidden guest you haven't beaten is neither shown nor started ------------------------
+            {
+                if (mutant == "guestleak") CampaignState.DebugSecretsMutant = ""; // (row 28's own)
+                var bryony = _campaign.Guests.All.First(g => g.Hidden);
+                string name = bryony.Character.Name;
+                int her = _roster.FindIndex(r => r.Id == bryony.Character.Id);
+                var picks = (_pickCharacter[0], _pickCharacter[1], _pickDeck[0], _pickDeck[1]);
+                bool Named(RectTransform? root) => root != null && root.GetComponentsInChildren<Text>(false).Any(t => t.text.Contains(name));
+                bool Toss() => _scenes.IsOpen && (_scenes.Buttons.ContainsKey("Go first") || _scenes.Buttons.ContainsKey("Continue"));
+                bool TagUp() => _tagSetup.DebugRoot is RectTransform rt && rt.gameObject.activeInHierarchy;
+                bool Free() => _scenes.IsOpen && _pickCharacter[1] != her && !Named(_scenes.ScreenRoot as RectTransform) && !Toss();
+                bool Tag() => TagUp() && !_tagSetup.DebugLineup.Characters.Contains(her) && !Named(_tagSetup.DebugRoot) && !Toss();
+                IEnumerator Clear()
+                {
+                    _autoToss = true;
+                    _paused = true;
+                    UpdateControls();
+                    _tagSetup.Close();
+                    _scenes.Close();
+                    _campaignScreen.Close();
+                    yield return Frames(3);
+                    _autoToss = false; // (a duel that starts shows its toss)
+                }
+                try
+                {
+                    // A duel lost to her on a Monday: she is the last opponent, met and not beaten.
+                    var p = NewSave();
+                    bool found = _campaign.DebugFindSecret("early-delivery") != null;
+                    OnDay(0, 12);
+                    yield return RealWin(() => { _scenes.Close(); GuestVersus(bryony, false); }, 0, "r3-bryony-lost", lose: true);
+                    bool left = _pickCharacter[1] == her && !p.HasBeaten(bryony.Character.Id);
+                    yield return Clear();
+                    ShowFreeDuel();
+                    yield return Frames(4);
+                    yield return Shot("free-after-her");
+                    Report(33, $"after a duel lost to her (found {found}, live {live}, the last opponent {left}) Free Duel draws someone else {Free()}", found && live && left && Free());
+
+                    // Start over: a save that never found her, the picks still the old one's.
+                    yield return Clear();
+                    p = NewSave();
+                    _campaignScreen.Close();
+                    yield return Clear();
+                    (_pickCharacter[0], _pickCharacter[1], _pickDeck[0]) = (-1, her, _allDecks[0]);
+                    ShowFreeDuel();
+                    yield return Frames(4);
+                    bool free = Free();
+                    _pickCharacter[1] = her; // (the start's own look)
+                    bool pressed = _scenes.Buttons.TryGetValue("Duel!", out var go33);
+                    go33?.Invoke();
+                    yield return new WaitForSecondsRealtime(0.5f);
+                    Report(33, $"after Start over: Free Duel draws someone else {free}; its Duel! (there {pressed}) starts nothing and draws someone else {Free()}", free && pressed && Free());
+
+                    yield return Clear();
+                    _tagSetup.Open(); // (seats a lineup the first time)
+                    _tagSetup.Close();
+                    _tagSetup.DebugLineup.Characters[2] = her;
+                    _tagSetup.Open();
+                    yield return Frames(4);
+                    yield return Shot("tag-after-her");
+                    bool tag = Tag();
+                    _tagSetup.DebugLineup.Characters[2] = her;
+                    _tagSetup.DebugStart();
+                    yield return new WaitForSecondsRealtime(0.5f);
+                    Report(33, $"Tag setup draws someone else {tag}; its Start starts nothing and draws someone else {Tag()}", tag && Tag());
+
+                    yield return Clear();
+                    (_pickCharacter[0], _pickCharacter[1]) = (-1, FreeCharacters().First(i => i != her));
+                    (_pickDeck[0], _pickDeck[1]) = (_allDecks[0], DeckChoicesFor(1)[0]);
+                    NewDuel();
+                    yield return Frames(5);
+                    bool plain = _guestDuel == null && _tag == null;
+                    _pickCharacter[1] = her;
+                    _view.DebugRematch();
+                    yield return new WaitForSecondsRealtime(0.5f);
+                    Report(33, $"the board's Rematch of a free duel ({plain}) with her in the seat opens the setup with someone else {Free()}", plain && Free());
+                }
+                finally { CampaignState.WeekdayOverride = null; }
+                yield return Clear();
+                _autoToss = true;
+                (_pickCharacter[0], _pickCharacter[1], _pickDeck[0], _pickDeck[1]) = picks;
+                CampaignState.DebugSecretsMutant = mutant;
+            }
+
+            // ---- 29. What the R3 rules read: cards' years, the signatures, your Extra Deck, today's reports -----------------------------------------
+            {
+                NewSave();
+                _campaign.DebugReload();
+                var p = _campaign.Profile!;
+                foreach (var lesson in ChainLessons.All) p.Seen.Add(lesson.SeenKey);
+                var facts = _campaign.Career.Facts;
+                string printed = _campaign.Printings?.FirstDate(ChainLessons.DarkMagician) ?? "";
+                int year = facts.FirstYear(ChainLessons.DarkMagician), shopYear = facts.ShopYear(p), signatures = facts.Signatures().Count;
+                Report(29, $"the engine reads: Dark Magician first printed in {year} (the printings' first date {printed}), the shop's year {shopYear} (the circuits' {circuits.ShopYear(p)}), {signatures} signature cards",
+                    year > 1998 && printed.StartsWith(year.ToString()) && shopYear > 2000 && shopYear == circuits.ShopYear(p) && signatures >= 20);
+                try
+                {
+                    // Your deck with a card in its Extra Deck, in a real duel with no report opened.
+                    const uint swordsman = 45231177; // (Flame Swordsman, a Fusion Monster)
+                    var deck = _library.Load(p.Deck);
+                    deck.Name = "Secrets Check Extra";
+                    deck.Campaign = true;
+                    deck.Extra.Add(swordsman);
+                    foreach (var g in deck.Main.Concat(deck.Extra).GroupBy(c => Banlist.BaseCode(c, _cardPack!)))
+                        for (int have = p.Collection.Count(g.Key); have < g.Count(); have++)
+                            p.Collection.Insert(new CardCopy { Code = g.Key, Rarity = Rarity.Common, Grade = 8, Id = p.Collection.NextId++, Source = CopySource.Pack, Paid = 10 });
+                    _library.Save(deck);
+                    p.Deck = deck.Name;
+                    OnDay(3, 8);
+                    string opponent = circuits.All[0].Matches[matchAt].Character.Id;
+                    yield return RealWin(() => { _campaignScreen.Open(); _campaignScreen.DebugTryDuel(0, matchAt); }, 0, "r3-extra");
+                    Report(29, $"a real duel (live {live}): your Extra Deck [{string.Join(", ", last?.ExtraDeck ?? Array.Empty<uint>())}], their report opened {last?.Scouted}",
+                        live && last != null && last.ExtraDeck.SequenceEqual(new[] { swordsman }) && !last.Scouted);
+
+                    // The versus screen's Scout, then the duel.
+                    OnDay(3, 9);
+                    _scenes.Close();
+                    _campaign.PendingUnlocks.Clear();
+                    _campaign.TakeQueuedStory();
+                    _campaignScreen.Open();
+                    _campaignScreen.DebugTryDuel(0, matchAt);
+                    yield return Until(() => _scenes.Buttons.ContainsKey("Scout"), 6);
+                    bool asked = _scenes.Buttons.TryGetValue("Scout", out var scout);
+                    scout?.Invoke();
+                    yield return Frames(3);
+                    bool open = _scenes.ScoutingOpen;
+                    if (_scenes.Buttons.TryGetValue("Close scouting", out var shut)) shut();
+                    yield return RealWin(() => { _campaignScreen.Open(); _campaignScreen.DebugTryDuel(0, matchAt); }, 0, "r3-scouted");
+                    Report(29, $"the versus's Scout ({asked}, its report up {open}), then the duel (live {live}): their report opened {last?.Scouted}", asked && open && live && last?.Scouted == true);
+
+                    // The campaign page's row.
+                    OnDay(3, 10);
+                    _scenes.Close();
+                    _campaign.PendingUnlocks.Clear();
+                    _campaign.TakeQueuedStory();
+                    _campaignScreen.Open();
+                    _campaignScreen.DebugShowCircuits();
+                    yield return Frames(3);
+                    bool stale = Secrets.ScoutedToday(p, opponent, _campaign.Calendar);
+                    _campaignScreen.DebugScout(matchAt);
+                    yield return Frames(3);
+                    bool fromRow = Secrets.ScoutedToday(p, opponent, _campaign.Calendar), kept = Profile.Load(_campaign.SavePath) is Profile onFile && Secrets.ScoutedToday(onFile, opponent, _campaign.Calendar);
+                    Report(29, $"a new day: opened today {stale}; after the campaign page's Scout {fromRow}, on the save {kept}", !stale && fromRow && kept);
+                    _scenes.Close();
+                    _campaignScreen.Close();
+
+                    // A bracket's.
+                    p.LibraryOpen = true;
+                    var lib = _campaign.Library;
+                    for (int c = 0; c < lib.Cups.Count; c++)
+                        for (int m = 0; m < lib.Cups[c].Matches.Count; m++) p.LibraryWins[lib.Key(c, m)] = 1;
+                    p.Earn(Ledger.Debug, Brackets.LocalsEntry);
+                    var bracket = Brackets.EnterLocals(p, lib, 0, _campaign.Ratings, p.Deck);
+                    _campaign.Save();
+                    string across = bracket == null ? "" : bracket.Slots[bracket.Opponent(bracket.YourMatch())].Character;
+                    if (bracket != null) ShowBracket();
+                    yield return Frames(4);
+                    p.Career.Totals.Remove(CareerStats.ScoutedPrefix + across);
+                    var button = _bracketScreen.GetComponentsInChildren<Button>(false).FirstOrDefault(b => b.GetComponentInChildren<Text>()?.text == "Scout");
+                    button?.onClick.Invoke();
+                    yield return Frames(3);
+                    bool fromBracket = across.Length > 0 && Secrets.ScoutedToday(p, across, _campaign.Calendar);
+                    Report(29, $"a Locals bracket's Scout (there {button != null}, against {across}): opened today {fromBracket}", button != null && fromBracket);
+                    _scenes.Close();
+                    _bracketScreen.Close();
+                    _library.Delete(deck.Name);
+                }
+                finally { CampaignState.WeekdayOverride = null; }
+                TakeLook(Palette.Classic, Place.MainStreet);
+                _campaign.PendingUnlocks.Clear();
+                _campaign.TakeQueuedStory();
+                _paused = true;
+                UpdateControls();
+            }
+
+            // ---- 30. By the Window's tint, in the Locker's Backs tab and on your half of the mat ------------------------------------------------------
+            {
+                var p = NewSave();
+                p.LibraryOpen = true;
+                _campaign.Save();
+                const string tint = "Window Seat";
+                _campaignScreen.Open();
+                _campaignScreen.DebugOpenLocker();
+                _campaignScreen.DebugLockerBacks();
+                yield return Frames(3);
+                bool lockerBefore = _campaignScreen.DebugLockerTints().Count > 0 || Shows(tint);
+                _campaignScreen.DebugCloseLocker();
+                _campaignScreen.OpenRoad();
+                yield return Frames(3);
+                _campaignScreen.DebugStandKind("tint");
+                yield return Frames(3);
+                bool standBefore = Shows(tint);
+                _campaignScreen.HideRoad();
+                bool found = _campaign.DebugFindSecret("by-the-window") != null;
+                _campaign.PendingUnlocks.Clear();
+                _campaign.TakeQueuedStory();
+                Report(30, $"before the find the Locker shows it {lockerBefore}, the Road's stand {standBefore}; found {found}", !lockerBefore && !standBefore && found);
+
+                var over = new List<string>();
+                var tints = new List<(string text, bool worn)>();
+                foreach (var (w, h) in new[] { (1280, 720), (1920, 1080) })
+                {
+                    Screen.SetResolution(TourW(w, h), TourH(w, h), FullScreenMode.Windowed);
+                    yield return new WaitForSecondsRealtime(1.2f);
+                    _campaignScreen.Open();
+                    _campaignScreen.DebugOpenLocker();
+                    _campaignScreen.DebugLockerBacks();
+                    yield return Frames(3);
+                    tints = _campaignScreen.DebugLockerTints();
+                    yield return LockerScrollTo(tint);
+                    yield return Shot($"locker-tints-{h}");
+                    foreach (var t in GetComponentsInChildren<Text>(false).Where(t => Under(t.transform, "TintTile")).ToList()) Fits(over, $"{h}: a tint's tile", t.transform);
+                }
+                string List(List<(string text, bool worn)> of) => string.Join(", ", of.Select(t => t.text + (t.worn ? " (worn)" : "")));
+                Report(30, $"the Backs tab's tints [{List(tints)}], its line \"{Plain(_campaignScreen.DebugLockerNote)}\"; over: [{string.Join("; ", over)}]",
+                    tints.SequenceEqual(new[] { ("None", true), (tint, false) }) && over.Count == 0 && Plain(_campaignScreen.DebugLockerNote) == "Card backs for your deck, and tints for your half of the mat.");
+                _campaignScreen.DebugWearTint(tint);
+                yield return Frames(3);
+                tints = _campaignScreen.DebugLockerTints();
+                var saved = Profile.Load(_campaign.SavePath);
+                yield return Shot("locker-tint-worn");
+                Report(30, $"a click wears it: [{List(tints)}], on the save \"{saved?.Road.Equipped.GetValueOrDefault("tint")}\"",
+                    tints.Contains((tint, true)) && tints.Count(t => t.worn) == 1 && saved?.Road.Equipped.GetValueOrDefault("tint") == "window-seat");
+                _campaignScreen.DebugCloseLocker();
+                (bool yours, bool theirs) washed = (false, false);
+                IEnumerator Washed() { yield return Frames(3); washed = (_view.Mat.TintShown(0), _view.Mat.TintShown(1)); }
+                yield return RealWin(() => { _campaignScreen.Open(); _campaignScreen.DebugTryDuel(0, matchAt); }, 0, "r3-tint-worn", during: Washed);
+                Report(30, $"in a real duel (live {live}) your half wears it {washed.yours}, theirs {washed.theirs}", live && washed.yours && !washed.theirs);
+                _scenes.Close();
+                _campaign.PendingUnlocks.Clear();
+                _campaign.TakeQueuedStory();
+                _paused = true;
+                UpdateControls();
+                _campaignScreen.Open();
+                _campaignScreen.DebugOpenLocker();
+                _campaignScreen.DebugLockerBacks();
+                _campaignScreen.DebugWearTint("None");
+                yield return Frames(3);
+                tints = _campaignScreen.DebugLockerTints();
+                saved = Profile.Load(_campaign.SavePath);
+                Report(30, $"None takes it off: [{List(tints)}], on the save \"{saved?.Road.Equipped.GetValueOrDefault("tint")}\"",
+                    tints.Contains(("None", true)) && tints.Count == 2 && string.IsNullOrEmpty(saved?.Road.Equipped.GetValueOrDefault("tint")));
+                _campaignScreen.DebugCloseLocker();
+            }
+
+            // ---- 31. The words for a tint and a guest; event secrets in the Scorebook ------------------------------------------------------------------
+            {
+                var p = NewSave();
+                var read = new List<string>();
+                bool right = true;
+                List<string> Headers() => Plain(_scorebook.DebugText()).Split('\n').Where(l => Regex.IsMatch(l, @"^(TODAY|THIS WEEK|IN A DUEL|OVER A CAREER)\b")).ToList();
+                var headers0 = new List<string>();
+                foreach (var (id, gave, word) in new[] { ("by-the-window", "A mat tint for your side of the table", "Mat tint"), ("early-delivery", "A new guest, on Mondays", "Guest") })
+                {
+                    p.Career.Earned[id] = new AccRecord { Id = id, Times = 1, First = "2026-12-30" };
+                    var card = _campaign.SecretCard(MadeFinds(id));
+                    if (card != null) _scenes.ShowUnlockCards(new List<UnlockCard> { card }, () => { });
+                    yield return Frames(2);
+                    yield return Until(() => !_scenes.DebugCardEntering, 2);
+                    bool onCard = GetComponentsInChildren<Text>(false).Any(t => Under(t.transform, "UnlockCard") && Plain(t.text).Contains(gave));
+                    yield return Shot($"card-{id}");
+                    for (int guard = 0; guard < 5 && _scenes.UnlockShowing; guard++) { _scenes.DebugSkipAll(); yield return Frames(2); }
+                    _scenes.Close();
+                    _scorebook.Open(ScorebookScreen.TabList, id);
+                    yield return Frames(3);
+                    var row = _scorebook.GetComponentsInChildren<TipOnHover>(false).FirstOrDefault(t => t.name == "SecretRow" && t.Title == acc.Find(id)!.Name);
+                    bool inBook = row != null && row.GetComponentsInChildren<Text>(false).Any(t => Plain(t.text) == word);
+                    yield return Shot($"row-{id}");
+                    if (id == "by-the-window") headers0 = Headers(); // (before the event finds; what a duel's find does to them is row 1's)
+                    _scorebook.Close();
+                    read.Add($"{acc.Find(id)!.Name}: \"{gave}\" on the card {onCard}, \"{word}\" in the book {inBook}");
+                    right &= onCard && inBook;
+                }
+                Report(31, string.Join("; ", read), right);
+
+                p.Career.Earned["ring-the-bell"] = new AccRecord { Id = "ring-the-bell", Times = 1, First = "2026-12-30" };
+                _scorebook.Open(ScorebookScreen.TabList, "ring-the-bell");
+                yield return Frames(3);
+                yield return Shot("book-events");
+                var ids = _scorebook.DebugRowIds.ToList();
+                var headers1 = Headers();
+                int lastCareer = ids.FindLastIndex(id => acc.Find(id) is { Scope: AccScope.Career, Hidden: false });
+                var events = new[] { ids.IndexOf("ring-the-bell"), ids.IndexOf("early-delivery") };
+                bool line = Plain(_scorebook.DebugText()).Split('\n').Contains("Found 2 secrets here");
+                _scorebook.Close();
+                Report(31, $"two event secrets found: rows {string.Join(" and ", events)} after the last career row {lastCareer} of {ids.Count}, \"Found 2 secrets here\" {line}; headers [{string.Join(" | ", headers1)}], before [{string.Join(" | ", headers0)}]",
+                    lastCareer >= 0 && events.All(e => e > lastCareer) && line && headers0.Count > 0 && headers1.SequenceEqual(headers0));
             }
 
             // ---- What the rows read -------------------------------------------------------------------------------------------------------------

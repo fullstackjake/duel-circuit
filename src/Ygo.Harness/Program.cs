@@ -34,9 +34,13 @@ using Ygo.Harness;
 //       [--weekend-test [--break step,...] [--tournament]] (the Weekend Cup, Stage D3: docs/dev/DAYTIME-SPEC-2026-12-02.md 12.2; also in --campaign-test)
 //       [--board-words-test [--mutant oldlog|zonenumbers|six|leak] [--replays folder]] (the duel log's card names, zone words, owner tags: docs/dev/BOARD-STAGE1-SPEC-2026-12-17.md item 3; must come first)
 //       [--reveal-probe [code]]       (JAK-119: every core message and prompt of staged Cyber Jar resolutions, or of one card by code (Morphing Jar #2, Pot of Duality, Soul Charge, any Flip monster or Spell); read only)
-//       [--snapshot-test [--row N,...] [--duels N] [--mutant leak|stale|drop|mismatch|nosave|query|pumpfault] [--verbose]] (JAK-122/JAK-131: duel snapshots, rows 1-16; must come first)
-//       [--reveal-test [--mutant planbytes|nodrop|shortrun|selectfirst|earlytray|nofates|quiet|sharedlog|plainzone|selbytes|anyselection|probeagain|codematch|noendquiet|leakorigin] [--replays folder] [--verbose]] (JAK-119: tray, summon form and plan, lookahead, log lines, zone title; rows R1-R10; must come first)
+//       [--snapshot-test [--row N,...] [--duels N] [--mutant leak|stale|drop|mismatch|nosave|query|pumpfault|clock|share|notrim] [--verbose]] (JAK-122/JAK-131: duel snapshots, rows 1-18; must come first)
+//       [--link-search-test [--boards N] [--duels N] [--mutant bitonly|extras|forget|errors|noload|early]] (JAK-132: the faster Link material search answers as the scripts' own; must come first)
+//       [--fusion-search-test [--boards N] [--rounds N] [--duels N] [--mutant bitonly|forget|errors|restrict|must|sweep|wide|noload|early]] (JAK-233: the faster Fusion material search answers as the scripts' own; must come first)
+//       [--repeat-test [--duels N] [--planner N] [--seed N] [--file path] [--old-rules]] (every duel plays out the same again, from its answers and in another process; must come first)
+//       [--reveal-test [--mutant planbytes|nodrop|shortrun|selectfirst|earlytray|nofates|quiet|sharedlog|plainzone|selbytes|anyselection|probeagain|codematch|noendquiet|leakorigin|anycreated|notokens|tokentoss|tokenstop|tokenmill|gravetoss] [--replays folder] [--verbose]] (JAK-119: tray, summon form and plan, lookahead, log lines, zone title; rows R1-R17; must come first)
 //       [--circuit-study ... --ngplus [--nolimits]] [--wall-study ... --ngplus [--nolimits]] (the champion lap's decks; see below)
+//       [--seat-decks-test [--break kind,...]] (every seat the campaign data writes plays a deck on its character's decks: line, or one allowed by design: JAK-208)
 //       [--full-strength-test]       (every CPU seat at full strength, the --profile-skill switch, the Unity source guard: JAK-186; also in --campaign-test)
 //       [--profile-skill]            (with any study: CPU seats at the profiles' and the alley tables' own skill: lines, the game before
 //                                     JAK-186; without it every CPU seat plays at full strength, as the game does: Personality.AtFullStrength)
@@ -157,6 +161,7 @@ for (int i = 0; i < args.Length; i++)
         case "--pilot-test": return AudioPilotTest.Run(args.Skip(i + 1).ToArray());
         case "--score-test": return ScoreTest.Run();
         case "--characters": return CharacterSheet.Run(FindProjectRoot(), args[++i]);
+        case "--seat-decks-test": return SeatDecksTest.Run(FindProjectRoot(), args); // every seat's deck is on its character's decks: line (JAK-208)
         case "--ladder-test": return LadderTest.Run(FindProjectRoot()); // the Champion's Ladder (docs/dev/CHAMPIONS-LADDER-SPEC-2026-11-06.md section 9)
         // The Borrowed Road (docs/dev/ROAD-BUILD-SPEC-2026-11-30.md section 3, part C). Each reads its own flags from the whole command line:
         //   --road-test [--break <rule,...>]: the engine's rules, each line failing when its rule breaks (--break feeds one a wrong state to show it);
@@ -164,20 +169,49 @@ for (int i = 0; i < args.Length; i++)
         //   --road-sim --rr N --runs K [--seed S] [--threads T] [--out file]: real duels at skill 1.0 with the greedy pilot of road.py (run it from a copy).
         case "--road-test": return RoadTest.Run(FindProjectRoot(), args);
         case "--board-words-test": return BoardWordsTest.Run(FindProjectRoot(), args); // JAK-94 stage 1 rows W1 to W5 (BoardWordsTest)
-        case "--reveal-test": // JAK-119 rows R1 to R15 (RevealTest)
+        case "--reveal-test": // JAK-119 rows R1 to R17 (RevealTest)
         {
             var revealRoot = FindProjectRoot();
             return RevealTest.Run(SqliteCardDatabase.LoadFolder(Path.Combine(revealRoot, "vendor", "BabelCDB")),
                 new FileScriptProvider(Path.Combine(revealRoot, "vendor", "CardScripts")), revealRoot, args);
         }
-        // JAK-122/JAK-131 duel snapshots (SnapshotTest; docs/dev/DUEL-SNAPSHOT-SPEC-2026-12-18.md): rows 1 to 8, each failing without its part.
-        // `--snapshot-test [--row N,...] [--duels N] [--mutant leak|stale|drop|mismatch|nosave|query|pumpfault] [--verbose]`; must come first. Needs the
+        // JAK-122/JAK-131 duel snapshots (SnapshotTest; docs/dev/DUEL-SNAPSHOT-SPEC-2026-12-18.md): rows 1 to 18, each failing without its part.
+        // `--snapshot-test [--row N,...] [--duels N] [--mutant leak|stale|drop|mismatch|nosave|query|pumpfault|clock|share|notrim] [--verbose]`; must come first. Needs the
         // patched core (tools/build_core.sh --out build/snapshot-core). Rows 3 and 4 play planner duels (--duels, default 8): minutes.
         case "--snapshot-test":
         {
             var snapRoot = FindProjectRoot();
             return SnapshotTest.Run(SqliteCardDatabase.LoadFolder(Path.Combine(snapRoot, "vendor", "BabelCDB")),
                 new FileScriptProvider(Path.Combine(snapRoot, "vendor", "CardScripts")), snapRoot, args);
+        }
+        // JAK-132: Duel Circuit's Link material search (LinkSearch.cs) against the scripts' own; must come first.
+        // `--link-search-test [--boards N] [--duels N] [--mutant bitonly|extras|forget|errors|noload|early]`.
+        case "--link-search-test":
+        {
+            var linkRoot = FindProjectRoot();
+            return LinkSearchTest.Run(SqliteCardDatabase.LoadFolder(Path.Combine(linkRoot, "vendor", "BabelCDB")),
+                new FileScriptProvider(Path.Combine(linkRoot, "vendor", "CardScripts")), linkRoot, args);
+        }
+        // JAK-233: the same for the Fusion material search (FusionSearch.cs); must come first.
+        // `--fusion-search-test [--boards N] [--rounds N] [--duels N] [--mutant bitonly|forget|errors|restrict|must|sweep|wide|noload|early]`.
+        case "--fusion-search-test":
+        {
+            var fusionRoot = FindProjectRoot();
+            return FusionSearchTest.Run(SqliteCardDatabase.LoadFolder(Path.Combine(fusionRoot, "vendor", "BabelCDB")),
+                new FileScriptProvider(Path.Combine(fusionRoot, "vendor", "CardScripts")), fusionRoot, args);
+        }
+        // A duel is exactly repeatable: again in this process, from its answers, and in another process (`--file`); must come first.
+        // `--repeat-test [--duels N] [--planner N] [--seed N] [--file path] [--old-rules]`, or `--repeat-test --record`, or `--repeat-test --staged name`.
+        case "--repeat-test":
+        {
+            var repeatRoot = FindProjectRoot();
+            int Number(string flag, int usual) => Array.IndexOf(args, flag) is >= 0 and var at && at + 1 < args.Length ? int.Parse(args[at + 1]) : usual;
+            var repeatCards = SqliteCardDatabase.LoadFolder(Path.Combine(repeatRoot, "vendor", "BabelCDB"));
+            var repeatScripts = new FileScriptProvider(Path.Combine(repeatRoot, "vendor", "CardScripts"));
+            if (args.Contains("--record")) return RepeatTest.Record(repeatCards, repeatScripts);
+            if (Array.IndexOf(args, "--staged") is >= 0 and var stagedAt) return RepeatTest.PlayStaged(repeatCards, repeatScripts, args.ElementAtOrDefault(stagedAt + 1));
+            return RepeatTest.Run(repeatCards, repeatScripts, repeatRoot, Number("--duels", 100), Number("--planner", 10),
+                Number("--seed", 7000), Array.IndexOf(args, "--file") is >= 0 and var fileAt ? args[fileAt + 1] : null, args.Contains("--old-rules"));
         }
         case "--road-check": return RoadCheck.Run(FindProjectRoot(), args);
         case "--road-sim": return RoadSim.Run(FindProjectRoot(), args);
@@ -349,7 +383,8 @@ for (int i = 0; i < args.Length; i++)
         case "--forced-attack-test": break; // see below (ForcedAttackTest)
         case "--cpu-loop-test": break; // see below (CpuLoopTest)
         case "--attack-cost-study": break; // see below (AttackCostStudy)
-        case "--per-pair": i++; break; // read by --attack-cost-study
+        case "--per-pair": case "--skill": case "--break": i++; break; // read by --attack-cost-study (and --break by the tests above that take it)
+        case "--planner": case "--trains": break; // read by --attack-cost-study
         case "--shuffle-test": break; // see below (ShuffleTest)
         case "--reveal-probe": if (i + 1 < args.Length && (args[i + 1] == "--hashes" || !args[i + 1].StartsWith("--"))) i++; break; // see below (RevealProbe, JAK-119)
         case "--import-test": break; // see below (ImportTest)
@@ -537,7 +572,7 @@ if (args.Contains("--forced-attack-test")) return ForcedAttackTest.Run(cards, sc
 // time) and JAK-124's attack costs: each turn ends. --break battle|replay|answer|pay|bounce|repeat|weigh|forced|turnlong|sum turns
 // a rule back (CpuLoopBreaks.Names); its cases must fail. Under a minute.
 if (args.Contains("--cpu-loop-test")) return CpuLoopTest.Run(cards, scripts, args);
-// `--attack-cost-study [--per-pair N] [--seed N]` (JAK-124): c2008's pools with an attack cost paid in cards against the rest,
+// `--attack-cost-study [--per-pair N] [--seed N] [--skill X] [--planner] [--trains] [--break name]` (JAK-124, JAK-185): c2008's pools with an attack cost paid in cards against the rest,
 // played by the characters under skill 0.9 as the game builds them, fixed seeds; run from the builds before and after a bot change and compare the cost pools' win rate.
 if (args.Contains("--attack-cost-study")) return AttackCostStudy.Run(cards, scripts, root, args);
 if (args.Contains("--shuffle-test")) return ShuffleTest.Run(cards, scripts);

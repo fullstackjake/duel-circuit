@@ -140,6 +140,7 @@ namespace Ygo.Engine.AI
                 _attackedThisTurn.Clear();
                 _calledOff.Clear();
                 _costDeclined.Clear();
+                _costWaits.Clear();
                 _lastAttackedKey = null;
                 _chainedThisTurn.Clear();
             }
@@ -721,6 +722,7 @@ namespace Ygo.Engine.AI
             _lastAttackerCode = _lastAttacker != null ? p.Attackers[index].Code : 0;
             _lastMenuAttackers = p.Attackers.Select(a => a.Sequence).ToList();
             _lastMenuCanLeave = p.CanMain2 || p.CanEndPhase;
+            _lastMenu = p;
             _midCost = false;
             if (_lastAttacker is uint seq) _attackedThisTurn.Add(BattleKey(p.Player, seq));
             _declaredTurn = Board.Turn;
@@ -730,6 +732,8 @@ namespace Ygo.Engine.AI
         /// <summary>The card that declared our last attack, and the monsters (sequences) the last Battle Phase menu offered.</summary>
         private uint _lastAttackerCode;
         private List<uint> _lastMenuAttackers = new List<uint>();
+        /// <summary>The last Battle Phase menu we answered (see AttacksBefore).</summary>
+        private BattlePrompt? _lastMenu;
         /// <summary>The last Battle Phase menu offered Main Phase 2 or the End Phase (no attack was forced).</summary>
         private bool _lastMenuCanLeave = true;
         /// <summary>We picked the first card of the attack cost being paid now (a cost of 2 cards is picked one at a time).</summary>
@@ -747,6 +751,17 @@ namespace Ygo.Engine.AI
                 ? _costDeclined.TryGetValue(BattleKey(me, seq), out var at) && at == _ctx.AttackMessages
                 : _costDeclined.ContainsKey(BattleKey(me, seq));
 
+        /// <summary>
+        /// Our attackers (see BattleKey) whose cost of several cards waits for our other attacks (JAK-185), with
+        /// <see cref="DuelContext.AttackMessages"/> at the time. Until another attack happens they go last in the attack order, but
+        /// stay in it: if the others then don't attack after all (called off, bounced), this one is declared again, finds nothing
+        /// to wait for and is weighed. So it can't loop.
+        /// </summary>
+        private readonly Dictionary<long, int> _costWaits = new Dictionary<long, int>();
+
+        private bool CostWaitsNow(int me, uint seq) =>
+            _costWaits.Count > 0 && _costWaits.TryGetValue(BattleKey(me, seq), out var at) && at == _ctx.AttackMessages;
+
         /// <summary>Our attacker by name; if it has left the field (it paid its own cost), the card that declared the attack.</summary>
         private string AttackerName(int me, uint seq) =>
             Live(new CardRef(0, (byte)me, Location.MZone, seq)) is FieldCard live ? Name(live.Code)
@@ -758,19 +773,31 @@ namespace Ygo.Engine.AI
         /// <summary>Our monsters (see BattleKey) that have declared an attack this turn.</summary>
         private readonly HashSet<long> _attackedThisTurn = new HashSet<long>();
 
-        /// <summary>The normal Battle Phase choice and attack target, without changing any state.</summary>
-        private byte[] BattleCore(BattlePrompt p, out (int controller, uint sequence)? target, out string what)
+        /// <summary>
+        /// The normal Battle Phase choice and attack target, without changing any state. <paramref name="without"/>: what it would
+        /// be if the monster in that zone, and those whose cost waits, didn't attack, and no other traded itself off or paid for its
+        /// attack with our cards (two Bullet Trains don't wait for each other). Only asked, so nothing is noted for the analyzer.
+        /// </summary>
+        private byte[] BattleCore(BattlePrompt p, out (int controller, uint sequence)? target, out string what, uint? without = null)
         {
+            var notes = without == null ? Notes : null;
             int me = p.Player, opp = 1 - me;
             target = null;
             var targets = Monsters(opp).ToList();
 
             var order = Enumerable.Range(0, p.Attackers.Count)
-                .OrderByDescending(i => Live(p.Attackers[i])?.Attack ?? 0)
+                .OrderBy(i => CostWaitsNow(me, p.Attackers[i].Sequence) ? 1 : 0)
+                .ThenByDescending(i => Live(p.Attackers[i])?.Attack ?? 0)
                 .ToList();
+            // While an attack waits, only the others that lose nothing go first: it may clear the monster one would trade with, and
+            // one that pays for its attack with our cards (Panther Warrior) could take the waiting monster or what would pay for it.
+            bool holding = without != null || p.Attackers.Any(a => CostWaitsNow(me, a.Sequence) && !CostDeclinedNow(me, a.Sequence)
+                                                                   && !_calledOff.Contains(BattleKey(me, a.Sequence)));
             foreach (var i in order)
             {
                 var attacker = p.Attackers[i];
+                if (without != null && (attacker.Sequence == without || CostWaitsNow(me, attacker.Sequence))) continue;
+                if (holding && !CostWaitsNow(me, attacker.Sequence) && PaysToAttack(attacker.Code)) continue;
                 if (_calledOff.Contains(BattleKey(me, attacker.Sequence))) continue;
                 if (CostDeclinedNow(me, attacker.Sequence)) continue;
                 var live = Live(attacker);
@@ -778,7 +805,7 @@ namespace Ygo.Engine.AI
                 if (targets.Count == 0 || p.CanDirectAttack[i])
                 {
                     what = $"attacks directly with {Name(attacker.Code)}";
-                    if (Notes != null) Note(Responses.Battle(BattleAction.Attack, i), what, atk);
+                    if (notes != null) Note(Responses.Battle(BattleAction.Attack, i), what, atk);
                     return Responses.Battle(BattleAction.Attack, i);
                 }
 
@@ -789,12 +816,12 @@ namespace Ygo.Engine.AI
                 {
                     if (_survivors.Contains(BattleKey(opp, seq)))
                     {
-                        if (Notes != null) Note(Responses.Battle(BattleAction.Attack, i), $"attacks {Name(card.Code)} with {Name(attacker.Code)}", 0,
+                        if (notes != null) Note(Responses.Battle(BattleAction.Attack, i), $"attacks {Name(card.Code)} with {Name(attacker.Code)}", 0,
                             "it survived an attack this turn", (opp, seq));
                         continue;
                     }
                     var benefit = AttackBenefit(atk, card, attackerValue, me, seq, live);
-                    if (Notes != null) Note(Responses.Battle(BattleAction.Attack, i), $"attacks {Name(card.Code)} with {Name(attacker.Code)}", benefit,
+                    if (notes != null) Note(Responses.Battle(BattleAction.Attack, i), $"attacks {Name(card.Code)} with {Name(attacker.Code)}", benefit,
                         benefit > bestBenefit ? null : $"not worth it (needs over {bestBenefit:0})", (opp, seq));
                     if (benefit > bestBenefit)
                     {
@@ -816,6 +843,9 @@ namespace Ygo.Engine.AI
                             target = (opp, seq);
                         }
                     }
+                if (target is var (_, at) && holding && !CostWaitsNow(me, attacker.Sequence)
+                    && Live(new CardRef(0, (byte)opp, Location.MZone, at)) is FieldCard trade && trade.IsFaceUp && !trade.IsDefense && atk <= trade.Attack)
+                    target = null;
                 if (target != null)
                 {
                     what = $"attacks with {Name(attacker.Code)}";
@@ -1231,25 +1261,34 @@ namespace Ygo.Engine.AI
             // the bot finished at once and declared it again.
             if (selected == 0 && p.Selectable.Count > 0 && !CpuLoopBreaks.NoAttackCost && PayingAttackCost(me))
             {
-                var ranked = Rank(p.Selectable, cost ? hint : DuelContext.HintRelease, me);
+                var ranked = RankAttackCost(p, cost ? hint : DuelContext.HintRelease, me);
                 int pick = ranked.First();
                 // A character without the planner chose the attack by ATK alone: it weighs the cost now (JAK-124). The
                 // planner's characters, and its rollouts (which play as the planner's character), pay as before. Never a
                 // forced attack (Savage Colosseum): calling it off brings the same forced attack back, forever.
+                // A cost of several cards is weighed at any skill (JAK-185), after the others have attacked.
                 bool forced = _ctx.AttackForced[me & 1] || !_lastMenuCanLeave;
-                if (_planner == null && !_style.PlansAhead && (p.Finishable || p.Cancelable) && _lastAttacker is uint attackerSeq
+                bool several = WeighsSeveral(p);
+                if (_planner == null && (several || !_style.PlansAhead) && (p.Finishable || p.Cancelable) && _lastAttacker is uint attackerSeq
                     && (!forced || CpuLoopBreaks.CallOffForced))
                 {
                     bool IsAttacker(int i) => p.Selectable[i].Controller == me && (p.Selectable[i].Location & Location.MZone) != 0
                                               && p.Selectable[i].Sequence == attackerSeq;
                     // Never the attacker itself: it would leave the field and the attack with it.
                     var others = ranked.Where(i => !IsAttacker(i)).ToList();
+                    if (several && AttacksBefore(me, attackerSeq) is string next)
+                    {
+                        _costWaits[BattleKey(me, attackerSeq)] = _ctx.AttackMessages;
+                        _lastAttacker = null; // taken back on purpose: not the bounce guard's case
+                        Decide($"holds the attack with {AttackerName(me, attackerSeq)}: {next} attacks before its cost is paid");
+                        return Responses.CancelSelection();
+                    }
                     // The whole cost: as many of the cheapest cards as the selection takes (Super Express Bullet Train's 2).
                     int need = Math.Max(1, Math.Min(p.Max, 3));
                     string? why = others.Count == 0 ? $"only {Name(p.Selectable[pick].Code)} itself could pay it"
                         : others.Count < need ? null
                         : CpuLoopBreaks.AlwaysPay ? null
-                        : AttackCostNotWorth(me, attackerSeq, others.Take(need).Select(i => p.Selectable[i]).ToList(), hint);
+                        : AttackCostNotWorth(me, attackerSeq, others.Take(need).Select(i => p.Selectable[i]).ToList(), hint, several);
                     if (why != null)
                     {
                         _costDeclined[BattleKey(me, attackerSeq)] = _ctx.AttackMessages;
@@ -1267,7 +1306,7 @@ namespace Ygo.Engine.AI
             // selection may be finished after the first, but then the cost isn't paid and the attack is taken back.
             if (_midCost && selected > 0 && selected < p.Max && p.Selectable.Count > 0 && !CpuLoopBreaks.NoAttackCost && PayingAttackCost(me))
             {
-                var ranked = Rank(p.Selectable, cost ? hint : DuelContext.HintRelease, me);
+                var ranked = RankAttackCost(p, cost ? hint : DuelContext.HintRelease, me);
                 int pick = ranked.Where(i => !(_lastAttacker is uint a && p.Selectable[i].Controller == me
                                                  && (p.Selectable[i].Location & Location.MZone) != 0 && p.Selectable[i].Sequence == a))
                     .DefaultIfEmpty(ranked.First()).First();
@@ -1291,14 +1330,91 @@ namespace Ygo.Engine.AI
         }
 
         /// <summary>
+        /// This duelist plays inside the planner's rollouts: it pays an attack's cost as the planner's real duelist does, at once.
+        /// </summary>
+        internal bool InRollout { get; set; }
+
+        /// <summary>
+        /// The attack cost being paid takes several cards (Super Express Bullet Train: "send 2 other cards you control to the GY")
+        /// and no planner chose the attack, so the bot weighs it itself, at any skill (JAK-185).
+        /// </summary>
+        private bool WeighsSeveral(SelectUnselectPrompt p) =>
+            p.Max > 1 && _planner == null && !InRollout && !CpuLoopBreaks.PaySeveralAtOnce;
+
+        /// <summary>What a card that does something when it goes (see GainsFromGoing) gives back: about a card's worth (see CardValue).</summary>
+        private const int GainFromGoingValue = 1000;
+
+        /// <summary>
+        /// The cards an attack's cost can take, the one to give up first at the front. For a cost of several cards (see
+        /// WeighsSeveral) a card that gains from going is cheaper, and a monster that can still attack directly this turn costs
+        /// that damage too, so one that has attacked goes before it.
+        /// </summary>
+        private List<int> RankAttackCost(SelectUnselectPrompt p, ulong hint, int me)
+        {
+            var ranked = Rank(p.Selectable, hint, me);
+            if (!WeighsSeveral(p)) return ranked;
+            // The way is open once the declared attack is over: no monster of theirs, or only its target.
+            bool open = OpensTheWay(me);
+            double Score(int i)
+            {
+                var c = p.Selectable[i];
+                double score = SelectionScore(c, hint, me);
+                if (c.Controller != me) return score;
+                if (_cards.Get(c.Code) is CardInfo info && GainsFromGoing.IsMatch(info.Text)) score += GainFromGoingValue;
+                if (open && (c.Location & Location.MZone) != 0) score -= AttackLeft(me, c.Sequence);
+                return score;
+            }
+            return ranked.OrderByDescending(Score).ToList();
+        }
+
+        /// <summary>
+        /// A monster that pays for each attack with our cards on the field: "Cannot declare an attack unless you Tribute 1 monster"
+        /// (Panther Warrior, Insect Queen), "... send 2 other cards you control to the GY" (Super Express Bullet Train), "... return 1
+        /// card you control to the hand" (Mist Valley Falcon), "Each time this card declares an attack, you must Tribute 1 ..."
+        /// (Hydra Viper). Not a cost from the GY or the Extra Deck (D.D. Assault Carrier).
+        /// </summary>
+        private static readonly System.Text.RegularExpressions.Regex FieldAttackCost = new System.Text.RegularExpressions.Regex(
+            @"(?:cannot declare an attack unless you|declares an attack, you must) (?:Tribute|(?:send|return|banish) \d+ (?:other )?(?:cards?|monsters?) you control)",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Compiled);
+
+        private bool PaysToAttack(uint code) => _cards.Get(code) is CardInfo info && FieldAttackCost.IsMatch(info.Text);
+
+        /// <summary>Nothing of theirs is left to block once the attack being declared is over: no monster, or only its target.</summary>
+        private bool OpensTheWay(int me) => Monsters(1 - me).All(m => _attackTarget is var (tc, ts) && tc == 1 - me && ts == m.seq);
+
+        /// <summary>
+        /// The damage our monster in that zone could still do with a direct attack this turn (by the last menu); none for one that
+        /// pays for its attack with our cards (it may have nothing left to pay with).
+        /// </summary>
+        private int AttackLeft(int me, uint seq) =>
+            _lastMenuAttackers.Contains(seq) && !_calledOff.Contains(BattleKey(me, seq))
+            && Live(new CardRef(0, (byte)me, Location.MZone, seq)) is FieldCard c && !c.IsDefense && !PaysToAttack(c.Code) ? Math.Max(0, c.Attack) : 0;
+
+        /// <summary>
+        /// Our monster that should attack before the one at <paramref name="attackerSeq"/> pays a cost of several cards (it might be
+        /// one of them, and once it has attacked it is cheaper to give up), or null: no other attack is worth making, or this one
+        /// wins the duel by itself.
+        /// </summary>
+        private string? AttacksBefore(int me, uint attackerSeq)
+        {
+            if (_lastMenu == null || Live(new CardRef(0, (byte)me, Location.MZone, attackerSeq)) is not FieldCard attacker) return null;
+            var target = _attackTarget is var (tc, ts) ? Live(new CardRef(0, (byte)tc, Location.MZone, ts)) : null;
+            int damage = target == null ? attacker.Attack : target.IsFaceUp && !target.IsDefense ? attacker.Attack - target.Attack : 0;
+            if (damage >= Board.Players[1 - me].LifePoints) return null;
+            int value = BitConverter.ToInt32(BattleCore(_lastMenu, out _, out _, without: attackerSeq), 0);
+            return (BattleAction)(value & 0xffff) == BattleAction.Attack ? Name(_lastMenu.Attackers[value >> 16].Code) : null;
+        }
+
+        /// <summary>
         /// Why paying <paramref name="paid"/> for the attack our monster at <paramref name="attackerSeq"/> is declaring is surely
         /// a bad trade, or null to pay (JAK-124). It declines only what it can value: the cards are ours on the field, Tributed or
         /// sent to the GY (a card returned to the hand isn't lost; one from the GY, the banished pile, the hand or a Deck isn't a
         /// field card's loss), none gains from going (Dupe Frog's "if this card is sent to the GY"), and the attack's gain is
         /// known (not a face-down target). Then it pays when the attack wins the duel or the cards are worth no more than the
-        /// damage (a direct attack) or the kill (<see cref="AttackBenefit"/>).
+        /// damage (a direct attack) or the kill (<see cref="AttackBenefit"/>). For <paramref name="several"/> cards (JAK-185) one
+        /// that gains from going only lowers the price, and destroying their last monster is worth the direct attacks it opens too.
         /// </summary>
-        private string? AttackCostNotWorth(int me, uint attackerSeq, List<CardRef> paid, ulong hint)
+        private string? AttackCostNotWorth(int me, uint attackerSeq, List<CardRef> paid, ulong hint, bool several)
         {
             int opp = 1 - me;
             var attacker = Live(new CardRef(0, (byte)me, Location.MZone, attackerSeq));
@@ -1307,9 +1423,10 @@ namespace Ygo.Engine.AI
             foreach (var c in paid)
             {
                 if (c.Controller != me || (c.Location & (Location.MZone | Location.SZone)) == 0) return null;
-                if (_cards.Get(c.Code) is not CardInfo info || GainsFromGoing.IsMatch(info.Text)) return null;
+                if (_cards.Get(c.Code) is not CardInfo info || !several && GainsFromGoing.IsMatch(info.Text)) return null;
             }
-            int atk = attacker.Attack, lp = Board.Players[opp].LifePoints, price = paid.Sum(c => Value(c, me));
+            int Price(CardRef c) => several && GainsFromGoing.IsMatch(_cards.Get(c.Code)!.Text) ? Math.Max(0, Value(c, me) - GainFromGoingValue) : Value(c, me);
+            int atk = attacker.Attack, lp = Board.Players[opp].LifePoints, price = paid.Sum(Price);
             string what = string.Join(" and ", paid.Select(c => Name(c.Code))) + $", worth {price}";
             bool Paid(uint seq) => paid.Any(c => (c.Location & Location.MZone) != 0 && c.Sequence == seq);
             var target = _attackTarget is var (tc, ts) ? Live(new CardRef(0, (byte)tc, Location.MZone, ts)) : null;
@@ -1332,9 +1449,19 @@ namespace Ygo.Engine.AI
             int damage = !target.IsDefense ? atk - target.Attack : 0;
             if (damage >= lp) return null;
             double kill = AttackBenefit(atk, target, MonsterValue(attacker, me, me), me, _attackTarget!.Value.sequence, attacker);
+            if (several && kill > 0 && OpensTheWay(me) && !SurvivesBattle(target, me))
+            {
+                int follow = _lastMenuAttackers.Where(seq => seq != attackerSeq && !Paid(seq)).Sum(seq => AttackLeft(me, seq));
+                if (damage + follow >= lp) return null;
+                kill += follow;
+            }
             if (price <= kill) return null;
             return $"{what}, for an attack on {Name(target.Code)} worth {kill:0}";
         }
+
+        /// <summary>Battle doesn't destroy it, as far as its text says (see AttackBenefitCore).</summary>
+        private bool SurvivesBattle(FieldCard target, int me) =>
+            _cards.Get(target.Code) is CardInfo info && (info.Text.Contains("cannot be destroyed by battle") || AlwaysSurvivesBattle.IsMatch(info.Text));
 
         /// <summary>
         /// A card that does something when it goes as a cost: "if this card is sent to the GY", "... sent from your Monster Zone to

@@ -906,7 +906,9 @@ namespace YgoCampaign.Game
         /// </summary>
         private string PadLegend()
         {
-            string context = CheckingField ? "check" : PadTrapped() ? (Dialogs.TabCount > 1 && PadModal() == Dialogs.Root ? "tabs" : "modal")
+            string context = CheckingField ? "check" : PadTrapped() ? (Dialogs.TabCount > 1 && PadModal() == Dialogs.Root ? "tabs"
+                    // The summon form (JAK-130): X confirms there, and B only closes a pending move.
+                    : FormPadModal != null && PadModal() == FormPadModal && DebugRevealMutant != "p:oldlegend" ? (_formMoving >= 0 ? "formmove" : "form") : "modal")
                 : PadNarrowed() ? "pick"
                 : !_humanMode ? "watch"
                 : Prompt.Current == null ? "wait" : "play";
@@ -923,6 +925,8 @@ namespace YgoCampaign.Game
             {
                 "check" => new[] { "D-pad  look", $"{L(PadAction.Back)}  back to the question", $"{L(PadAction.Reader)}  read", $"{page}  zones" },
                 "modal" => new[] { $"{L(PadAction.Select)}  choose", $"{L(PadAction.Back)}  back", "D-pad  move", $"{L(PadAction.Reader)}  read", $"{L(PadAction.RightClick)}  pin", $"hold {L(PadAction.CheckField)}  check field" },
+                "form" => new[] { $"{L(PadAction.Select)}  choose", $"{L(PadAction.RightClick)}  confirm", $"{L(PadAction.Back)}  back", "D-pad  move", $"{L(PadAction.Extra)}  read", $"hold {L(PadAction.CheckField)}  check field" },
+                "formmove" => new[] { $"{L(PadAction.Select)}  choose", $"{L(PadAction.RightClick)}  confirm", $"{L(PadAction.Back)}  cancel move", "D-pad  move", $"{L(PadAction.Extra)}  read", $"hold {L(PadAction.CheckField)}  check field" },
                 "tabs" => new[] { $"{L(PadAction.Select)}  choose", $"{L(PadAction.Back)}  back", $"{page}  effects", $"{L(PadAction.Reader)}  read", $"hold {L(PadAction.CheckField)}  check field" },
                 "pick" => new[] { $"{L(PadAction.Select)}  pick", $"{L(PadAction.Back)}  cancel / finish", "D-pad  move", $"{L(PadAction.Reader)}  read", $"{L(PadAction.RightClick)}  pin", $"hold {L(PadAction.CheckField)}  check field" },
                 "watch" => new[] { $"{L(PadAction.Select)}  choose", $"{page}  zones", $"{L(PadAction.Pause)}  pause", $"{L(PadAction.Reader)}  read", $"{L(PadAction.RightClick)}  pin", $"{L(PadAction.Back)}  back" },

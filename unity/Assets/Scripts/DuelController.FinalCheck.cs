@@ -323,8 +323,8 @@ namespace YgoCampaign.Game
             yield return new WaitForSecondsRealtime(0.6f);
             yield return Shot("guests-six");
             var boxes = _scenes.GuestRowBoxes;
-            Report($"the guests screen has {boxes.Count} rows of {_campaign.Guests.All.Count}, the last ending at {(boxes.Count > 0 ? boxes[boxes.Count - 1].bottom : 0)} (Back at {CampaignScenes.GuestsBackTop}), none overlapping; Ilse is open with Duel:ilse and no Tag:ilse",
-                boxes.Count == 6 && boxes.Count == _campaign.Guests.All.Count && boxes.All(b => b.bottom <= CampaignScenes.GuestsBackTop && b.top >= 120)
+            Report($"the guests screen has {boxes.Count} rows of {_campaign.Guests.Listed(_campaign.Circuits, profile).Count}, the last ending at {(boxes.Count > 0 ? boxes[boxes.Count - 1].bottom : 0)} (Back at {CampaignScenes.GuestsBackTop}), none overlapping; Ilse is open with Duel:ilse and no Tag:ilse",
+                boxes.Count == 6 && boxes.Count == _campaign.Guests.Listed(_campaign.Circuits, profile).Count && boxes.All(b => b.bottom <= CampaignScenes.GuestsBackTop && b.top >= 120)
                 && boxes.Zip(boxes.Skip(1), (a, b) => a.bottom <= b.top).All(x => x) && GuestList.IsUnlocked(ilse, _campaign.Circuits, profile)
                 && _scenes.Buttons.ContainsKey("Duel:ilse") && !_scenes.Buttons.ContainsKey("Tag:ilse") && _scenes.Buttons.ContainsKey("Scout:ilse"));
             var row = _scenes.LastGuestRows.FirstOrDefault(r => r.Id == "ilse");

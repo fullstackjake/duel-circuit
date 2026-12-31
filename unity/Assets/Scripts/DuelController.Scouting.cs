@@ -25,13 +25,18 @@ namespace YgoCampaign.Game
         private List<CampaignScenes.Scout> Scouts(params (string who, string deck)[] them) =>
             ScoutsFor(them.Select(t => (t.who, t.deck, "")).ToArray());
 
-        /// <summary>The same, with the character playing each deck (a report written for one character reaches only them).</summary>
+        /// <summary>
+        /// The same, with the character playing each deck (a report written for one character reaches only them). Each report
+        /// carries whose it is (<see cref="CampaignScenes.Scout.Id"/>): the character given, else the duelist of that name; an
+        /// alley regular's handle is nobody's. An id found by name never picks the report.
+        /// </summary>
         private List<CampaignScenes.Scout> ScoutsFor(params (string who, string deck, string character)[] them) =>
             them.Select(t =>
             {
                 var r = _campaign.Scout(t.deck, t.character);
                 return new CampaignScenes.Scout
                 {
+                    Id = t.character.Length > 0 ? t.character : _roster.FirstOrDefault(p => p.Name == t.who)?.Id ?? "",
                     Who = t.who, Deck = DeckTitle(t.deck), Plan = r.Plan, Keys = r.Keys, Counters = r.Counters,
                     Build = r.Build.Select(b => _campaign.Owned(b) is int n && n > 0 ? $"{b} (you have {n})" : $"{b} (none yet)").ToList(),
                     Turn = r.Turn == "first" ? $"go first. {Sentence(r.TurnWhy)}" : r.Turn == "second" ? $"go second. {Sentence(r.TurnWhy)}" : "",

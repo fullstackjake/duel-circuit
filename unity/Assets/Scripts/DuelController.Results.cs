@@ -26,7 +26,8 @@ namespace YgoCampaign.Game
 
         /// <summary>
         /// A finished duel's results, after the board for a moment: <paramref name="events"/> (its scenes, grant events
-        /// included) are queued now; after 2 s <paramref name="show"/> gets the queue (these and any a skipped screen left),
+        /// included) are queued now; after 2 s <paramref name="show"/> gets the queue (these and any a skipped screen left, but on
+        /// the Road and in the Capsule not a find's whose card still waits: <see cref="CampaignState.TakeResultStory"/>),
         /// unless another duel started or a screen opened over the board, in which case they stay queued.
         /// </summary>
         private void ShowResultsSoon(List<string> events, IReadOnlyList<Grant> grants, Action<List<CampaignState.QueuedStory>> show,
@@ -34,6 +35,7 @@ namespace YgoCampaign.Game
         {
             // The Album's stamp row is a results line only: never a story batch, never in the saved queue.
             _campaign.QueueAlleyStory(events, fill ?? NoFill, CampaignState.WithoutStampRow(grants), partner);
+            bool showsCards = _roadDuel == null && _capsuleDuel == null; // (their result panels show no unlock cards)
             float announcedAt = Time.unscaledTime;
             StartCoroutine(After(_duelSerial));
             System.Collections.IEnumerator After(int serial)
@@ -42,7 +44,7 @@ namespace YgoCampaign.Game
                 // Then the final blow's hold, plus 0.3 s, never past 4.6 s from the end (JAK-98 3.6).
                 while (ResultsDueIn(announcedAt) > 0) yield return null;
                 if (!ResultsDue(serial)) yield break;
-                show(_campaign.TakeQueuedStory());
+                show(_campaign.TakeResultStory(showsCards));
             }
         }
 

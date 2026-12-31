@@ -54,6 +54,8 @@ namespace YgoCampaign.Game
             _menu.HasScorebook = () => _campaign.Profile != null;
             _view.ConcedeNote = ConcedeNoteNow;
             _editor.SaveNote = SaveNoteFor;
+            // Did the Homework: every Scout button ends in the one panel, which says whose reports it showed.
+            _scenes.ScoutShown = ids => { if (!CampaignState.SecretsMutant("scouted")) _campaign.NoteScouted(ids); };
         }
 
         /// <summary>A secret this save can still find (false with no save, or without its entry in the data).</summary>
@@ -89,7 +91,8 @@ namespace YgoCampaign.Game
         /// The Career's facts for the duel that just ended (8.4): its mode, how it ended (the runner's end reason; a duel left
         /// mid-way passes <paramref name="end"/>), the winner, who sat across (and your partner), your deck as played (its name
         /// and main deck in base codes) and whether it was a loaner, lent or rental deck; for the secrets, whether it was a
-        /// circuit's last match, their main deck (a tag duel: the lead's) and whether you chose to go second. <paramref name="reward"/> is the
+        /// circuit's last match, their main deck (a tag duel: the lead's), whether you chose to go second,
+        /// your Extra Deck and whether you opened a report on them today (a tag duel: on either of them). <paramref name="reward"/> is the
         /// recorded result (null for the Road and a settled stake).
         /// </summary>
         private CareerDuelContext CareerContext(CareerMode mode, DuelReward? reward, string opponent, bool loaner, string partner = "",
@@ -98,6 +101,8 @@ namespace YgoCampaign.Game
             var name = deck ?? (_tag != null ? _tag.Decks.ElementAtOrDefault(0) ?? "" : _pickDeck[0]);
             if (Loaners.IsLoaner(name)) name = $"{DeckTitle(Loaners.RecipeOf(name))} (loaner)";
             List<uint> Main(int side) => _recording?.Decks.ElementAtOrDefault(side)?.Main.Select(c => Banlist.BaseCode(c, _cardPack!)).ToList() ?? new List<uint>();
+            var extra = CampaignState.SecretsMutant("extradeck") ? null : _recording?.Decks.ElementAtOrDefault(0)?.Extra;
+            bool Scouted(string id) => id.Length > 0 && _campaign.Profile is Profile p && Secrets.ScoutedToday(p, id, _campaign.Calendar);
             int winner = end == DuelEnd.Left ? 1 : _board.Winner > 1 ? 2 : _board.Winner;
             return new CareerDuelContext
             {
@@ -109,6 +114,8 @@ namespace YgoCampaign.Game
                        && !CampaignState.SecretsMutant("bossflag"),
                 TheirMain = CampaignState.SecretsMutant("theirmain") ? new List<uint>() : Main(1),
                 ChoseSecond = _duelChoseSecond,
+                ExtraDeck = extra?.Select(c => Banlist.BaseCode(c, _cardPack!)).ToList() ?? new List<uint>(),
+                Scouted = Scouted(opponent) || (_tag != null && _partners.Length > 1 && Scouted(_partners[1].Id)),
             };
         }
 

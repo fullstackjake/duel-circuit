@@ -391,14 +391,26 @@ namespace YgoCampaign.Game
             PadOpened(); // the frame starts on the focused card (DeckEditor.Pad)
         }
 
-        /// <summary>The pad's legend for the editor (on open, and again when the Album opened over it closes).</summary>
-        private static void PadLegend()
+        /// <summary>
+        /// The pad's legend for the editor (on open, and again when the Album opened over it closes). A capsule deck has no Side Deck
+        /// and no favorites, so X and Y aren't offered there (JAK-123).
+        /// </summary>
+        private void PadLegend()
         {
 #if ENABLE_INPUT_SYSTEM
             // (Kept as the Cursor style's line: the Highlight style's own shows while it covers the editor, DeckEditor.Pad.)
-            _cursorLegend = "A  look  ·  A again  add / remove  ·  X  to / from Side  ·  Y  favorite  ·  hold A  drag  ·  B  back  ·  LB / RB  page  ·  "
+            _cursorLegend = "A  look  ·  A again  add / remove  ·  " + (InCapsule && !CapsuleMutant("ed:legend") ? "" : "X  to / from Side  ·  Y  favorite  ·  ")
+                            + "hold A  drag  ·  B  back  ·  LB / RB  page  ·  "
                             + $"{ControllerBindings.Label(PadAction.Terms)}  more filters  ·  D-pad  jump";
             ControllerSupport.Legend = _cursorLegend;
+#endif
+        }
+
+        /// <summary>The editor closes: its hint line goes with it.</summary>
+        private static void DropPadLegend()
+        {
+#if ENABLE_INPUT_SYSTEM
+            if (!CapsuleMutant("ed:line")) ControllerSupport.Legend = null;
 #endif
         }
 
@@ -671,14 +683,12 @@ namespace YgoCampaign.Game
                 _buying = false;
                 ClearFeedback();
                 _dragging = false;
-#if ENABLE_INPUT_SYSTEM
-                ControllerSupport.Legend = null;
-#endif
                 if (_tester.Running) _tester.Cancel();
             }
             finally
             {
                 _root.gameObject.SetActive(false);
+                DropPadLegend(); // (here, so a throw above never leaves the line on the next screen; before the callbacks, which may set theirs)
                 // A capsule session ends here, even after a throw above: the collection and mode go back, then its own callback runs
                 // (not Closed, the campaign's and the menu's way back).
                 if (capsule == null) Closed?.Invoke();
@@ -1155,7 +1165,8 @@ namespace YgoCampaign.Game
         {
             var T = UiTheme.Current;
             var lines = new List<string>();
-            if (_archetypes.Main(_deck, _cards) is { } arch)
+            // (Not in a capsule: its key cards come from today's decks, which the box can't hold. JAK-123.)
+            if ((!InCapsule || CapsuleMutant("ed:hint")) && _archetypes.Main(_deck, _cards) is { } arch)
             {
                 _references ??= _library.Names.Where(n => !_library.IsOwn(n)).Select(_library.Load).ToList();
                 var keys = DeckAnalysis.KeyCards(arch.code, _references, _cards);
@@ -1364,7 +1375,8 @@ namespace YgoCampaign.Game
         private Zone ZoneAt(Vector2 screen)
         {
             foreach (var (zone, rect, _) in _zones)
-                if (RectTransformUtility.RectangleContainsScreenPoint(rect, screen, null)) return zone;
+                // (A capsule's Side zone is off, with the charts in its place: a card dropped there goes nowhere.)
+                if ((rect.gameObject.activeSelf || CapsuleMutant("ed:sidezone")) && RectTransformUtility.RectangleContainsScreenPoint(rect, screen, null)) return zone;
             return Zone.None;
         }
 
@@ -1483,7 +1495,7 @@ namespace YgoCampaign.Game
             // A capsule deck: no Side Deck, and the pile's copies only (DeckEditor.Capsule), said in the pile's words.
             if (InCapsule)
             {
-                if (side) { SetCardStatus("No Side Deck in a capsule: the deck is Main and Extra only."); Refuse("No Side Deck in a capsule.", section, tile); return; }
+                if (side) { SetCardStatus("No Side Deck in a capsule: the deck is Main and Extra only."); Refuse("No Side Deck in a capsule.", CapsuleRefusalAt(DeckRules.HomeSection(info)), tile); return; }
                 int inPile = OwnedCards?.Count(key) ?? 0;
                 if (inPile == 0 || (copies >= inPile && copies < 3))
                 {
@@ -1558,7 +1570,7 @@ namespace YgoCampaign.Game
             if (InCapsule && to == DeckSection.Side)
             {
                 SetCardStatus("No Side Deck in a capsule: the deck is Main and Extra only.");
-                Refuse("No Side Deck in a capsule.", to, DeckTile(from, index));
+                Refuse("No Side Deck in a capsule.", CapsuleRefusalAt(from), DeckTile(from, index));
                 return;
             }
             int max = MaxOf(to);
@@ -2962,13 +2974,16 @@ namespace YgoCampaign.Game
 
         /// <summary>The campaign: whether you've met a duelist (beaten or faced, by id), for the bot Picker's MET group; null: nobody.</summary>
         public Func<string, bool>? MetDuelist;
-        /// <summary>Whether the bot Picker may offer a character, by id (CampaignState.MayShow); null: everyone. Stub (R3): not read yet.</summary>
+        /// <summary>Whether the bot Picker may offer a character, by id (CampaignState.MayShow); null: everyone.</summary>
         public Func<string, bool>? MayShow;
 
-        /// <summary>What the bot test's Pickers show: the whole roster (as the arrows stepped), the decks' titles, stars and ban lists.</summary>
+        private bool OffersBot(int index) => MayShow?.Invoke(_roster[index].Id) ?? true;
+
+        /// <summary>What the bot test's Pickers show: everyone who may be named (<see cref="MayShow"/>), the decks' titles, stars and ban lists.</summary>
         private DuelistPickerData OpponentPickerData() => new DuelistPickerData
         {
-            Roster = _roster, Offered = _ => true, Met = id => MetDuelist?.Invoke(id) == true, DeckTitle = DeckTitle,
+            Roster = _roster, Offered = OffersBot, Met = id => MetDuelist?.Invoke(id) == true, DeckTitle = DeckTitle,
+            Named = id => CampaignState.SecretsMutant("ownereditor") || (MayShow?.Invoke(id) ?? true),
             Stars = d => DeckRatings != null ? DeckStrength.StarsFor(DeckRatings, d) : 0,
             BanlistOf = d => _library.Contains(d) ? _library.Load(d).Note("banlist") : "",
         };
@@ -3008,6 +3023,9 @@ namespace YgoCampaign.Game
         private void ShowOpponent()
         {
             var decks = OpponentDecks;
+            // The bot shown may not be one this save can name (the first by id, or one picked on another save): the first who is.
+            if (_roster.Count > 0 && !OffersBot(_opponentIndex))
+                _opponentIndex = Enumerable.Range(0, _roster.Count).Where(OffersBot).DefaultIfEmpty(0).First();
             _opponentDeckIndex = Mathf.Clamp(_opponentDeckIndex, 0, Math.Max(0, decks.Count - 1));
             Ui.Plain(_opponentLabel, _roster.Count == 0 ? "Balanced bot" : $"{_roster[_opponentIndex].Name}");
             Ui.Plain(_opponentDeckLabel, decks.Count == 0 ? "(no decks)" : $"with {DeckTitle(decks[_opponentDeckIndex])}");

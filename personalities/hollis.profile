@@ -6,7 +6,7 @@ caution: 0.85
 patience: 0.9
 spending: 0.3
 skill: 1.0
-decks: stall-burn, modern
+decks: stall-burn, modern, machine-re-volt
 intro: Take your time. I certainly will.
 win: Class dismissed. Do read the chapter before next time.
 lose: A well-earned result. I shall be revising the syllabus.

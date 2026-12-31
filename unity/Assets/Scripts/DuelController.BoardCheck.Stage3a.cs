@@ -34,17 +34,26 @@ namespace YgoCampaign.Game
         {
             // Every row each mutant failed in the fix-round runs (S3-0b is C's Stage3c row, which also sees these two).
             ("cleartable", "S3-1a, S3-7a, S3-0b"), ("losecustom", "S3-1a, S3-1b, S3-1d, S3-0b"), ("oldclear", "S3-1c, S3-1d, S3-7b, S3-7c, S3-8"),
-            ("norows", "S3-1d"), ("picturechooser", "S3-7a"), ("deadpad", "S3-7b"), ("everyduel", "S3-7c, S3-8, S3-9"),
+            ("norows", "S3-1d"), ("picturechooser", "S3-7a"), ("deadpad", "S3-7b, S3-7d, S3-7e, S3-7g"), ("everyduel", "S3-7c, S3-8, S3-9"),
             ("gentlefast", "S3-9"),
             // The fix round: Start and View reach the duel under the chooser; old ▶ tabs read as Classic.
             ("pausethrough", "S3-7b"), ("tabsclassic", "S3-1c, S3-7b, S3-8"),
             // Owner decision 2026-12-20: a dismissal picks Classic as before (old ▶ tabs lost).
             ("dismissclassic", "S3-7b, S3-8"),
+            // The leftovers (JAK-141, JAK-143): the chooser's look and guards, `-boarddisplay`'s values, and your own duel's holds.
+            ("looseparse", "S3-1e"), ("smallhint", "S3-7a"), ("boardmarker", "S3-7d, S3-7g"), ("blueclear", "S3-7d"), ("chooserstrip", "S3-7d"),
+            ("deadesc", "S3-7b, S3-7e"), ("escthrough", "S3-7e"), ("clickthrough", "S3-7e"), ("humanhold", "S3-9"),
+            // The review's round: the chooser's own frame, a hidden pointer's hover, and the A that picks.
+            ("noframe", "S3-7d, S3-7f"), ("hiddenhover", "S3-7d"), ("padclick", "S3-7g"),
         };
 
         /// <summary>`-boardmutant gentlefast`: a hit's hold cut by half when Gentle hits are on (what S3-9 must catch). Called after each Fx.Play.</summary>
         private void Stage3aAfterPlay(List<DuelEvent> events)
         {
+            // `-boardmutant humanhold`: in a duel of your own, Large labels hold each batch 0.1 s longer (only S3-9's second pass sees it).
+            if (BoardView.DebugStage1Mutant == "humanhold" && _human != null && BoardDisplay.LargeLabels && Stage3aBatchLength() > 0
+                && typeof(BoardFx).GetField("_busyUntil", BindingFlags.NonPublic | BindingFlags.Instance) is FieldInfo hold && hold.GetValue(_view.Fx) is float held)
+                hold.SetValue(_view.Fx, held + 0.1f);
             bool hit = false;
             for (int i = 0; i < events.Count && !hit; i++) hit = events[i].Kind == DuelEventKind.Damage;
             if (!hit) return;
@@ -529,6 +538,38 @@ namespace YgoCampaign.Game
             }
 #endif
 
+            // ==== S3-1e: `-boarddisplay`'s values: the valid forms read as written, anything else is refused with one line =====
+            {
+                var notes = new List<string>();
+                bool ok = true;
+                var refusals = new List<string>();
+                void Hear(string line, string stack, LogType type) { if (line.StartsWith("board display: ") && line.Contains("is not a Board display value")) refusals.Add(line); }
+                Application.logMessageReceived += Hear;
+                try
+                {
+                    foreach (var (value, want) in new[]
+                             {
+                                 ("classic", "------"), ("clear", BoardDisplay.Switches.Clear.ToString()), ("custom", "------"), ("custom:s", "s-----"), ("custom:slahcg", "slahcg"),
+                                 ("custom:gch", "---hcg"), (" Clear ", BoardDisplay.Switches.Clear.ToString()), ("CUSTOM:SL", "sl----"),
+                             })
+                    {
+                        var got = BoardDisplay.Parse(value)?.ToString() ?? "refused";
+                        if (got != want) { ok = false; notes.Add($"\"{value}\" reads {got} (want {want})"); }
+                    }
+                    if (refusals.Count > 0) { ok = false; notes.Add($"a good value logged a refusal: {refusals[0]}"); }
+                    foreach (var value in new[] { "", "clearer", "customsalad", "custom:classic", "custom:", "custom:ss", "custom:sx", "custom: s", "custom s", "slahcg", "2" })
+                    {
+                        refusals.Clear();
+                        var got = BoardDisplay.Parse(value)?.ToString() ?? "refused";
+                        bool named = refusals.Count == 1 && refusals[0].Contains($"\"{value}\"") && refusals[0].Contains(BoardDisplay.ValidForms);
+                        if (got != "refused" || !named) { ok = false; notes.Add($"\"{value}\": {got}, {refusals.Count} refusal lines"); }
+                    }
+                }
+                finally { Application.logMessageReceived -= Hear; }
+                Report("S3-1e -boarddisplay: 8 good values read as written, 11 bad ones refused, each with one line naming it and the valid forms"
+                       + (notes.Count > 0 ? $": {string.Join("; ", notes)}" : ""), ok);
+            }
+
             // ==== S3-7a: the chooser's layout at the three sizes; plain faces with pictures installed =====================
             {
                 // Flat-colour pictures of the check's own for the little boards' cards, so "pictures installed" is true for
@@ -573,6 +614,8 @@ namespace YgoCampaign.Game
                             problems.Add($"{n}'s button {F(button)} in {F(card)}");
                     }
                     if (L.title != BoardChooser.Title) problems.Add($"title \"{L.title}\"");
+                    var (hintSize, hintPx) = chooser.DebugPromptsSize;
+                    if (hintSize != UiTheme.Size(TextRole.Body) || hintPx < 10) problems.Add($"the hint line at {hintSize}, {hintPx:0.0} px (want Body's {UiTheme.Size(TextRole.Body)}, 10 px or more)");
                     if (L.customLine != BoardChooser.CustomLine) problems.Add($"Custom line \"{L.customLine}\"");
                     var panel = BoardChooser.ScreenRect(chooser.DebugPanel);
                     var screen = new Rect(0, 0, Screen.width, Screen.height);
@@ -713,6 +756,268 @@ namespace YgoCampaign.Game
                 }
                 FxSettings.ReducedMotionOverride = false;
                 Report($"S3-7b the chooser by mouse, keys and pad: {string.Join("; ", notes)}", ok);
+            }
+
+            // The chooser's own frame: on the screen and 10 units round the focused option ("" when it is).
+            string FrameProblem(BoardChooser c, int option)
+            {
+                float k = Mathf.Min(Screen.width / 1920f, Screen.height / 1080f);
+                var frame = BoardChooser.ScreenRect(c.DebugFocusFrame);
+                var card = option == 1 ? c.DebugLayout!.Value.clear : c.DebugLayout!.Value.classic;
+                bool round = Mathf.Abs(frame.xMin - (card.xMin - 10 * k)) <= 1.5f && Mathf.Abs(frame.yMax - (card.yMax + 10 * k)) <= 1.5f
+                             && Mathf.Abs(frame.width - (card.width + 20 * k)) <= 2 && Mathf.Abs(frame.height - (card.height + 20 * k)) <= 2;
+                return (c.DebugFrameShown ? "" : "frame NOT shown") + (round ? "" : $" frame {F(frame)} NOT round {F(card)}");
+            }
+            IEnumerator Stick(Vector2 tilt, int frames)
+            {
+                pad.MakeCurrent();
+                InputSystem.QueueStateEvent(pad, new GamepadState { leftStick = tilt });
+                yield return Frames(frames);
+                InputSystem.QueueStateEvent(pad, new GamepadState());
+                yield return Frames(3);
+            }
+
+            // ==== S3-7d: one highlight, one diamond, one hint line: the options look the same at rest, and the board's pad marks
+            // (the pointer's diamond, the frame and its marker) and the hint strip are away while it is open, back after =========
+            {
+                var notes = new List<string>();
+                var problems = new List<string>();
+                FxSettings.ReducedMotionOverride = false; // (the entrance's first, see-through frames count too)
+                foreach (var (w, h) in sizes)
+                    foreach (var style in new[] { PadStyle.Cursor, PadStyle.Highlight })
+                    {
+                        yield return Resize(w, h);
+                        Fresh();
+                        BoardDisplay.Override = null;
+                        PadSettings.Style = style;
+                        PadFocus.DebugReset();
+                        yield return Frames(3);
+                        string where = $"{w}x{h} {style}";
+                        var probe = BoardChooser.Open(_view.PadRoot!, _ => { });
+                        yield return Wait(0.3f);
+                        var useClear = probe.DebugLayout!.Value.clearButton.center;
+                        probe.Close();
+                        yield return Frames(3);
+                        // The two options as drawn now, hover and all.
+                        string Alike(BoardChooser c)
+                        {
+                            var (a, b) = (c.DebugOptionLook(0), c.DebugOptionLook(1));
+                            return a == b ? "" : $"the options differ (card {(a.card == b.card ? "same" : "DIFFERENT")}, button {(a.button == b.button ? "same" : "DIFFERENT")}, words {(a.words == b.words ? "same" : "DIFFERENT")})";
+                        }
+                        // What is drawn of the board's own pad marks now ("" none).
+                        string Marks() => string.Join(", ", new[]
+                        {
+                            ControllerSupport.DebugCursorShown ? "pointer" : "", PadFocus.DebugFrameRect != null ? "frame" : "",
+                            PadFocus.DebugMarkerCenter != null ? "marker" : "", ControllerSupport.DebugLegendShown ? "strip" : "",
+                        }.Where(m => m.Length > 0));
+                        // The pad in use on the board first: its marks and its strip show.
+                        yield return Pad(GamepadButton.DpadDown);
+                        yield return Pad(GamepadButton.DpadRight);
+                        yield return new WaitForEndOfFrame();
+                        string before = Marks();
+                        // The Cursor style's pointer rests where "Use Clear" will be: hidden, it must not light it or take the focus.
+                        if (style == PadStyle.Cursor)
+                        {
+                            ControllerSupport.Instance!.DebugMoveTo(useClear);
+                            yield return Frames(3);
+                        }
+                        string wantBefore = style == PadStyle.Cursor ? "pointer, strip" : "frame, marker, strip";
+                        if (before != wantBefore) problems.Add($"{where}: on the board \"{before}\" (want \"{wantBefore}\": the row can't see them go)");
+                        var chooser = BoardChooser.Open(_view.PadRoot!, _ => { });
+                        var seen = new List<string>();
+                        for (int f = 0; f < 20; f++)
+                        {
+                            yield return new WaitForEndOfFrame();
+                            if (Marks() is { Length: > 0 } marks) seen.Add($"frame {f}: {marks}");
+                            if (chooser.Focus != 0) { problems.Add($"{where}: the focus jumped to Clear on frame {f}"); break; }
+                        }
+                        yield return Wait(0.3f); // (past the entrance)
+                        yield return new WaitForEndOfFrame();
+                        // Open, then D-pad right, then left: the frame shown round the focused option, the options alike.
+                        void Look(string when, int option)
+                        {
+                            var wrong = new[] { chooser.Focus == option ? "" : $"focus {chooser.Focus} (want {option})", FrameProblem(chooser, option), Alike(chooser), Marks() is { Length: > 0 } m ? $"over the chooser \"{m}\"" : "" };
+                            if (wrong.Any(x => x.Length > 0)) problems.Add($"{where}, {when}: {string.Join(", ", wrong.Where(x => x.Length > 0))}");
+                        }
+                        Look("open", 0);
+                        if (seen.Count > 0) problems.Add($"{where}: over the chooser on {seen.Count} of 20 frames ({seen[0]})");
+                        yield return Pad(GamepadButton.DpadRight);
+                        yield return new WaitForEndOfFrame();
+                        Look("after D-pad right", 1);
+                        yield return Shot($"s3-chooser-pad-{style}-{w}x{h}");
+                        yield return Pad(GamepadButton.DpadLeft);
+                        yield return new WaitForEndOfFrame();
+                        Look("after D-pad left", 0);
+                        if (style == PadStyle.Cursor)
+                        {
+                            // The stick brings the pointer back: what it is over lights up and takes the focus, as a mouse does.
+                            yield return Stick(new Vector2(0.3f, 0), 6);
+                            yield return new WaitForEndOfFrame();
+                            bool back = ControllerSupport.DebugCursorShown && chooser.Focus == 1 && Alike(chooser).Length > 0;
+                            if (!back) problems.Add($"{where}, after the stick: pointer {(ControllerSupport.DebugCursorShown ? "shown" : "NOT shown")}, focus {chooser.Focus} (want 1), \"Use Clear\" {(Alike(chooser).Length > 0 ? "lit" : "NOT lit")}");
+                        }
+                        yield return Pad(Bound(PadAction.Back));
+                        yield return Frames(3);
+                        yield return new WaitForEndOfFrame();
+                        string after = Marks();
+                        if (BoardChooser.IsOpen || after != before) problems.Add($"{where}: after B {(BoardChooser.IsOpen ? "still open, " : "")}\"{after}\" (want \"{before}\")");
+                        notes.Add($"{where}: \"{before}\", then {(seen.Count == 0 ? "none" : "STILL THERE")}, then \"{after}\"");
+                        if (BoardChooser.Current is BoardChooser left) left.Close();
+                    }
+                PadSettings.Style = PadStyle.Cursor;
+                Report($"S3-7d the chooser has one highlight, one diamond and one hint line; the board's pad marks and strip: {string.Join("; ", notes)}"
+                       + (problems.Count > 0 ? $": {problems.Count} problems: {string.Join("; ", problems.Take(8))}" : ""), problems.Count == 0);
+            }
+
+            // ==== S3-7g: A picks and is never a click: not in the chooser, not on the board card under it, then or after ==========
+            {
+                var notes = new List<string>();
+                bool ok = true;
+                FxSettings.ReducedMotionOverride = true;
+                yield return Resize(1920, 1080);
+                var pendingSet = _view.Prompt.Current;
+                var staged = StageBoard(6, 0, Ygo.Engine.Phase.Main1, 8000, 8000);
+                if (BoardChooser.MiniCards().attack is { } info)
+                    staged.Players[0].Monsters[1] = new FieldCard { Code = info.Code, Position = 0x1, Type = info.Type, Level = info.Level & 0xff, Attack = info.Attack, Defense = info.Defense, IsPublic = true };
+                foreach (var (how, style, stick) in new[] { ("Cursor", PadStyle.Cursor, false), ("Cursor, the pointer brought back", PadStyle.Cursor, true), ("Highlight", PadStyle.Highlight, false) })
+                {
+                    Fresh();
+                    BoardDisplay.Override = null;
+                    PadSettings.Style = style;
+                    PadFocus.DebugReset();
+                    _view.Render(staged);
+                    _view.ShowChoices(new ChoiceSet { Title = "", Prompt = new IdlePrompt() }, false);
+                    yield return Pad(GamepadButton.DpadDown); // (the pad is in use)
+                    // The pointer (the Highlight style's rests on its frame) over your monster.
+                    IEnumerator OverCard()
+                    {
+                        if (style != PadStyle.Cursor) yield break;
+                        ControllerSupport.Instance!.DebugMoveTo(Centre((RectTransform)_view.ViewAt(0, Location.MZone, 1)!));
+                        yield return Frames(3);
+                    }
+                    yield return OverCard();
+                    bool over = style == PadStyle.Cursor ? CardView.PointerCard != null : PadFocus.DebugFrameRect != null;
+                    int calls = 0, clicks0 = CardView.DebugClicks, presses = 0;
+                    var got = (BoardMode)(-1);
+                    BoardChooser.Open(_view.PadRoot!, m => { calls++; got = m; });
+                    yield return Frames(3);
+                    yield return Pad(GamepadButton.DpadRight);
+                    if (stick) yield return Stick(new Vector2(0.3f, 0), 4);
+                    bool pointer = ControllerSupport.DebugCursorShown;
+                    var focus = BoardChooser.Current != null && BoardChooser.Current.Focus == 0 ? BoardMode.Classic : BoardMode.Clear;
+                    // A down for 4 frames, then 10 more after it is let go.
+                    pad.MakeCurrent();
+                    InputSystem.QueueStateEvent(pad, new GamepadState().WithButton(Bound(PadAction.Select)));
+                    for (int f = 0; f < 14; f++)
+                    {
+                        if (f == 4) InputSystem.QueueStateEvent(pad, new GamepadState());
+                        yield return null;
+                        if (ControllerSupport.VirtualMouse?.leftButton.isPressed == true) presses++;
+                    }
+                    int clicks = CardView.DebugClicks - clicks0;
+                    bool closed = !BoardChooser.IsOpen && calls == 1;
+                    if (BoardChooser.Current is BoardChooser left) left.Close();
+                    yield return Frames(3);
+                    // The same A on the same card without the chooser is a click (so one would have been seen).
+                    int control0 = CardView.DebugClicks;
+                    if (style == PadStyle.Cursor)
+                    {
+                        yield return OverCard();
+                        yield return Pad(Bound(PadAction.Select));
+                        yield return Frames(2);
+                    }
+                    int control = CardView.DebugClicks - control0;
+                    bool good = over && closed && got == focus && (stick || got == BoardMode.Clear) && pointer == stick && clicks == 0 && presses == 0 && (style != PadStyle.Cursor || control == 1);
+                    notes.Add($"{how}: {(closed ? $"picked {got}" : $"NOT picked (done {calls}x)")}, {clicks} clicks on the board, the pointer's button down on {presses} frames"
+                              + (style == PadStyle.Cursor ? $"; the same A without the chooser: {control} click" : "")
+                              + (good ? "" : $" (WRONG: over a card {over}, pointer {(pointer ? "out" : "hidden")}, focus {focus})"));
+                    ok &= good;
+                    PadSettings.Style = PadStyle.Cursor;
+                }
+                FxSettings.ReducedMotionOverride = false;
+                _view.Render(_board);
+                _view.ShowChoices(pendingSet, false);
+                yield return Frames(2);
+                Report($"S3-7g pad A on Clear over a board card: {string.Join("; ", notes)}", ok);
+            }
+
+            // ==== S3-7e: Esc, pad B and a click outside close the chooser alone: a pile viewer and the log under it stay open =====
+            {
+                var notes = new List<string>();
+                bool ok = true;
+                FxSettings.ReducedMotionOverride = true;
+                yield return Resize(1920, 1080);
+                var pendingSet = _view.Prompt.Current;
+                bool log0 = _view.LogOpen;
+                var staged = StageBoard(6, 0, Ygo.Engine.Phase.Main1, 8000, 8000);
+                foreach (var info in new[] { BoardChooser.MiniCards().attack, BoardChooser.MiniCards().defense })
+                    if (info != null) staged.Players[0].Graveyard.Add(new FieldCard { Code = info.Code, Position = 0x1, Type = info.Type, Level = info.Level & 0xff, Attack = info.Attack, Defense = info.Defense, IsPublic = true });
+                foreach (var how in new[] { "Esc", "pad B", "a click outside" })
+                {
+                    Fresh();
+                    BoardDisplay.Override = null;
+                    _view.Render(staged);
+                    _view.ShowChoices(new ChoiceSet { Title = "", Prompt = new IdlePrompt() }, false);
+                    if (!_view.LogOpen) _view.ToggleLog();
+                    _view.DebugPileClick(0, Location.Grave);
+                    yield return Wait(0.6f); // (past the double-click time: a click on the viewer's dim would close it)
+                    bool up = _view.PileViewerOpen && _view.LogOpen;
+                    if (how == "pad B") { PadSettings.Style = PadStyle.Highlight; PadFocus.DebugReset(); yield return Frames(2); }
+                    int calls = 0;
+                    BoardChooser.Open(_view.PadRoot!, _ => calls++);
+                    yield return Frames(3);
+                    if (how == "Esc") yield return Key(UnityEngine.InputSystem.Key.Escape);
+                    else if (how == "pad B") yield return Pad(Bound(PadAction.Back));
+                    else yield return Click(new Vector2(Screen.width * 0.05f, Screen.height * 0.05f));
+                    yield return Frames(4);
+                    bool viewer = _view.PileViewerOpen, log = _view.LogOpen, closed = !BoardChooser.IsOpen && calls == 1;
+                    if (BoardChooser.Current is BoardChooser left) left.Close();
+                    yield return Frames(3);
+                    // The next Esc is the board's again: it closes the viewer (so the viewer could have been closed).
+                    yield return Key(UnityEngine.InputSystem.Key.Escape);
+                    bool then = !_view.PileViewerOpen;
+                    PadSettings.Style = PadStyle.Cursor;
+                    notes.Add($"{how}: chooser {(closed ? "closed" : $"NOT closed (done {calls}x)")}, viewer {(viewer ? "open" : "CLOSED")}, log {(log ? "open" : "CLOSED")}; the next Esc {(then ? "closes" : "does NOT close")} the viewer{(up ? "" : " (NOT both open before)")}");
+                    ok &= up && closed && viewer && log && then;
+                    _view.ClosePileViewer();
+                }
+                if (_view.LogOpen != log0) _view.ToggleLog();
+                _view.Render(_board);
+                _view.ShowChoices(pendingSet, false);
+                yield return Frames(2);
+                Report($"S3-7e the chooser's dismissals leave the board's overlays alone: {string.Join("; ", notes)}", ok);
+            }
+
+            // ==== S3-7f: the window resized with the chooser open: centred, inside the screen, the focus and its frame kept =======
+            {
+                var notes = new List<string>();
+                bool ok = true;
+                yield return Resize(1920, 1080);
+                Fresh();
+                var chooser = BoardChooser.Open(_view.PadRoot!, _ => { });
+                yield return Frames(3);
+                yield return Key(UnityEngine.InputSystem.Key.RightArrow);
+                foreach (var (w, h) in new[] { (1280, 720), (1280, 800), (1024, 768), (1920, 1080) })
+                {
+                    yield return Resize(w, h);
+                    yield return Frames(3);
+                    yield return new WaitForEndOfFrame();
+                    float k = Mathf.Min(Screen.width / 1920f, Screen.height / 1080f);
+                    var panel = BoardChooser.ScreenRect(chooser.DebugPanel);
+                    var frame = BoardChooser.ScreenRect(chooser.DebugFocusFrame);
+                    bool centred = Mathf.Abs(panel.center.x - Screen.width / 2f) <= 1 && Mathf.Abs(panel.center.y - Screen.height / 2f) <= 1 && Mathf.Abs(panel.width - 1240 * k) <= 1;
+                    bool inside = panel.xMin >= -0.5f && panel.yMin >= -0.5f && panel.xMax <= Screen.width + 0.5f && panel.yMax <= Screen.height + 0.5f;
+                    string wrong = FrameProblem(chooser, 1);
+                    bool framed = wrong.Length == 0;
+                    bool good = Screen.width == w && Screen.height == h && centred && inside && framed && chooser.Focus == 1 && BoardChooser.IsOpen;
+                    notes.Add($"{Screen.width}x{Screen.height}: panel {F(panel)}{(centred ? "" : " NOT centred")}{(inside ? "" : " OFF the screen")}, focus {chooser.Focus}, frame {F(frame)}{(framed ? " shown round it" : $" WRONG: {wrong}")}{(good ? "" : $" (want {w}x{h})")}");
+                    ok &= good;
+                    if (h != 1080) yield return Shot($"s3-chooser-resized-{w}x{h}");
+                }
+                chooser.Close();
+                FxSettings.ReducedMotionOverride = false;
+                yield return Frames(2);
+                Report($"S3-7f the window resized with the chooser open, Clear focused: {string.Join("; ", notes)}", ok);
             }
 #endif
 
@@ -904,7 +1209,7 @@ namespace YgoCampaign.Game
             // ==== S3-9: drawing only: one duel in Classic, Clear and Gentle plays the same, with the same holds =============
             // Two passes, each on one seed: two bots who don't plan ahead (TurnPlanner times itself, so a planner isn't
             // repeatable), in Classic, Clear and Gentle hits; then you at seat 0, answered by the check (AutoClick's rule:
-            // a seeded random pick per decision), against a bot, in Classic and Clear. The two bots are made by the check
+            // a seeded random pick per decision), against a bot, in the same three. The two bots are made by the check
             // (CheckNonPlanners: since JAK-186 no character is below full strength).
             {
                 var (a, b, restore) = CheckNonPlanners();
@@ -939,8 +1244,9 @@ namespace YgoCampaign.Game
                     float batches = 0;
                     var rng = new System.Random(seed);
                     object? answered = null;
-                    var deadline = Time.realtimeSinceStartup + 150;
-                    while (Time.realtimeSinceStartup < deadline && _board.Turn < toTurn && _board.Winner < 0 && !_announcedResult)
+                    // (A duel without a first step 20 s in never starts: `everyduel`'s chooser holds it. The row fails without the full wait.)
+                    float deadline = Time.realtimeSinceStartup + 150, started = Time.realtimeSinceStartup + 20;
+                    while (Time.realtimeSinceStartup < deadline && (steps > 0 || Time.realtimeSinceStartup < started) && _board.Turn < toTurn && _board.Winner < 0 && !_announcedResult)
                     {
                         yield return null;
                         if (_ticks != lastTick)
@@ -1006,7 +1312,8 @@ namespace YgoCampaign.Game
                 planned = false;
                 yield return Play("Classic", BoardDisplay.Switches.Classic, true, 5);
                 yield return Play("Clear", BoardDisplay.Switches.Clear, true, 5);
-                Judge($"you, answered by the check, vs {_roster[b].Name}", 5, false);
+                yield return Play("Gentle", new BoardDisplay.Switches { GentleHits = true }, true, 5);
+                Judge($"you, answered by the check, vs {_roster[b].Name}", 5, true);
                 BoardDisplay.Override = null;
                 }
                 finally { restore(); }

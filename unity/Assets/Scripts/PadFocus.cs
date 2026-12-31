@@ -313,6 +313,8 @@ namespace YgoCampaign.Game
         /// <summary>The focused item's stable key (empty: none, or not driving).</summary>
         public static string CurrentKey => Driving && _instance!._current != null ? _instance._currentKey ?? "" : "";
 
+        /// <summary>For checks: the item it keeps, its frame shown or not ("" when none).</summary>
+        public static string DebugKeptKey => _instance != null && _instance._current != null ? _instance._currentKey ?? "" : "";
         public static string DebugCurrentKey => Driving && _instance!._current != null ? _instance._currentKey ?? "" : "";
         public static string DebugScreenId => _instance?.FrontScreen.Id ?? "";
         public static PadKind DebugScreenKind => _instance?.FrontScreen.Kind ?? PadKind.Pointer;
@@ -795,7 +797,14 @@ namespace YgoCampaign.Game
             AnchorMice();
             // Back on the item it was on, if that's still there; else the one nearest the mouse; else the start.
             BuildItems();
-            if (_current != null && IndexOf(_current) >= 0) return;
+            if (_current != null && IndexOf(_current) is int kept && kept >= 0)
+            {
+                if (_items[kept].Shown) return;
+                // Kept unseen with no controller there, and its list has scrolled on: the item nearest the mouse, as below.
+                int near = _hasMouse ? Nearest(_mouseAt) : -1;
+                FocusItem(near >= 0 ? near : kept, animate: false);
+                return;
+            }
             if (_currentKey != null && IndexOfKey(_currentKey) is int byKey && byKey >= 0) { FocusItem(byKey, animate: false); return; }
             int at = _hasMouse ? Nearest(_mouseAt) : -1;
             if (at < 0) at = StartItem();
@@ -1100,6 +1109,12 @@ namespace YgoCampaign.Game
         /// </summary>
         private float _emptyUntil;
 
+        /// <summary>
+        /// Finding the item again scrolls its list to it only while the frame is up. With no controller the frame is kept
+        /// unseen, and a rebuilt list (Settings after F11 or a resize) must stay where the mouse or the keys left it (JAK-221).
+        /// </summary>
+        private bool ScrollsBack => _engaged || WindowSize.DebugMutant == "scrolltop";
+
         private void Validate()
         {
             if (_current == null && _pendingTarget == null && Time.unscaledTime < _emptyUntil) return; // nothing here a moment ago
@@ -1133,21 +1148,21 @@ namespace YgoCampaign.Game
                 bool currentGone = _current == null || !_current.gameObject.activeInHierarchy || _currentKey == null || IndexOfKey(_currentKey) < 0;
                 if (!currentGone) break;
                 _cover.RemoveRange(i, _cover.Count - i);
-                FocusItem(back, animate: true);
+                FocusItem(back, animate: true, scroll: ScrollsBack);
                 return;
             }
-            if (_currentKey != null && IndexOfKey(_currentKey) is int same && same >= 0) { FocusItem(same, animate: false); return; }
+            if (_currentKey != null && IndexOfKey(_currentKey) is int same && same >= 0) { FocusItem(same, animate: false, scroll: ScrollsBack); return; }
             // Still alive and active but no longer an item: covered (a modal opened over it). Into the modal, remembering it.
             if (_current != null && _current.gameObject.activeInHierarchy && _currentKey != null)
             {
                 if (!_cover.Contains(_currentKey)) _cover.Add(_currentKey);
                 int start = StartItem();
-                if (start >= 0) FocusItem(start, animate: true);
+                if (start >= 0) FocusItem(start, animate: true, scroll: ScrollsBack);
                 return;
             }
             int at = _hasLast ? Nearest(_lastCenter) : -1;
             if (at < 0 || !_hasLast) at = StartItem();
-            if (at >= 0) FocusItem(at, animate: false);
+            if (at >= 0) FocusItem(at, animate: false, scroll: ScrollsBack);
         }
 
         private void FocusItem(int index, bool animate, bool scroll = true)
@@ -1373,10 +1388,12 @@ namespace YgoCampaign.Game
 
         private void Draw()
         {
-            bool show = Driving && FrameShown && _current != null && _current.gameObject.activeInHierarchy;
+            // (Not over the first-run board chooser, on the frame it opens either: it has a frame of its own, JAK-141.)
+            bool chooser = BoardChooser.IsOpen && BoardView.DebugStage1Mutant != "boardmarker";
+            bool show = !chooser && Driving && FrameShown && _current != null && _current.gameObject.activeInHierarchy;
             // The focused thing redrawn (a duel board's redraw recreates every card): its new one is found by key next frame;
             // meanwhile the frame stays where it was (a moment at most), so it never blinks.
-            if (!show && Driving && FrameShown && _current == null && _currentKey != null && Time.unscaledTime - _shownAt < 0.2f && _frame != null && _frame.gameObject.activeSelf)
+            if (!show && !chooser && Driving && FrameShown && _current == null && _currentKey != null && Time.unscaledTime - _shownAt < 0.2f && _frame != null && _frame.gameObject.activeSelf)
                 return;
             if (show) _shownAt = Time.unscaledTime;
             if (!show)

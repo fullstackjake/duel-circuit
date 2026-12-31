@@ -109,8 +109,12 @@ namespace YgoCampaign.Game
 
         private void BoonClicked(string? boon, string? target)
         {
+            // (Asked before the boon is taken: a route code's run posts nothing, and an offer is taken once.)
+            bool posted = boon == "postcard" && RoadProfile.Road.Active is { Phase: RoadPhase.Boon, RouteCode: false } run
+                          && run.BoonOffer.Contains(boon) && !run.BoonsUsed.Contains(boon);
             RoadPlay.TakeBoon(RoadProfile.Road, RoadData, boon, target);
             _state.Save();
+            if (posted && !CampaignState.SecretsMutant("postcard")) _state.RaiseSecret("postcard"); // (shown on the campaign screen)
             DrawRoad();
         }
 

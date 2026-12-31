@@ -22,7 +22,7 @@ namespace YgoCampaign.Game
         public Func<string, int> Stars = _ => 0;
         /// <summary>The ban list a deck was built for ("" when it names none); read only for the preview.</summary>
         public Func<string, string> BanlistOf = _ => "";
-        /// <summary>Whether a character, by id, may be named as a deck's owner. Stub (R3): not read yet.</summary>
+        /// <summary>Whether a character, by id, may be named as a deck's owner (CampaignState.MayShow: never a hidden guest you haven't beaten).</summary>
         public Func<string, bool> Named = _ => true;
     }
 
@@ -92,9 +92,9 @@ namespace YgoCampaign.Game
         {
             var T = UiTheme.Current;
             var p = who >= 0 && who < data.Roster.Count ? data.Roster[who] : null;
-            // Who plays each deck (the first character with it), for the second column.
+            // Who plays each deck (the first character with it who may be named), for the second column.
             var owner = new Dictionary<string, string>();
-            foreach (var c in data.Roster)
+            foreach (var c in data.Roster.Where(c => data.Named(c.Id)))
                 foreach (var d in c.Decks)
                     if (!owner.ContainsKey(d)) owner[d] = c.Name;
             var titles = choices.Distinct().ToDictionary(d => d, data.DeckTitle);

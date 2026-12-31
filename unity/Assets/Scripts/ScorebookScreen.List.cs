@@ -91,6 +91,10 @@ namespace YgoCampaign.Game
             foreach (var scope in new[] { AccScope.Duel, AccScope.Career })
             {
                 var group = listed.Where(d => d.Scope == scope).ToList();
+                // Found by something you did on a screen (JAK-60): after the career ones, in no number of the header's.
+                var events = scope == AccScope.Career && !CampaignState.SecretsMutant("eventgroup")
+                    ? listed.Where(d => d.Scope == AccScope.Event).ToList() : new List<AccDef>();
+                group.AddRange(events);
                 if (group.Count == 0) continue; // a scope with nothing listed (the day and week ones until the calendar runs) is absent
                 var open = counted.Where(d => d.Scope == scope).ToList();
                 string header;
@@ -113,7 +117,7 @@ namespace YgoCampaign.Game
                     y = d.Hidden ? SecretRow(content, y, p, d, _rows.Count) : AccRow(content, y, p, d, earned, _rows.Count);
                     any = true;
                 }
-                int secrets = acc.FoundSecrets(p, scope);
+                int secrets = acc.FoundSecrets(p, scope) + events.Count;
                 if (secrets > 0)
                 {
                     Line(content, 16, y, W - 32, 36, secrets == 1 ? "Found 1 secret here" : $"Found {secrets} secrets here", TextRole.Small, T.TextSoft);
@@ -186,7 +190,7 @@ namespace YgoCampaign.Game
             Line(row, 388, 4, 740, 32, d.Text, TextRole.Body, T.TextSoft, plain: true, min: TextRole.Small);
             var note = Line(row, 388, 36, 740, 26, d.HiddenHint, TextRole.Caption, T.TextSoft, plain: true);
             if (CampaignState.DebugSecretsMutant == "long") Ui.Plain(note, d.HiddenHint); // (the mutant: never cut to its line)
-            Line(row, 1140, 0, 240, 64, CampaignState.SecretRewardWord(d), TextRole.Label, T.GoldSoft);
+            Line(row, 1140, 0, 240, 64, _state?.SecretRewardWord(d) ?? "", TextRole.Label, T.GoldSoft);
             string day = p.Career.Earned.TryGetValue(d.Id, out var rec) ? Day(rec.First) : "";
             Line(row, 1392, 0, 420, 64, day.Length > 0 ? $"Found {day}" : "Found", TextRole.Small, T.Good, TextAnchor.MiddleRight);
             _rows.Add((d.Id, row, back));

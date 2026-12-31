@@ -13,7 +13,7 @@ namespace Ygo.Harness;
 /// force them ready in the test's own parsed copy of the data (<see cref="ReadyNoLimits"/>), never in the file.
 /// <para>
 /// `ALLEY_BITE=nl-pick|nl-power|nl-excluded|nl-lead` (test-only) feeds the data check a build that breaks one of section 5.1's
-/// rules, to prove it bites.
+/// rules, to prove it bites; `nl-nofile` gives a build that isn't ready a deck name with no file (JAK-209).
 /// </para>
 /// </summary>
 public static partial class AlleyTest
@@ -217,6 +217,17 @@ public static partial class AlleyTest
         var caught = bites.Select(b => (b.name, b.what, lines: ProblemsOf(Mutate(b.name, s.EventsText)).Where(x => x.Contains(b.expect)).ToList())).ToList();
         Check($"2. data bites: {string.Join("; ", caught.Select(c => $"{c.name} ({c.what}) -> {(c.lines.Count > 0 ? "\"" + c.lines[0] + "\"" : "NOT CAUGHT")}"))}",
             caught.All(c => c.lines.Count > 0) && ProblemsOf(s.EventsText).Count(x => bites.Any(b => x.Contains(b.expect))) == 0);
+        // JAK-209: a `ready: no` entry skips its deck checks, so a deck it names with no .ydk is silent. Said here instead: the decks still
+        // to be written are exactly these, and each entry, flipped to `ready: yes` as it stands, is a problem that names the deck.
+        // A deck written: take it off this list. A new name here: a typo in alley-events.txt, or a deck that went missing.
+        var toWrite = new[] { "build inka: nl-toon", "build lux: nl-ladr", "build margo: nl-maliss", "build remy: kewl-tune", "build remy: nl-kewl-tune" };
+        var asked = Bite == "nl-nofile" ? AlleyData.Parse(EditBlock(s.EventsText, "build: junia", "deck", v => v + "s"), cards) : real;
+        var noFile = asked.Headliners.Where(h => !h.Ready).SelectMany(h => new[] { h.Deck, h.Base }.Where(x => x.Length > 0 && ctx.LoadDeck(x) == null)
+            .Select(x => (h.Id, header: h.IsBuild ? "build" : "headliner", deck: x))).OrderBy(x => x.Id, StringComparer.Ordinal).ThenBy(x => x.deck, StringComparer.Ordinal).ToList();
+        var silent = noFile.Where(x => !ProblemsOf(EditBlock(s.EventsText, $"{x.header}: {x.Id}", "ready", v => "yes")).Any(y => y.StartsWith($"{x.header} {x.Id}: ") && y.Split(' ').Contains(x.deck) && y.Contains("no deck"))).ToList();
+        Check($"2. data: {noFile.Count} decks named by ready: no entries have no .ydk yet ({string.Join(", ", noFile.Select(x => $"{x.Id}'s {x.deck}"))}), the ones known to be unwritten; "
+              + $"flipping such an entry to ready: yes is a problem naming the deck{(silent.Count > 0 ? "; NOT for " + string.Join(", ", silent.Select(x => $"{x.Id}'s {x.deck}")) : "")}",
+            noFile.Select(x => $"{x.header} {x.Id}: {x.deck}").SequenceEqual(toWrite) && silent.Count == 0);
         // The ready-only rules: a ready build rated outside the window or over its base +250 is a problem; one that isn't ready skips them.
         var ratedLow = AlleyData.Parse(nl.EventsText, cards).Problems(new AlleyContext
         {

@@ -39,7 +39,7 @@ namespace YgoCampaign.Game
         public sealed class Scout
         {
             public string Who = "", Deck = "", Plan = "", Counters = "", Turn = "";
-            /// <summary>The character's id, "" when it's nobody's on the roster (an alley regular). Stub (R3): nobody fills or reads it yet.</summary>
+            /// <summary>The character's id, "" when it's nobody's on the roster (an alley regular).</summary>
             public string Id = "";
             public List<string> Keys = new List<string>();
             /// <summary>Cards to build with against it, each with how many you own ("D.D. Crow (you have 2)").</summary>
@@ -514,6 +514,8 @@ namespace YgoCampaign.Game
             if (_scouting != null) Destroy(_scouting.gameObject);
             var overlay = Ui.Stretched("Scouting", _root, Vector2.zero, Vector2.one);
             _scouting = overlay;
+            var shown = scouts.Select(s => s.Id).Where(id => id.Length > 0).Distinct().ToList();
+            if (shown.Count > 0) ScoutShown?.Invoke(shown);
             Ui.Image(overlay, T.Scrim.WithAlpha(0.82f));
             // Sized to its content once the text is in (centered, Close at the bottom), up to the screen's height.
             const float MaxHeight = 1040;
@@ -996,6 +998,8 @@ namespace YgoCampaign.Game
             public bool Unlocked, TagLocked;
             /// <summary>Whether they have a tag duel at all (a partner): without one there's no Tag button and no "Tag:&lt;id&gt;".</summary>
             public bool HasTag = true;
+            /// <summary>They don't come by today (Status says when): Duel shows dimmed, and this is the row's hover. "" on their day.</summary>
+            public string AwayTip = "";
         }
 
         /// <summary>The guests screen's rows as laid out, for the checks: each row's top and bottom (1920 x 1080 layout).</summary>
@@ -1008,7 +1012,7 @@ namespace YgoCampaign.Game
         /// The special guests: who they are, what they play, and a Duel and a Tag duel button once unlocked (else the
         /// milestone that unlocks them). Buttons are also keyed "Duel:&lt;id&gt;" and "Tag:&lt;id&gt;" for checks (no Tag for a guest
         /// without a partner). Up to four rows take the full height; five a shorter step; six or more a denser one still (rows
-        /// from 128 at a step of 136: six end at 936), so the last clears Back at 1920x1080 and, scaled, at 1280x720.
+        /// from 128 at a step of 136: six end at 936; seven at a step of 118, their lines closer: 948), so the last clears Back at 1920x1080 and, scaled, at 1280x720.
         /// </summary>
         public void ShowGuests(IReadOnlyList<GuestRow> guests, Action<int> duel, Action<int> tag, Action back, Action<int>? scout = null)
         {
@@ -1020,10 +1024,10 @@ namespace YgoCampaign.Game
             Ui.Text(Ui.Box(root, 0, 68, 1920, 34), "Duelists outside the circuits. Take them on alone or in a tag duel; beat one and they can partner you in the Tag Cups.",
                 TextRole.Label, T.TextMuted);
             // Four rows at full height; five at a shorter step (rows 150, 310 ... 790-940), six or more denser (128, 264 ...
-            // 808-936 for six), each clear of Back at 960.
-            bool compact = guests.Count > 4, dense = guests.Count > 5;
+            // 808-936 for six), seven tighter still (128, 246 ... 836-948), each clear of Back at 960.
+            bool compact = guests.Count > 4, dense = guests.Count > 5, tight = guests.Count > 6;
             LastGuestRows = guests.ToList();
-            float first = dense ? 128 : 150, step = dense ? 136 : compact ? 160 : 200, height = dense ? 128 : compact ? 150 : 180;
+            float first = dense ? 128 : 150, step = tight ? 118 : dense ? 136 : compact ? 160 : 200, height = tight ? 112 : dense ? 128 : compact ? 150 : 180;
             float faceW = dense ? 100 : compact ? 118 : 140, textX = dense ? 148 : compact ? 168 : 190;
             _guestRowBoxes.Clear();
             for (int i = 0; i < guests.Count; i++)
@@ -1047,19 +1051,30 @@ namespace YgoCampaign.Game
                     Typography.Strong(Ui.Text(tile, g.Name.Substring(0, 1), TextRole.Display, T.Gold));
                 }
                 // The name, the blurb, then the decks and status lines (moved up in a compact row; in a dense one the blurb is one line).
-                var name = Ui.Text(Ui.Box(panel, textX, dense ? 4 : compact ? 8 : 14, 1100, dense ? 36 : compact ? 40 : 46), g.Unlocked ? g.Name : "???",
+                var name = Ui.Text(Ui.Box(panel, textX, tight ? 1 : dense ? 4 : compact ? 8 : 14, 1100, tight ? 32 : dense ? 36 : compact ? 40 : 46), g.Unlocked ? g.Name : "???",
                     UiTheme.Mapped(dense ? 26 : compact ? 28 : 30), g.Unlocked ? T.Text : T.Text.WithAlpha(0.5f), TextAnchor.MiddleLeft);
                 Typography.Strong(name);
-                Ui.Text(Ui.Box(panel, textX, dense ? 40 : compact ? 50 : 60, 1140, dense ? 26 : compact ? 42 : 50), g.Blurb, TextRole.Body, T.TextSoft,
+                Ui.Text(Ui.Box(panel, textX, tight ? 33 : dense ? 40 : compact ? 50 : 60, 1140, dense ? 26 : compact ? 42 : 50), g.Blurb, TextRole.Body, T.TextSoft,
                     dense ? TextAnchor.MiddleLeft : TextAnchor.UpperLeft);
-                if (g.Unlocked) Ui.Text(Ui.Box(panel, textX, dense ? 66 : compact ? 90 : 108, 1140, dense ? 24 : compact ? 26 : 28), g.Decks, TextRole.Small, T.TextQuiet, TextAnchor.MiddleLeft).supportRichText = true;
-                Ui.Text(Ui.Box(panel, textX, dense ? 92 : compact ? 116 : 138, 1140, dense ? 28 : compact ? 28 : 30), g.Status, TextRole.Body, g.Unlocked ? T.Good : T.TextQuiet, TextAnchor.MiddleLeft)
+                if (g.Unlocked) Ui.Text(Ui.Box(panel, textX, tight ? 58 : dense ? 66 : compact ? 90 : 108, 1140, dense ? 24 : compact ? 26 : 28), g.Decks, TextRole.Small, T.TextQuiet, TextAnchor.MiddleLeft).supportRichText = true;
+                Ui.Text(Ui.Box(panel, textX, tight ? 82 : dense ? 92 : compact ? 116 : 138, 1140, dense ? 28 : compact ? 28 : 30), g.Status, TextRole.Body, g.Unlocked && g.AwayTip.Length == 0 ? T.Good : T.TextQuiet, TextAnchor.MiddleLeft)
                     .supportRichText = true;
                 if (!g.Unlocked) continue;
                 int index = i;
                 Action fight = () => { Close(); duel(index); }, team = () => { Close(); tag(index); };
-                float buttonY = dense ? 12 : compact ? 18 : 36, buttonH = dense ? 50 : compact ? 54 : 60;
-                Ui.BoxButton(panel, 1330, buttonY, 150, buttonH, "Duel", fight, TextRole.Subhead).targetGraphic.color = T.Primary;
+                float buttonY = tight ? 8 : dense ? 12 : compact ? 18 : 36, buttonH = dense ? 50 : compact ? 54 : 60;
+                var duelButton = Ui.BoxButton(panel, 1330, buttonY, 150, buttonH, "Duel", fight, TextRole.Subhead);
+                duelButton.targetGraphic.color = g.AwayTip.Length > 0 ? T.ButtonOff : T.Primary;
+                if (g.AwayTip.Length > 0)
+                {
+                    // Not their day: it reads as locked, and the row and its hover say when they're back.
+                    duelButton.GetComponentInChildren<Text>().color = T.Text.WithAlpha(0.45f);
+                    foreach (var over in new[] { panel.gameObject, duelButton.gameObject })
+                    {
+                        var tip = over.AddComponent<TipOnHover>();
+                        (tip.Title, tip.Body) = (g.Name, g.AwayTip);
+                    }
+                }
                 Buttons[$"Duel:{g.Id}"] = fight;
                 if (g.HasTag)
                 {
@@ -1072,7 +1087,7 @@ namespace YgoCampaign.Game
                 if (scout != null)
                 {
                     Action look = () => scout(index);
-                    Ui.BoxButton(panel, 1330, dense ? 72 : compact ? 88 : 112, 330, dense ? 40 : compact ? 42 : 44, g.HasTag ? "Scout their decks" : "Scout the next deck", look, TextRole.Label).targetGraphic.color = T.Button;
+                    Ui.BoxButton(panel, 1330, tight ? 64 : dense ? 72 : compact ? 88 : 112, 330, dense ? 40 : compact ? 42 : 44, g.HasTag ? "Scout their decks" : "Scout the next deck", look, TextRole.Label).targetGraphic.color = T.Button;
                     Buttons[$"Scout:{g.Id}"] = look;
                 }
             }
@@ -1214,7 +1229,7 @@ namespace YgoCampaign.Game
         public Action<Results>? FillNews;
         /// <summary>Puts the last Scorebook count on a results screen (its row, badges, BEST tags, cards: CampaignState.AttachCareer).</summary>
         public Action<Results>? AttachCareer;
-        /// <summary>A scouting report was shown: the ids of the characters on it, empty ones left out. Stub (R3): never called yet.</summary>
+        /// <summary>A scouting report was shown: the ids of the characters on it, empty ones left out (not called when none is left).</summary>
         public Action<IReadOnlyList<string>>? ScoutShown;
         /// <summary>
         /// An unlock card's action: true when it opened a screen over the results (that screen's Back or Close comes back

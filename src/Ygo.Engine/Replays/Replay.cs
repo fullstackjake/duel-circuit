@@ -21,10 +21,12 @@ namespace Ygo.Engine.Replays
         /// <summary>
         /// 2 added tag duels (partners), 3 the looks of your copies, 4 their slabs, 5 each side's mat, 6 the duel shuffles a
         /// Deck an effect looked through (<see cref="DuelFlags.ShuffleAfterDeckLook"/>: same layout as 5, but a game before it
-        /// would play the duel out differently, so it refuses one); older replays still load. A replay with neither a mat nor
-        /// that flag is still written as 4 (<see cref="Write"/>), so the game before 5 can read it.
+        /// would play the duel out differently, so it refuses one), 7 cloned effects end and recharge
+        /// (<see cref="DuelFlags.ClonesOwnSerial"/>: the layout of 5 again, and refused by a game before it for the same
+        /// reason); older replays still load. A replay with neither a mat nor those flags is still written as 4
+        /// (<see cref="Write"/>), so the game before 5 can read it.
         /// </summary>
-        private const int Version = 6;
+        private const int Version = 7;
 
         public DuelSettings Settings = new DuelSettings();
         public Deck[] Decks = { new Deck(), new Deck() };
@@ -161,11 +163,13 @@ namespace Ygo.Engine.Replays
         {
             using var w = new BinaryWriter(stream, Encoding.UTF8, leaveOpen: true);
             w.Write(Magic);
-            // Format 6 when the duel shuffles after a Deck look (a game before 6 would replay it wrong), 5 when it has a mat to
-            // say, otherwise 4, which the game before format 5 still reads. 5 and 6 share a layout.
+            // Format 7 when cloned effects end and recharge, 6 when the duel shuffles after a Deck look (an older game would
+            // replay either wrong), 5 when it has a mat to say, otherwise 4, which the game before format 5 still reads. 5, 6
+            // and 7 share a layout.
+            bool clones = (Settings.Flags & DuelFlags.ClonesOwnSerial) != 0;
             bool shuffles = (Settings.Flags & DuelFlags.ShuffleAfterDeckLook) != 0;
-            bool mats = shuffles || Array.Exists(Mats, m => !string.IsNullOrEmpty(m));
-            w.Write(shuffles ? Version : mats ? 5 : 4);
+            bool mats = clones || shuffles || Array.Exists(Mats, m => !string.IsNullOrEmpty(m));
+            w.Write(clones ? Version : shuffles ? 6 : mats ? 5 : 4);
             w.Write(Settings.Flags);
             w.Write(Settings.StartingLP);
             w.Write(Settings.StartingHand);

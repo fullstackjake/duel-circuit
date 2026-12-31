@@ -355,10 +355,13 @@ namespace YgoCampaign.Game
             }
             // The stick takes the cursor back; on a screen with a keyboard highlight the d-pad drives that highlight
             // (ArrowNav reads it), elsewhere it jumps the cursor to the nearest clickable thing.
+            // (The first-run board chooser reads the d-pad and A itself, with its own frame: as a keyboard highlight, JAK-141.)
+            // (On the frame it closes and the next too: the A that picked is still down, whichever Update ran first.)
+            bool highlight = ArrowNav.ScreenInFront || ChooserHolds, chooserOpened = ChooserJustOpened();
             bool dpad = pad.dpad.right.wasPressedThisFrame || pad.dpad.left.wasPressedThisFrame || pad.dpad.up.wasPressedThisFrame || pad.dpad.down.wasPressedThisFrame;
             // A confirm over the screen keeps the highlight (the screen doesn't read its keys while it's up).
-            if (stick.magnitude > StickDeadZone || !(ArrowNav.ScreenInFront || KeyConfirm.AnyOpen)) HighlightMode = false;
-            if (dpad && ArrowNav.ScreenInFront) HighlightMode = true;
+            if (stick.magnitude > StickDeadZone || !(highlight || KeyConfirm.AnyOpen)) HighlightMode = false;
+            if (dpad && highlight || chooserOpened) HighlightMode = true;
             else
             {
                 if (dpad) ClickTargets.Invalidate(); // a press: the things on screen are looked for afresh
@@ -372,8 +375,11 @@ namespace YgoCampaign.Game
 
             // Driving the highlight, the select button is the screen's Enter (ArrowNav, KeyConfirm), not a click under the cursor;
             // pressed then, it never becomes a click until it's let go (were the highlight to end while it's held).
-            if (HighlightMode && Pressed(pad, PadAction.Select)) _selectFromHighlight = true;
+            // (Over the board chooser A always picks, the pointer out or not: never a click, which would land on the board under it.)
+            if ((HighlightMode || ChooserHolds) && Pressed(pad, PadAction.Select)) _selectFromHighlight = true;
             if (!Held(pad, PadAction.Select)) _selectFromHighlight = false;
+            // (`-boardmutant padclick`: that A is a click as well, as when the chooser's Update ran first.)
+            if (BoardChooser.Blocking && BoardView.DebugStage1Mutant == "padclick" && Pressed(pad, PadAction.Select)) HighlightMode = _selectFromHighlight = false;
             Send(!HighlightMode && !_selectFromHighlight && Held(pad, PadAction.Select), !HighlightMode && Held(pad, PadAction.RightClick));
             _cursor.position = _position;
 
@@ -387,6 +393,37 @@ namespace YgoCampaign.Game
             if (Pressed(pad, PadAction.Reader)) Reader?.Invoke();
             ShowLegend();
             PlaceLegend();
+        }
+
+        /// <summary>The first-run board chooser is open (`-boardmutant boardmarker`: the pointer's diamond stays over it, as it was).</summary>
+        private static bool ChooserInFront => BoardChooser.IsOpen && BoardView.DebugStage1Mutant != "boardmarker";
+
+        /// <summary>The chooser has the pad: open, or closed this frame or the last (the press that closed it isn't the board's).</summary>
+        private static bool ChooserHolds => BoardChooser.Blocking && BoardView.DebugStage1Mutant != "boardmarker";
+
+        /// <summary>
+        /// The chooser came up since the last frame: the pointer goes (its diamond read as a second focus mark) until the stick
+        /// moves it. The chooser's own frame says where you are.
+        /// </summary>
+        private bool ChooserJustOpened()
+        {
+            bool was = _chooserSeen;
+            _chooserSeen = ChooserInFront;
+            return _chooserSeen && !was;
+        }
+        private bool _chooserSeen;
+
+        /// <summary>
+        /// Under the first-run board chooser the hint strip is away: the chooser has its own hint line, and the strip sat right
+        /// under it (JAK-141). After every Update, so it goes on the frame the chooser opens and is back on the one after it
+        /// closes. (`-boardmutant chooserstrip`: it stays.)
+        /// </summary>
+        private void LateUpdate()
+        {
+            if (!_active || _legend == null) return;
+            bool show = !BoardChooser.IsOpen || BoardView.DebugStage1Mutant == "chooserstrip";
+            if (_legend.activeSelf != show) _legend.SetActive(show);
+            if (_chooserSeen != ChooserInFront && ChooserInFront && _cursor != null) _cursor.gameObject.SetActive(false); // (its first frame)
         }
 
         /// <summary>
@@ -603,6 +640,8 @@ namespace YgoCampaign.Game
 
         /// <summary>For checks: the hint line as shown, and whether the pointer is drawn.</summary>
         public static string DebugLegend => Instance != null && Instance._legendText != null ? Instance._legendText.text : "";
+        /// <summary>For checks: whether the hint strip is drawn.</summary>
+        public static bool DebugLegendShown => Instance != null && Instance._legend != null && Instance._legend.activeInHierarchy;
         public static bool DebugCursorShown => Instance != null && Instance._cursor != null && Instance._cursor.gameObject.activeInHierarchy;
 
         /// <summary>For automated checks: put the cursor somewhere (screen pixels) and make the controller active.</summary>

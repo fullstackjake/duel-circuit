@@ -30,6 +30,9 @@ namespace Ygo.Harness;
 /// with Dupe Frog, and never pays with the attacker itself (a test card whose cost may Tribute it). At skill 1.0 with no planner
 /// the attacker still pays with itself, and the bounce guard names it (it said "with 0" before). These have no `--break`:
 /// they fail on the build before JAK-124.</item>
+/// <item>JAK-185, an attack cost of several cards (Super Express Bullet Train's two) with no planner, at skill 1.0 and 0.7: the
+/// others attack first, then the cards that are cheapest to lose pay, and only when the trade is worth it. Two Trains don't wait
+/// for each other, and the Train still attacks when the attack it waited for never goes ahead. Break: atonce.</item>
 /// <item>A real c2008 rating duel (pools 36 and 45, game 2, seed 43635830; it hit 6,000 prompts with the Gardnas): it ends with
 /// a winner, and the planner's rollouts one at a time and eight at a time give byte-identical answer logs.</item>
 /// </list>
@@ -40,7 +43,7 @@ public static class CpuLoopTest
     private const uint Stone = 13039848, HydraViper = 37869028, DupeFrog = 46239604, GhostGardna = 59965151, SummonedSkull = 70781052,
         Sakuretsu = 56120475, GeminiElf = 69140098, MetalReflectSlime = 26905245, Mobius = 4929256, PantherWarrior = 42035044,
         Colosseum = 32391631, AssaultCarrier = 56790702, Gearfried = 423705, Falcon = 82199284, Alba = 93053159, ThoughtRuler = 70780151,
-        InsectQueen = 91512835, BulletTrain = 52481437, MightyStriker = 32480825, NashKnight = 34876719 /* Aqua Xyz, 1,700 ATK */,
+        InsectQueen = 91512835, Sangan = 26202165, BulletTrain = 52481437, MightyStriker = 32480825, NashKnight = 34876719 /* Aqua Xyz, 1,700 ATK */,
         SelfTribute = 11091375 /* Luster Dragon, given an attack cost that may Tribute any monster, itself included */,
         Bouncer = 91152256 /* Celtic Guardian, given an attack cost that never pays */,
         Activator = 15025844 /* Mystical Elf, given a Battle Phase quick effect whose activation asks a select-unselect first */,
@@ -174,7 +177,7 @@ end
 
     private sealed record Case(string Name, string[] Guards, PlacedCard[] Setup, bool Planner, Func<Seen, string?> Expect,
         Func<DuelContext, Func<Prompt, byte[]?>>? Cpu = null, Func<DuelContext, Func<Prompt, byte[]?>>? Defender = null,
-        double Skill = 1.0, uint Lp = 8000);
+        double Skill = 1.0, uint Lp = 8000, double Aggression = 0.5);
 
     public static int Run(ICardDataProvider cards, IScriptProvider scripts, string[]? args = null)
     {
@@ -367,7 +370,7 @@ end
                 new[] { new PlacedCard(1, BulletTrain, Location.MZone, 2), new PlacedCard(1, Stone, Location.MZone, 1, Position.FaceUpDefense),
                         new PlacedCard(1, Stone, Location.MZone, 3, Position.FaceUpDefense) }, false,
                 s => !s.Attacks.Any(a => a.attacker == BulletTrain) ? "Super Express Bullet Train never attacked"
-                    : s.OnField(Stone) ? "a Stone is still there" : s.DefenderLp != 8000 - 3000 ? $"the defender has {s.DefenderLp} LP" : null, Skill: Plain),
+                    : s.OnField(Stone) ? "a Stone is still there" : s.DefenderLp != 8000 - 1300 - 1300 - 3000 ? $"the defender has {s.DefenderLp} LP" : null, Skill: Plain),
         };
         // JAK-124's test pass: wordings, the lethal sum, a Spell/Trap as the cost, the two-card cost at skill 1.0.
         var hydraNash = new[]
@@ -406,12 +409,73 @@ end
                 s => !s.Attacks.Any(a => a.attacker == BulletTrain) ? "Super Express Bullet Train never attacked"
                     : s.OnField(Stone) ? "the Stone is still there"
                     : s.Duel!.QueryLocation(1, Location.SZone).Any(c => c?.Code == Sakuretsu) ? "Sakuretsu Armor is still there" : null, Skill: Plain),
-            new Case("(skill 1.0, no planner) pins the two-card cost: both Stones go to Super Express Bullet Train first (5,000 LP)", new[] { "pay" },
-                new[] { new PlacedCard(1, BulletTrain, Location.MZone, 2), new PlacedCard(1, Stone, Location.MZone, 1), new PlacedCard(1, Stone, Location.MZone, 3) }, false,
-                s => s.Attacks.FirstOrDefault().attacker != BulletTrain ? "Super Express Bullet Train wasn't the first to attack"
-                    : s.OnField(Stone) ? "a Stone is still there" : s.DefenderLp != 8000 - 3000 ? $"the defender has {s.DefenderLp} LP, not 5000" : null),
         };
-        foreach (var c in cases.Concat(costCases).Concat(reviewCases).Concat(passCases)) bad += SetBoard(cards, scripts, c) ? 0 : 1;
+        // JAK-185: with no planner, a cost of several cards waits for the other attacks, takes the cards that are cheapest to
+        // lose now, and is weighed at any skill.
+        var atOnce = new[] { "atonce" };
+        PlacedCard Mine(uint code, uint zone, uint position = Position.FaceUpAttack) => new PlacedCard(1, code, Location.MZone, zone, position);
+        PlacedCard Trap(uint code, uint zone) => new PlacedCard(1, code, Location.SZone, zone, Position.FaceDownDefense);
+        bool HasTrap(Seen s, uint code) => s.Duel!.QueryLocation(1, Location.SZone).Any(c => c?.Code == code);
+        string Order(Seen s) => string.Join(", ", s.Attacks.Select(a => cards.Get(a.attacker)?.Name ?? a.attacker.ToString()));
+        string? Attacks(Seen s, int lp, params uint[] order) =>
+            !s.Attacks.Select(a => a.attacker).SequenceEqual(order) ? $"the attacks were: {Order(s)}"
+            : s.DefenderLp != lp ? $"the defender has {s.DefenderLp} LP, not {lp}" : null;
+        var severalCases = new List<Case>();
+        foreach (var skill in new[] { 1.0, Plain })
+        {
+            string who = skill == Plain ? "(skill 0.7)" : "(skill 1.0, no planner)";
+            severalCases.Add(new Case($"{who} attacks with both Stones, then sends them for Super Express Bullet Train's 3,000 (2,400 LP left)", atOnce,
+                new[] { Mine(BulletTrain, 2), Mine(Stone, 1), Mine(Stone, 3) }, false,
+                s => Attacks(s, 8000 - 1300 - 1300 - 3000, Stone, Stone, BulletTrain) ?? (s.OnField(Stone) ? "a Stone is still there" : null), Skill: skill));
+            severalCases.Add(new Case($"{who} sends two monsters that have attacked, not its set Traps, for Super Express Bullet Train", atOnce,
+                new[] { Mine(BulletTrain, 2), Mine(GeminiElf, 1), Mine(Stone, 3), Trap(Sakuretsu, 0), Trap(MetalReflectSlime, 1) }, false,
+                s => Attacks(s, 8000 - 1900 - 1300 - 3000, GeminiElf, Stone, BulletTrain), Skill: skill));
+            severalCases.Add(new Case($"{who} two Super Express Bullet Trains don't wait for each other", new[] { "JAK-185" },
+                new[] { Mine(BulletTrain, 2), Mine(BulletTrain, 4), Mine(Stone, 1), Mine(Stone, 3) }, false,
+                s => Attacks(s, 8000 - 1300 - 1300 - 3000, Stone, Stone, BulletTrain), Skill: skill));
+        }
+        severalCases.AddRange(new[]
+        {
+            new Case("(skill 1.0, no planner) doesn't send Mobius and a set Sakuretsu Armor for Super Express Bullet Train's 3,000", new[] { "atonce", "weigh" },
+                new[] { Mine(BulletTrain, 2), Mine(Mobius, 1), Trap(Sakuretsu, 0) }, false,
+                s => Attacks(s, 8000 - 2400, Mobius) ?? (!s.OnField(Mobius) ? "Mobius is gone" : !HasTrap(s, Sakuretsu) ? "Sakuretsu Armor is gone" : null)),
+            new Case("(skill 1.0, no planner) sends both Stones at once when Super Express Bullet Train wins by itself (3,000 LP)", new[] { "pay" },
+                new[] { Mine(BulletTrain, 2), Mine(Stone, 1), Mine(Stone, 3) }, false,
+                s => s.Attacks.FirstOrDefault().attacker != BulletTrain ? $"the attacks were: {Order(s)}"
+                    : s.DefenderLp > 0 ? $"the defender still has {s.DefenderLp} LP" : null, Lp: 3000),
+            new Case("(skill 1.0, no planner) sends its set Traps for Super Express Bullet Train to clear the way, so the Stone can attack too", atOnce,
+                new[] { Mine(BulletTrain, 2), Mine(Stone, 1), Trap(Sakuretsu, 0), Trap(MetalReflectSlime, 1), new PlacedCard(0, SummonedSkull, Location.MZone, 2) }, false,
+                s => Attacks(s, 8000 - 500 - 1300, BulletTrain, Stone)),
+            new Case("(skill 1.0, no planner) Panther Warrior doesn't Tribute Super Express Bullet Train before it has attacked", new[] { "JAK-185" },
+                new[] { Mine(BulletTrain, 2), Mine(PantherWarrior, 1), Trap(Sakuretsu, 0), Trap(Sakuretsu, 1) }, false,
+                s => Attacks(s, 8000 - 3000 - 2000, BulletTrain, PantherWarrior)),
+            new Case("(skill 1.0, no planner, aggression 0.7) lets Super Express Bullet Train clear a Gemini Elf its own Elf would trade with", new[] { "JAK-185" },
+                new[] { Mine(BulletTrain, 2), Mine(GeminiElf, 1), Trap(Sakuretsu, 0), Trap(MetalReflectSlime, 1), new PlacedCard(0, GeminiElf, Location.MZone, 2) }, false,
+                s => Attacks(s, 8000 - 1100 - 1900, BulletTrain, GeminiElf) ?? (s.OnField(GeminiElf) ? null : "our Gemini Elf is gone"), Aggression: 0.7),
+            new Case("(skill 1.0, no planner) counts the attack Super Express Bullet Train opens for Gemini Elf in its price", new[] { "JAK-185" },
+                new[] { Mine(BulletTrain, 2), Mine(GeminiElf, 1), Trap(Sakuretsu, 0), Trap(MetalReflectSlime, 1), new PlacedCard(0, GeminiElf, Location.MZone, 2) }, false,
+                s => Attacks(s, 8000 - 1100 - 1900, BulletTrain, GeminiElf)),
+            new Case("(skill 1.0, no planner) sends Sangan, which gains from going, before a second Stone", atOnce,
+                new[] { Mine(BulletTrain, 2), Mine(Sangan, 0), Mine(Stone, 1), Mine(Stone, 3) }, false,
+                s => !s.Attacks.Any(a => a.attacker == BulletTrain) ? "Super Express Bullet Train never attacked"
+                    : s.OnField(Sangan) ? "Sangan is still there" : !s.OnField(Stone) ? "both Stones went" : null),
+            // The planner chose the attack with its cost paid at once, so its rollouts must pay the same way.
+            new Case("keeps both Stones beside Super Express Bullet Train (the planner, as before JAK-185)", new[] { "JAK-185" },
+                new[] { Mine(BulletTrain, 2), Mine(Stone, 1), Mine(Stone, 3) }, true,
+                s => Planned(s, Attacks(s, 8000 - 1300 - 1300, Stone, Stone))),
+            new Case("(skill 1.0, no planner) attacks with the Stone, then Super Express Bullet Train, before Panther Warrior can use up what pays for it", new[] { "JAK-185" },
+                new[] { Mine(BulletTrain, 2), Mine(PantherWarrior, 1), Mine(Stone, 3), Trap(Sakuretsu, 0) }, false,
+                s => s.Attacks.Select(a => a.attacker).Take(2).SequenceEqual(new[] { Stone, BulletTrain }) ? null : $"the attacks were: {Order(s)}"),
+            new Case("(skill 1.0, no planner) doesn't count a second Super Express Bullet Train's attack in the first one's price", new[] { "JAK-185" },
+                new[] { Mine(BulletTrain, 2), Mine(BulletTrain, 4), Mine(Mobius, 1), Mine(Mobius, 3), new PlacedCard(0, SummonedSkull, Location.MZone, 2) }, false,
+                s => s.Attacks.Count > 0 ? $"the attacks were: {Order(s)}" : null),
+            // Its attack is taken back each time (the bounce guard then drops it), so no attack message ever ends the wait.
+            new Case("(skill 1.0, no planner) still attacks with Super Express Bullet Train when the attack it waited for never goes ahead", new[] { "JAK-185" },
+                new[] { Mine(BulletTrain, 2), Mine(Bouncer, 1), Trap(Sakuretsu, 0), Trap(MetalReflectSlime, 1) }, false,
+                s => !s.Said("holds the attack with Super Express Bullet Train: Celtic Guardian attacks") ? "the Train didn't wait for Celtic Guardian"
+                    : Attacks(s, 8000 - 3000, BulletTrain)),
+        });
+        foreach (var c in cases.Concat(costCases).Concat(reviewCases).Concat(passCases).Concat(severalCases)) bad += SetBoard(cards, scripts, c) ? 0 : 1;
         bad += RealDuel(cards, scripts) ? 0 : 1;
         Console.WriteLine(bad == 0 ? "cpu loop test: all passed" : $"cpu loop test: {bad} failed");
         return bad == 0 ? 0 : 1;
@@ -431,7 +495,7 @@ end
         var context = new DuelContext(duel, cards);
         var answers = new ResponseLog();
         var seen = new Seen { Duel = duel, Context = context };
-        var style = new Personality { Name = "CPU", Skill = c.Skill };
+        var style = new Personality { Name = "CPU", Skill = c.Skill, Aggression = c.Aggression };
         TurnPlanner.PeakConcurrentRollouts = 0;
         if (c.Planner) seen.Planner = new TurnPlanner(recipe, answers, style, () => null);
         IDuelist cpu = new SmartDuelist("CPU", 3, context, s => seen.Log.Add("> " + s), style, null, seen.Planner);

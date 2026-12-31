@@ -362,6 +362,12 @@ namespace YgoCampaign.Game
         /// <summary>Today's Pick (by code: the editor's Find in packs passes its own shelves' copy).</summary>
         private bool IsPick(PackSet set) => _pick != null && set.Info.Code == _pick.Info.Code;
 
+        /// <summary>A pack or a box of today's Pick was bought, and saved: the campaign hears of it (JAK-60), and shows what it found when its screen opens.</summary>
+        private void PickBought(PackSet set)
+        {
+            if (Calendar?.Running == true && IsPick(set)) _state.RaiseSecret("pickbought");
+        }
+
         /// <summary>The counter product's set today (the Tournament Pack).</summary>
         private bool IsProduct(PackSet set) => _productSet != null && ReferenceEquals(set, _productSet);
 
@@ -1498,6 +1504,7 @@ namespace YgoCampaign.Game
                 return;
             }
             _state.Save();
+            if (!CampaignState.SecretsMutant("pickevent")) PickBought(set);
             int atGus = AtGusPrice(set, prices);
             _status.text = $"Bought {(packs == 1 ? "a pack" : $"{packs} packs")} of {set.Info.Name} for {cost:N0} DP"
                            + (atGus == 0 ? "." : atGus == packs ? " at Gus's price." : $" ({atGus} at Gus's price).");
@@ -1645,7 +1652,8 @@ namespace YgoCampaign.Game
         private void OpenPack(PackSet set)
         {
             var T = UiTheme.Current;
-            if (_packsLeft <= 0)
+            bool another = _packsLeft <= 0;
+            if (another)
             {
                 // "Next pack" after the bought ones: buy another, at today's quote.
                 if (IsProduct(set) && ProductLeft() <= 0) { _openingSummary.text = $"<color={T.BadHex}>{SoldOutLine()}</color>"; return; }
@@ -1669,6 +1677,7 @@ namespace YgoCampaign.Game
             foreach (var (pull, isNew, added) in _state.Profile!.OpenPack(set, _rng, price, out _refund))
                 _pack.Add(new PackCard { Pull = pull, New = isNew, Added = added, Hit = PackOdds.IsHit(set, pull.Rarity), Tags = TagsOf(pull.Code) });
             _state.Save();
+            if (another && !CampaignState.SecretsMutant("pickevent")) PickBought(set);
             // A set completed by this pack: its framed card and poster (card unlocks; saved when it pays).
             int copiesBefore = _state.Profile!.Collection.Total;
             // Held until the last card is face up (Summarize): "Gus frames..." or a new stamp would give the pull away.
@@ -1725,6 +1734,7 @@ namespace YgoCampaign.Game
             if (!box.Opened) { _status.text = $"<color={T.BadHex}>The box couldn't be opened.</color>"; return; }
             _box = box;
             _state.Save();
+            if (!CampaignState.SecretsMutant("pickbox")) PickBought(set);
             int copiesBefore = profile.Collection.Total;
             var unlocks = _state.CheckSets();
             _unlockCopies = profile.Collection.Total - copiesBefore;

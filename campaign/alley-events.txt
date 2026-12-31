@@ -299,7 +299,8 @@ pieces: Fiendsmith's Lacrima, Phantom of Yubel, Sangan
 stakes: Fiendsmith's Lacrima
 ready: no
 
-# Wave 2 (section 14.4): the deck files don't exist yet; a build that isn't ready never sits and skips its deck checks.
+# Wave 2 (section 14.4): no deck files yet (nl-kewl-tune and its base kewl-tune, nl-maliss, nl-ladr, nl-toon); a build that isn't
+# ready never sits and skips its deck checks. --nolimits-test lists the missing decks and fails if a ready: yes build has none.
 build: remy
 handle: Rotary
 deck: nl-kewl-tune

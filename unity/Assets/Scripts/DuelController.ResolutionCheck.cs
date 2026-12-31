@@ -389,6 +389,8 @@ namespace YgoCampaign.Game
             yield return Frames(4);
             Report($"3. the choice survives a Settings Refresh (\"{_settings.DebugRowValue("Resolution")}\")", _settings.DebugRowValue("Resolution") == "1280 x 720");
             // The keyboard: Enter on the focused Picker's cursor (the ticked row) after one Down picks the next one.
+            _settings.DebugShowRow("Resolution"); // (opened again, Settings is at its top)
+            yield return Frames(4);
             if (Button() is Vector2 at2) yield return Click(at2);
             yield return Frames(4);
             string cursor0 = Picker.DebugCursor;

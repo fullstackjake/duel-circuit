@@ -126,6 +126,16 @@ namespace YgoCampaign.Game
         /// <summary>How opaque a decision dialog's pane is (the one alpha held here: the palettes differ in it).</summary>
         public float DialogAlpha { get; private set; }
 
+        // The turn header pill (Clear, JAK-96): blue your turn, red theirs, the same in every palette (whose turn is a gameplay
+        // colour). Two lines round it, a light edge and a dark rim: on any mat one of the two is at least 3:1 (JAK-142: a red
+        // edge alone sank into a dark red mat). White words are 4.5:1 or more on both fills, also at the pulse's glint.
+        /// <summary>The pill's fill on your turn and the light edge inside it.</summary>
+        public static readonly Color PillBlue = Ui.Hex("#1D4F86"), PillBlueEdge = Ui.Hex("#9CCBFF");
+        /// <summary>The pill's fill on their turn and the light edge inside it.</summary>
+        public static readonly Color PillRed = Ui.Hex("#8E3B3B"), PillRedEdge = Ui.Hex("#FFA8A8");
+        /// <summary>The dark rim outside the pill's edge.</summary>
+        public static readonly Color PillRim = Ui.Hex("#0E121B");
+
         /// <summary><see cref="Text"/> as a rich-text colour ("#RRGGBB").</summary>
         public string TextTag => "#" + ColorUtility.ToHtmlStringRGB(Text);
 

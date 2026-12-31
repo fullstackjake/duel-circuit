@@ -145,7 +145,9 @@ namespace YgoCampaign.Game
         {
             int n = _deck.Main.Count + _deck.Extra.Count + _deck.Side.Count;
             if (n < ClearAsksFrom || Mutant("clear:noask")) { ClearDeck(); return; }
-            Ask("clear", $"Clear all {n} cards from {ShownName}?", "Main, Extra and Side empty out. Undo brings them back.", "Clear deck", removes: true, ClearDeck);
+            bool capsule = InCapsule && !CapsuleMutant("ed:clear"); // (no Side Deck there, and "capsule:you" is no name to show: JAK-123)
+            Ask("clear", $"Clear all {n} cards from {(capsule ? "your capsule deck" : ShownName)}?",
+                $"{(capsule ? "Main and Extra" : "Main, Extra and Side")} empty out. Undo brings them back.", "Clear deck", removes: true, ClearDeck);
         }
 
         // ---- For checks -----------------------------------------------------------------------------------------------------

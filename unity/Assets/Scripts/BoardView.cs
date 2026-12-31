@@ -2273,10 +2273,12 @@ namespace YgoCampaign.Game
             _renderPending = null;
             // The action tags' word for the cards built now: "TARGET" while the decision picks cards, else "CAN PLAY"; put
             // back after (JAK-96).
+            // The hand's spacing is put back the same way (each hand sets its own: a tag too wide for it takes a shorter word, JAK-142).
             var actionWord0 = CardView.ActionWord;
+            float handSpacing0 = CardView.HandSpacing;
             CardView.ActionWord = ActionWordNow();
             try { RenderBoard(board, deferTurnDisplay); }
-            finally { CardView.ActionWord = actionWord0; }
+            finally { CardView.ActionWord = actionWord0; CardView.HandSpacing = handSpacing0; }
         }
 
         private void RenderBoard(BoardState board, bool deferTurnDisplay)
@@ -2327,6 +2329,7 @@ namespace YgoCampaign.Game
                 var count = pb.Hand.Count;
                 var spacing = Mathf.Min(HandCardSize.x * 0.86f, 760f / Mathf.Max(1, count));
                 float spread = Mathf.Min(5f, 36f / Mathf.Max(1, count));
+                CardView.HandSpacing = spacing;
                 for (int i = 0; i < count; i++)
                 {
                     if (pb.Hand[i] is not FieldCard h) continue;
@@ -3288,7 +3291,8 @@ namespace YgoCampaign.Game
         private void UpdateKeys()
         {
             // The first-run Board display chooser over the duel takes every key (its Esc, arrows and Enter are its own, JAK-96).
-            if (BoardChooser.Blocking) return;
+            // (`-boardmutant escthrough`: they reach the board too.)
+            if (BoardChooser.Blocking && DebugStage1Mutant != "escthrough") return;
 #if ENABLE_INPUT_SYSTEM
             var keys = UnityEngine.InputSystem.Keyboard.current;
             // (Not while the deck editor is open over the duel, or left it with this Esc: that Esc is the editor's.)
