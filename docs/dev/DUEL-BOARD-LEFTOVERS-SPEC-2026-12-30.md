@@ -146,6 +146,34 @@ reveal` and each new `-padmutant`; `-boardcheck` in full, plain and with `-board
 rows touched; `python3 tools/check_color_literals.py`; `--campaign-test`, `--deckbuilding-test`, `--texts-check`. Screenshots
 looked at by a person or an agent at 1280x720, 1280x800 and 1920x1080.
 
+## As built (2026-12-30)
+
+Where the code differs from the parts above, or says more:
+
+- **Part A.** The coin-and-die rule grew. A run that holds a token is played on to the end of its chain link, and it gives no
+  form if anything is rolled, drawn, milled or revealed after its first prompt (`SummonLookahead.PlayOn`, `Rolls`). Without
+  that the form could tell the result early. It can refuse a form that would have been safe; the player then gets the plain
+  prompts. New row R17, mutants `tokentoss`, `tokenstop`, `tokenmill`.
+- **Known limits.** A Lua script that asks for a plain random number sends no message, so the rule can't see it. A run with
+  no token in it (two monsters from the Graveyard, then a coin) still has the older version of the same leak.
+- **Part B.** While a move is pending no part of the form shows a tooltip: the zones are under it. The pad's strip names
+  "check field" by the button `ControllerBindings` gives. The "jump with a tray open" row is named for what it does; the
+  replay controls can't be driven from the check. Rows F15, F18, F19 and T6 have no mutant of their own.
+- **Part C.** The board's pad frame, marker and hint strip are away while the chooser is open, and come back after.
+  The review added: a pointer the pad has hidden neither lights a button nor takes the focus, and the A that picks never
+  reaches the board as a click, whichever script runs first (row S3-7g).
+- **Part D.** A word too wide for a set label breaks with a hyphen before the name is cut with "…". The name is wrapped by
+  its drawn width: at 1920x1022 letters are drawn a little wider than the layout says, and a name took a third line. From 20
+  cards in a hand the short tags overlap again by a unit or so.
+- **Part E.** S3-0 compares with the stored board only in a real 1920x1080 window on the Classic palette. It sees place, colour
+  and words, not a change inside a baked sprite. `custom:` with no letters is refused.
+
+**Left, and why**
+
+- The pad's hint strip over the version line on Settings (JAK-142): the Settings screen was off limits.
+- The comment above `-boarddisplay` in `DuelController.cs` doesn't list plain `custom`: off limits.
+- Decisions 1 to 5 below: left out on purpose.
+
 ## Owner decisions
 
 The build follows the recommendation (listed first) until the owner says otherwise.
