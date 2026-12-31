@@ -3730,11 +3730,14 @@ namespace YgoCampaign.Game
             Report($"code ({code.Length} chars) reads back with the same moves", back != null && back.Responses.Count == replay.Responses.Count);
 
             // 8. Mats (replay format 5): a mat the duel chose by name (your era mat, a table's) rides in the code and shows on
-            // playback; mats rebuilt from the seats record nothing. A duel that shuffles after a Deck look
-            // (DuelFlags.ShuffleAfterDeckLook, every new duel) is written as format 6 either way, which a build before it
-            // refuses; one without the flag is still written as format 4 (no mat) or 5 and still loads and plays.
+            // playback; mats rebuilt from the seats record nothing. Every new duel shuffles after a Deck look
+            // (DuelFlags.ShuffleAfterDeckLook) and ends cloned effects (DuelFlags.ClonesOwnSerial), so it is written as format 7
+            // either way, which a build before it refuses; with neither flag it is still written as format 4 (no mat) or 5 and
+            // still loads and plays.
             bool shuffles = (replay.Settings.Flags & DuelFlags.ShuffleAfterDeckLook) != 0;
             Report($"a new duel shuffles after a Deck look (flags 0x{replay.Settings.Flags:x})", shuffles);
+            bool clones = (replay.Settings.Flags & DuelFlags.ClonesOwnSerial) != 0;
+            Report($"a new duel ends cloned effects like any other (flags 0x{replay.Settings.Flags:x})", clones);
             Report($"a duel whose mats come from its seats records none ({string.Join(" | ", replay.Mats.Select(m => m.Length == 0 ? "-" : m))})", replay.Mats.All(m => m.Length == 0));
             var matKeys = Playmat.Signatures.Keys.Where(k => k.StartsWith("era-")).Take(2).ToList();
             if (matKeys.Count == 2 && back != null)
@@ -3749,21 +3752,21 @@ namespace YgoCampaign.Game
                 yield return null;
                 bool Shows(int seat) => _view.Mat.ThemeOf(seat).Accent == Playmat.Signatures[matKeys[seat]].Theme.Accent;
                 Report($"recorded mats ({matKeys[0]}, {matKeys[1]}) are written as format {CodeVersion(mattedCode)}, read back from the code and show on playback",
-                    CodeVersion(mattedCode) == (shuffles ? 6 : 5) && matted != null && matted.Mats.SequenceEqual(matKeys) && Shows(0) && Shows(1));
+                    CodeVersion(mattedCode) == (clones ? 7 : shuffles ? 6 : 5) && matted != null && matted.Mats.SequenceEqual(matKeys) && Shows(0) && Shows(1));
             }
             else Report("two era mats in mats.txt for the mat step", false);
             var plainCode = replay.ToCode();
             var old = Replay.FromCode(plainCode);
             if (old != null) WatchReplay(old, 0);
             Report($"with no mat recorded the code is format {CodeVersion(plainCode)}; it loads ({old?.Responses.Count} answers) with default mats, and plays",
-                CodeVersion(plainCode) == (shuffles ? 6 : 4) && old != null && old.Responses.Count == replay.Responses.Count && old.Mats.All(m => m.Length == 0) && _watching == old);
+                CodeVersion(plainCode) == (clones ? 7 : shuffles ? 6 : 4) && old != null && old.Responses.Count == replay.Responses.Count && old.Mats.All(m => m.Length == 0) && _watching == old);
 
-            // A replay without the flag (recorded before it): written as format 4, or 5 with a mat (the last build reads
+            // A replay without the flags (recorded before them): written as format 4, or 5 with a mat (the last build reads
             // both), keeps its flags through the code, and plays back exactly: the same position twice over.
             var unflagged = Replay.FromCode(replay.ToCode());
             if (unflagged != null)
             {
-                unflagged.Settings.Flags &= ~DuelFlags.ShuffleAfterDeckLook;
+                unflagged.Settings.Flags &= ~(DuelFlags.ShuffleAfterDeckLook | DuelFlags.ClonesOwnSerial);
                 var unflaggedCode = unflagged.ToCode();
                 var unflaggedBack = Replay.FromCode(unflaggedCode);
                 int mattedVersion = -1;
@@ -3787,7 +3790,7 @@ namespace YgoCampaign.Game
                 }
                 Report($"a replay without the flag is format {CodeVersion(unflaggedCode)} ({mattedVersion} with a mat), keeps its flags (0x{unflaggedBack?.Settings.Flags:x}) and plays back the same twice (tick {firstTicks}: {first}; as the live duel: {first == live})",
                     CodeVersion(unflaggedCode) == 4 && mattedVersion == 5 && unflaggedBack != null
-                    && (unflaggedBack.Settings.Flags & DuelFlags.ShuffleAfterDeckLook) == 0 && unflaggedBack.Responses.Count == replay.Responses.Count
+                    && (unflaggedBack.Settings.Flags & (DuelFlags.ShuffleAfterDeckLook | DuelFlags.ClonesOwnSerial)) == 0 && unflaggedBack.Responses.Count == replay.Responses.Count
                     && first.Length > 0 && first == second && firstTicks == secondTicks);
             }
             else Report("the replay reads back for the unflagged step", false);
