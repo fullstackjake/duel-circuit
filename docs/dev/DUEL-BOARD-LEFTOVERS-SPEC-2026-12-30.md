@@ -172,6 +172,13 @@ Where the code differs from the parts above, or says more:
 
 - The pad's hint strip over the version line on Settings (JAK-142): the Settings screen was off limits.
 - The comment above `-boarddisplay` in `DuelController.cs` doesn't list plain `custom`: off limits.
+- `-boarddisplay` as the last word on the command line, with no value: ignored without a line. `Arg()` in `DuelController.cs`
+  returns null before `Parse` sees it: off limits.
+- A tray wider than the form (Morphing Jar #2: six cards, three columns) sticks out on both sides of it. The panel's layout
+  wasn't part of this work.
+- From about 16 cards the ends of a hand's arc run off the bottom of the screen, and at 18 the outer PLAY tags with them. The
+  hand's arc is Classic's too, so it wasn't changed.
+- S3-9's pass with you playing still ends early in the duel; a longer scripted duel would see more of the decision list.
 - Decisions 1 to 5 below: left out on purpose.
 
 ## Owner decisions
