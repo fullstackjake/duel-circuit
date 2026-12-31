@@ -17,7 +17,7 @@ namespace Ygo.Harness;
 /// core with `--reveal-probe`'s staging. Rows R1 to R17 (R16 and R17: tokens, JAK-129); a mutant turns one rule off to show
 /// that the rows which hold it fail: planbytes R1 R16, selbytes R1, nodrop R2 R12, shortrun R3 R16, selectfirst R4,
 /// earlytray R5, nofates R6, quiet R7, sharedlog R9 R16, plainzone R10, anyselection R11, probeagain R12, codematch R13,
-/// noendquiet R14, leakorigin R15, anycreated R15, notokens R15 R16 R17, tokentoss R17, tokenstop R17, tokenmill R17. Exits
+/// noendquiet R14, leakorigin R15, anycreated R15, notokens R15 R16 R17, tokentoss R17, tokenstop R17, tokenmill R17, gravetoss R17. Exits
 /// non-zero when a row fails (so a mutant run exits non-zero; its last line says whether exactly the named rows failed).
 /// </summary>
 public static class RevealTest
@@ -44,6 +44,7 @@ public static class RevealTest
         ["sharedlog"] = new[] { "R9", "R16" }, ["plainzone"] = new[] { "R10" }, ["anyselection"] = new[] { "R11" }, ["probeagain"] = new[] { "R12" },
         ["codematch"] = new[] { "R13" }, ["noendquiet"] = new[] { "R14" }, ["leakorigin"] = new[] { "R15" }, ["anycreated"] = new[] { "R15" },
         ["notokens"] = new[] { "R15", "R16", "R17" }, ["tokentoss"] = new[] { "R17" }, ["tokenstop"] = new[] { "R17" }, ["tokenmill"] = new[] { "R17" },
+        ["gravetoss"] = new[] { "R17" },
     };
 
     private static bool _verbose;
@@ -91,7 +92,7 @@ public static class RevealTest
             Row("R14", "a plan whose link ends with steps never asked closes quietly (PlansEndedEarly), no drop line", R14);
             Row("R15", "a form only names monsters the player can already see (PublicOrigin)", R15);
             Row("R16", "tokens get the form: as many entries as tokens, LandsIn, the plan's bytes equal the clicks', both probe paths agree", R16);
-            Row("R17", "a token run with anything rolled, drawn or revealed after its first prompt gives no form, whatever the result", R17);
+            Row("R17", "a run with anything rolled, drawn or revealed after its first prompt gives no form, whatever the result (cards the player already sees tell nothing)", R17);
         }
         finally
         {
@@ -1122,6 +1123,10 @@ public static class RevealTest
             + "\te1:SetCode(EVENT_FREE_CHAIN)\n\te1:SetOperation(s.activate)\n\tc:RegisterEffect(e1)\nend\n"
             + "function s.activate(e,tp)\n\tlocal function put(code,pos) Duel.SpecialSummonStep(Duel.CreateToken(tp,code),0,tp,tp,false,false,pos) end\n"
             + "\tlocal function revive(code) Duel.SpecialSummonStep(Duel.GetFirstMatchingCard(Card.IsCode,tp,LOCATION_GRAVE,0,nil,code),0,tp,tp,false,false,POS_FACEUP) end\n"
+            // show(n): the top n cards of the player's Deck are revealed (their tray); pull(code): one of them is summoned; rest(): the others go to the hand.
+            + "\tlocal tray\n\tlocal function show(n) Duel.DisableShuffleCheck() tray=Duel.GetDecktopGroup(tp,n) Duel.ConfirmDecktop(tp,n) end\n"
+            + "\tlocal function pull(code) local c=tray:Filter(Card.IsCode,nil,code):GetFirst() tray:RemoveCard(c) Duel.DisableShuffleCheck() Duel.SpecialSummonStep(c,0,tp,tp,false,false,POS_FACEUP) end\n"
+            + "\tlocal function rest() Duel.DisableShuffleCheck() Duel.SendtoHand(tray,nil,REASON_EFFECT) end\n"
             + $"\t{body}\n\tDuel.SpecialSummonComplete()\nend\n";
         return c;
     }
@@ -1228,10 +1233,14 @@ public static class RevealTest
     {
         var bad = new List<string>();
         string first = $"put({Sheep},POS_FACEUP_DEFENSE)", second = $"put({Sheep + 1},POS_FACEUP_DEFENSE)", third = $"put({Sheep + 2},POS_FACEUP_DEFENSE)";
+        string elf = $"revive({Elf})", gemini = $"revive({Gemini})", skull = $"revive({Skull})", shown = $"show(3) pull({Elf}) pull({Celtic})";
+        const string pick = "show(3) Duel.Hint(HINT_SELECTMSG,tp,HINTMSG_SPSUMMON) local g=tray:Select(tp,2,2,nil) Duel.DisableShuffleCheck() for tc in g:Iter() do Duel.SpecialSummonStep(tc,0,tp,tp,false,false,POS_FACEUP) end";
         const string coin = "Duel.TossCoin(tp,1)", monster = "Duel.GetOperatedGroup():GetFirst():IsMonster()";
-        StagedRun Stage(string name, string body, int forms)
+        StagedRun Stage(string name, string body, int forms, Action<Case>? more = null)
         {
-            var run = Play(TokenMaker(body), new Options { UseForm = true });
+            var c = TokenMaker(body);
+            more?.Invoke(c);
+            var run = Play(c, new Options { UseForm = true });
             bad.AddRange(run.Problems.Select(p => $"{name}: {p}"));
             if (run.Human.ProbesRun == 0 || run.FormsSeen != forms) bad.Add($"{name}: {run.FormsSeen} form(s) (want {forms}), {run.Human.ProbesRun} probe(s)");
             if (run.Human.PlansCompleted != forms || run.Human.PlansDropped != 0) bad.Add($"{name}: plans completed {run.Human.PlansCompleted}, dropped {run.Human.PlansDropped}");
@@ -1242,20 +1251,36 @@ public static class RevealTest
             ("a coin between two tokens", $"{first} {coin} {second}", 0),
             ("a die between two tokens", $"{first} Duel.TossDice(tp,1) {second}", 0),
             ("a card picked at random between two tokens", $"{first} Duel.GetFieldGroup(tp,LOCATION_DECK,0):RandomSelect(tp,1) {second}", 0),
-            ("the Deck shuffled between two tokens", $"{first} Duel.ShuffleDeck(tp) {second}", 0),
+            ("the Deck shuffled between two tokens (it shows nothing by itself)", $"{first} Duel.ShuffleDeck(tp) {second}", 1),
             ("a coin between a token and a monster from the GY", $"{first} {coin} revive({Elf})", 0),
             ("a coin after the last token", $"{first} {second} {coin}", 0),
             ("a coin before the first token", $"{coin} {first} {second}", 1),
-            // Runs without a token are as they were (the limit named at SummonLookahead.Probe).
-            ("a coin between two monsters from the GY", $"revive({Elf}) {coin} revive({Gemini})", 1),
-            ("a coin after two monsters from the GY", $"revive({Elf}) revive({Gemini}) {coin}", 1),
+            // The same without a token.
+            ("a coin between two monsters from the GY", $"{elf} {coin} {gemini}", 0),
+            ("a coin after two monsters from the GY", $"{elf} {gemini} {coin}", 0),
+            ("a coin before two monsters from the GY", $"{coin} {elf} {gemini}", 1),
+            ("two monsters from the GY, nothing rolled", $"{elf} {gemini}", 1),
+            ("the opponent's Deck top shown after two monsters from the GY", $"{elf} {gemini} Duel.ConfirmDecktop(1-tp,1)", 0),
+            // From the player's own open tray: its other cards, the opponent's Deck and a shuffle tell nothing; chance and the player's Deck do.
+            ("two monsters from the tray, the rest to the hand", $"{shown} rest()", 1),
+            ("two monsters from the tray, then the opponent's Deck top shown", $"{shown} rest() Duel.ConfirmDecktop(1-tp,3)", 1),
+            ("two monsters from the tray, then a coin", $"{shown} rest() {coin}", 0),
+            ("two monsters from the tray, then a draw", $"{shown} rest() Duel.Draw(tp,1,REASON_EFFECT)", 0),
+            ("one monster from the tray and one from the GY, the rest to the hand", $"show(3) pull({Elf}) {gemini} rest()", 1),
+            ("one monster from the tray and one from the GY, then the opponent's Deck top shown", $"show(3) pull({Elf}) {gemini} rest() Duel.ConfirmDecktop(1-tp,1)", 0),
+            // Cards shown one by one: only those the player could not see tell anything (the X-Krawlers show what they summoned to the opponent).
+            ("two monsters from the GY, then shown to the opponent", $"{elf} {gemini} Duel.ConfirmCards(1-tp,Duel.GetFieldGroup(tp,LOCATION_MZONE,0))", 1),
+            ("two monsters from the tray, then the Deck's bottom card shown", $"{shown} rest() Duel.ConfirmCards(tp,Duel.GetFieldGroup(tp,LOCATION_DECK,0):GetMinGroup(Card.GetSequence))", 0),
+            // N of M: the player picks two of the tray's three monsters.
+            ("two of three from the tray", pick, 1),
+            ("two of three from the tray, then a coin", $"{pick} {coin}", 0),
         };
         foreach (var (name, body, forms) in cases)
         {
             var run = Stage(name, body, forms);
             if (run.Field0.Count != 3) bad.Add($"{name}: {run.Field0.Count} monsters on the field, want the Battle Ox and two more");
         }
-        // One more token on one result only, staged with the same seed for each result: the answer must be the same, or it tells the result.
+        // One more monster on one result only, staged with the same seed for each result: the answer must be the same, or it tells the result.
         var hinges = new (string name, string before, string more)[]
         {
             ("a third token on a coin", $"{first} {second} local hit={coin}==COIN_HEADS", third),
@@ -1263,13 +1288,38 @@ public static class RevealTest
             ("a third token on the card drawn", $"{first} {second} Duel.Draw(tp,1,REASON_EFFECT) local hit={monster}", third),
             ("a third token on the Deck's top card, revealed", $"{first} {second} Duel.ConfirmDecktop(tp,1) local hit=Duel.GetDecktopGroup(tp,1):GetFirst():IsMonster()", third),
             ("a third token on a coin tossed after a question", $"{first} {second} Duel.SelectYesNo(tp,aux.Stringid(id,1)) local hit={coin}==COIN_HEADS", third),
+            ("a second monster from the GY on a coin", $"{elf} local hit={coin}==COIN_HEADS", gemini),
+            ("a third monster from the GY on a coin", $"{elf} {gemini} local hit={coin}==COIN_HEADS", skull),
+            ("a third monster from the GY on the card milled", $"{elf} {gemini} Duel.DiscardDeck(tp,1,REASON_EFFECT) local hit={monster}", skull),
+            ("a third monster from the GY on the card drawn", $"{elf} {gemini} Duel.Draw(tp,1,REASON_EFFECT) local hit={monster}", skull),
+            ("a monster from the GY after two from the tray, on a coin", $"{shown} local hit={coin}==COIN_HEADS", gemini),
         };
         foreach (var (name, before, more) in hinges)
         {
             int yes = Stage($"{name} (if)", $"{before} if hit then {more} end", 0).Field0.Count, no = Stage($"{name} (if not)", $"{before} if not hit then {more} end", 0).Field0.Count;
             if (Math.Abs(yes - no) != 1) bad.Add($"{name}: {yes} and {no} monsters on the field: the two results were not both staged");
         }
-        return (bad.Count == 0, bad.Count == 0 ? string.Join("; ", cases.Select(c => $"{c.name}: {(c.forms == 0 ? "no form" : "a form")}").Concat(hinges.Select(h => $"{h.name}: no form on either result"))) : string.Join("; ", bad));
+        // The same with one of the opponent's hidden cards, staged as a monster and as a Spell (or a low and a high Level): no form for either.
+        const string was = "Duel.GetOperatedGroup():GetFirst()", theirHand = "Duel.GetFieldGroup(tp,0,LOCATION_HAND)", theirSet = "Duel.GetMatchingGroup(Card.IsFacedown,tp,0,LOCATION_ONFIELD,nil)";
+        var hidden = new (string name, string before, uint yes, uint no, uint at)[]
+        {
+            ("the opponent's hand card sent to the GY", $"Duel.SendtoGrave({theirHand},REASON_EFFECT) local hit={was}:IsMonster()", Vorse, DarkHole, Location.Hand),
+            ("the opponent's hand card shown", $"Duel.ConfirmCards(tp,{theirHand}) local hit={theirHand}:GetFirst():IsMonster()", Vorse, DarkHole, Location.Hand),
+            ("the opponent's face-down monster destroyed", $"Duel.Destroy({theirSet},REASON_EFFECT) local hit={was}:GetOriginalLevel()<=4", Vorse, DarkMagician, Location.MZone),
+            ("the opponent's face-down monster turned face-up", $"local t={theirSet}:GetFirst() Duel.ChangePosition(t,POS_FACEUP_DEFENSE) local hit=t:GetLevel()<=4", Vorse, DarkMagician, Location.MZone),
+            ("the opponent's Set card returned to the hand", $"Duel.SendtoHand({theirSet},nil,REASON_EFFECT) local hit={was}:IsCode({DarkHole})", DarkHole, Reborn, Location.SZone),
+        };
+        foreach (var (name, before, yesCard, noCard, at) in hidden)
+        {
+            int[] counts = new[] { yesCard, noCard }.Select(card => Stage($"{name} ({Name(card)})", $"{elf} {gemini} {before} if hit then {skull} end", 0,
+                c => c.Placed.Add(new PlacedCard(1, card, at, at == Location.Hand ? 0u : 3u, Position.FaceDownDefense))).Field0.Count).ToArray();
+            if (counts[0] - counts[1] != 1) bad.Add($"{name}: {counts[0]} and {counts[1]} monsters on the field: the two results were not both staged");
+        }
+        // A copy that was never revealed, milled to the GY place a revealed copy had: it is no card of the tray.
+        foreach (var not in new[] { "", "not " })
+            Stage($"an unrevealed copy of a tray card milled ({(not == "" ? "if" : "if not")} a monster)", $"show(2) pull({Celtic}) Duel.DisableShuffleCheck() Duel.SendtoGrave(tray,REASON_EFFECT) {gemini} Duel.DiscardDeck(tp,1,REASON_EFFECT) "
+                + $"if {not}{monster} then {skull} end", 0, c => c.Top[0] = new[] { Elf, Celtic, Elf, Beaver });
+        return (bad.Count == 0, bad.Count == 0 ? string.Join("; ", cases.Select(c => $"{c.name}: {(c.forms == 0 ? "no form" : "a form")}").Concat(hinges.Select(h => h.name).Concat(hidden.Select(h => h.name)).Select(n => $"{n}: no form on either result")).Append("an unrevealed copy of a tray card milled: no form on either result")) : string.Join("; ", bad));
     }
 
     // ---------------------------------------------------------------- R8

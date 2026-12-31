@@ -154,8 +154,16 @@ Where the code differs from the parts above, or says more:
   form if anything is rolled, drawn, milled or revealed after its first prompt (`SummonLookahead.PlayOn`, `Rolls`). Without
   that the form could tell the result early. It can refuse a form that would have been safe; the player then gets the plain
   prompts. New row R17, mutants `tokentoss`, `tokenstop`, `tokenmill`.
-- **Known limits.** A Lua script that asks for a plain random number sends no message, so the rule can't see it. A run with
-  no token in it (two monsters from the Graveyard, then a coin) still has the older version of the same leak.
+- **Known limits.** A Lua script that asks for a plain random number sends no message, so the rule can't see it. A card
+  that summons from your open tray, then reveals the opponent's Deck and goes on differently for what it shows, would tell
+  that early (one more monster, or where your other cards go); no real card is known to. Cyber Jar gets the plain prompts
+  while Convulsion of Nature is on the field: each new top card lies open.
+- **Every run, not only tokens (2026-12-31, the owner's go-ahead).** The rule above first covered runs with a token. Two
+  monsters from the Graveyard and then a coin had the same leak, so it now covers every run, and also a card shown, moved or
+  turned up from a place the player can't see (the opponent's hand, Set cards). What the player already knows doesn't count:
+  a card of an open reveal, or their own cards shown to the opponent (the X-Krawlers). A shuffle shows nothing by itself.
+  When every monster is from your own open tray, what the opponent's Deck shows doesn't count, or Cyber Jar would lose the
+  form. Mutant `gravetoss` (R17) looks only at token runs, as before.
 - **Part B.** While a move is pending no part of the form shows a tooltip: the zones are under it. The pad's strip names
   "check field" by the button `ControllerBindings` gives. The "jump with a tray open" row is named for what it does; the
   replay controls can't be driven from the check. Rows F15, F18, F19 and T6 have no mutant of their own.
