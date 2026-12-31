@@ -1,0 +1,32 @@
+# YgoCampaign save. One fact per line; one line per card copy: copy <id> <rarity> <grade> <wear seed> <copy id> <source>.
+version 1
+started 2026-12-30T17:50:15.5011740Z
+dp 600
+deck 
+packs 0
+exp 0
+tokens 0 0
+bought 0 0
+eralimited 0
+cycle 0
+library 1
+spent mats 400
+capsule 1 0 0
+capsulebox c2017 lap=0 drawn=35,18,26 shelf=35,18,26
+capsulerun box=c2017 pool=26 level=0 free=1 par=1430 gus=- round=3 results=LW phase=Seat opened=12 stamp=a855007f n=1 seed=f0c57409 replays=0 packs=12
+capsulerunpack 0 CIBR 83293307@Common 71133680@Common 27877771@Common 70298454@Common 7805147@Common 7805147@Common 20720928@Common 91665064@Rare 28486799@Rare
+capsulerunpack 1 CIBR 70410002@Common 91269402@Common 54088068@Common 39998992@Common 93236220@Common 27664101@Common 83293307@Common 83477829@Rare 89208725@Rare
+capsulerunpack 2 CIBR 28593329@Common 92327802@Common 28593329@Common 27664101@Common 15710054@Common 92481084@Common 68353324@ShortPrint 66015185@Rare 13482075@SecretRare
+capsulerunpack 3 CIBR 75059201@Common 83293307@Common 4591250@Common 89320376@Common 68507541@Common 49655592@Common 49477180@Common 79176962@Rare 66719533@UltraRare
+capsulerunpack 4 EXFO 39271553@Common 55787576@Common 53620899@Common 63053267@Common 63092423@Common 62753201@Common 63875853@ShortPrint 2930675@Rare 3909436@SuperRare
+capsulerunpack 5 EXFO 16632144@Common 94142993@Common 209710@Common 16632144@Common 94142993@Common 49847524@Common 99157310@Common 58811192@Rare 42908201@Rare
+capsulerunpack 6 EXFO 61818176@Common 62753201@Common 75119040@Common 92080692@Common 37480144@Common 94142993@Common 87170768@ShortPrint 24207889@SuperRare 24484270@SuperRare
+capsulerunpack 7 EXFO 99157310@Common 99157310@Common 75676192@Common 36694815@Common 29185231@Common 269510@Common 55787576@Common 13452889@Rare 27354732@UltraRare
+capsulerunpack 8 FLOD 7986397@Common 57769391@Common 43464884@Common 97729135@Common 23331400@Common 70975131@Common 60375194@Common 64514892@Rare 42790071@UltraRare
+capsulerunpack 9 FLOD 33971095@Common 97273514@Common 72819261@Common 70975131@Common 85008676@Common 23331400@Common 25163979@Common 97947705@Rare 71797713@SuperRare
+capsulerunpack 10 FLOD 44586426@Common 57769391@Common 25163979@Common 4914353@Common 23331400@Common 87475570@Common 59490397@Common 18214905@SuperRare 10158145@SecretRare
+capsulerunpack 11 FLOD 60375194@Common 7969770@Common 77307161@Common 4914353@Common 60375194@Common 86938484@Common 23331400@Common 75452921@SuperRare 10158145@SecretRare
+capsulerunseats 27 13
+capsulerundeck 209710x1 10158145x2 15710054x1 18214905x1 23331400x3 27354732x1 27664101x2 27877771x1 33971095x1 36694815x1 42908201x1 43464884x1 44586426x1 49477180x1 53620899x1 54088068x1 61818176x1 66719533x1 70298454x1 71133680x1 72819261x1 83293307x3 83477829x1 85008676x1 87475570x1 89320376x1 92080692x1 94142993x3 97947705x1 99157310x3 | 4914353x2 13452889x1 39998992x1 49847524x1 64514892x1 66015185x1 75119040x1 75452921x1 75676192x1 97273514x1
+copies 20903 1
+duels 0

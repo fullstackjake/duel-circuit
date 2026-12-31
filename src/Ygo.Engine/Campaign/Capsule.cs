@@ -36,6 +36,18 @@ namespace Ygo.Engine.Campaign
         public List<int> SeatsMet = new List<int>();
         /// <summary>Your deck, once saved from the pile (Main and Extra in id order).</summary>
         public Deck? Deck;
+        /// <summary>
+        /// Begun by a build that signs its sittings (JAK-121): the run line ends in the DP the ledger showed sittings had moved when this one
+        /// last changed (<see cref="PaidThen"/>, "paid=") and a check over everything in the block but the cards ("check="). False for a
+        /// sitting an earlier version saved: it is written back as it was, without them, and <see cref="CapsulePlay"/> recomputes what it can.
+        /// </summary>
+        internal bool Signed;
+        internal int PaidThen;
+        /// <summary>
+        /// Read from a save and not yet compared with the data and with the profile's ledger and salt (JAK-121): the load has neither,
+        /// so <see cref="CapsulePlay"/> does it the first time it reads the sitting with each. Never set on a sitting begun in this session.
+        /// </summary>
+        internal bool UnreadByData, UnreadByProfile;
 
         /// <summary>
         /// The pile: a standalone Collection of every pull (Add(code, rarity), no set code, so copies play current text). Never
@@ -87,9 +99,19 @@ namespace Ygo.Engine.Campaign
             FrameLine = "capsuleframe", Run = "capsulerun", RunPack = "capsulerunpack", RunMet = "capsulerunmet", RunSeats = "capsulerunseats",
             RunDeck = "capsulerundeck", LiveLine = "capsulelive", RunDeposit = "capsulerundeposit";
 
-        // Loading bookkeeping: whether the sitting's "capsulerun" line was read, how many packs it says, and whether any of its lines was bad.
+        /// <summary>
+        /// A signed sitting's check (JAK-121): its block's values and the live token, so a value typed over in one of its lines is seen. The
+        /// cards aren't in it (a data update may renumber them in the save): the deck is held to the pile, the pile to the vault.
+        /// </summary>
+        private static uint Check(CapsuleRun a, string? live) => Hash.Mix(CardUnlocks.StableHash(string.Join("|",
+            a.Box, I(a.Pool), I(a.Level), a.Free ? "1" : "0", BitConverter.DoubleToInt64Bits(a.Par).ToString(Inv), a.GusPool is int g ? I(g) : "-", I(a.Round), a.Results,
+            a.Phase.ToString(), I(a.Opened), a.Stamp, I(a.Counter), a.Seed.ToString(Inv), I(a.Replays), I(a.Packs.Count), I(a.Deposit), I(a.PaidThen),
+            Pairs(a.MetAtStart), string.Join(" ", a.SeatsMet.Select(I)), live ?? "-")), a.Seed, Capsules.Salt);
+
+        // Loading bookkeeping: the check a signed run line carried; whether the sitting's "capsulerun" line was read, how many packs it says, and whether any of its lines was bad.
         private bool _runLine, _runBad, _runDeposit;
         private int _runPacks = -1;
+        private uint _runCheck;
 
         private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
         private static string I(int n) => n.ToString(Inv);
@@ -161,7 +183,9 @@ namespace Ygo.Engine.Campaign
                   .Append(" results=").Append(a.Results.Length > 0 ? a.Results : "-").Append(" phase=").Append(a.Phase.ToString())
                   .Append(" opened=").Append(I(a.Opened)).Append(" stamp=").Append(a.Stamp.Length > 0 ? a.Stamp : "-")
                   .Append(" n=").Append(I(a.Counter)).Append(" seed=").Append(a.Seed.ToString("x8", Inv))
-                  .Append(" replays=").Append(I(a.Replays)).Append(" packs=").Append(I(a.Packs.Count)).AppendLine();
+                  .Append(" replays=").Append(I(a.Replays)).Append(" packs=").Append(I(a.Packs.Count));
+                if (a.Signed) sb.Append(" paid=").Append(I(a.PaidThen)).Append(" check=").Append(Check(a, Live).ToString("x8", Inv));
+                sb.AppendLine();
                 for (int k = 0; k < a.Packs.Count; k++)
                 {
                     sb.Append(RunPack).Append(' ').Append(I(k)).Append(' ').Append(a.Packs[k].Set);
@@ -211,7 +235,7 @@ namespace Ygo.Engine.Campaign
             return true;
         }
 
-        private CapsuleRun EnsureRun() => Active ??= new CapsuleRun();
+        private CapsuleRun EnsureRun() => Active ??= new CapsuleRun { UnreadByData = true, UnreadByProfile = true };
 
         /// <summary>
         /// Reads one save line split as Profile.Load splits it (<paramref name="rest"/>: the text after the key). True when it was a
@@ -318,12 +342,15 @@ namespace Ygo.Engine.Campaign
                             case "seed": ok = uint.TryParse(v, NumberStyles.HexNumber, Inv, out a.Seed) && v.Length == 8; break;
                             case "replays": ok = N(v, out a.Replays); break;
                             case "packs": ok = N(v, out _runPacks); break;
+                            case "paid": ok = N(v, out a.PaidThen); break;
+                            case "check": ok = uint.TryParse(v, NumberStyles.HexNumber, Inv, out _runCheck) && v.Length == 8; break;
                             default: ok = false; break;
                         }
                         if (!ok || !seen.Add(k)) _runBad = true;
                     }
                     foreach (var need in new[] { "box", "pool", "level", "free", "par", "gus", "round", "results", "phase", "opened", "stamp", "n", "seed", "replays", "packs" })
                         if (!seen.Contains(need)) _runBad = true;
+                    a.Signed = seen.Contains("check");   // (without it: an earlier version's sitting)
                     return true;
                 }
                 case RunPack:
@@ -377,7 +404,8 @@ namespace Ygo.Engine.Campaign
         /// <summary>
         /// Whether the sitting in progress loaded whole: its run line read with every field, the packs it names (each a full pack),
         /// a round and record that agree, a phase its packs and deck allow, a counter and a tape the state has reached, a seat list as
-        /// long as the record, and no bad line in its block.
+        /// long as the record, the met-history its box has, its check if it is signed, and no bad line in its block. What needs the vaults, the ledger or the
+        /// save's salt is checked by <see cref="CapsulePlay"/> (JAK-121).
         /// </summary>
         public bool ActiveValid
         {
@@ -392,9 +420,13 @@ namespace Ygo.Engine.Campaign
                 if (a.Packs.Count == 0 || a.Packs.Any(p => p.Pulls.Count != PackCatalog.PackSize || p.Set.Length == 0)) return false;
                 if (a.Round < 1 || a.Results.Length != a.Round - 1 || !a.Results.All(Letter)) return false;
                 if (a.Deposit < 0 || (a.Free && (a.Deposit > 0 || a.Level > 0))) return false;   // (the free seat is tape 0's alone)
-                // A tape the save hasn't opened (JAK-121): no seat there was ever sold. One raised within the open tapes can't be told (the
-                // seat's price isn't saved), nor any at MaxLevel, where the open level may have been cut at load (a mod with more tapes).
+                // A tape the save hasn't opened (JAK-121): no seat there was ever sold. Not told at MaxLevel, where the open level may have
+                // been cut at load (a mod with more tapes). One raised within the open tapes fails the check, or is CapsulePlay's to tell.
                 if (LevelOpen < MaxLevel && a.Level > LevelOpen) return false;
+                // The box was on the shelf when it was paid for, and its met-history only changes when a sitting ends: the copy taken at
+                // payment (it picks who sits) is still the box's own.
+                if (!Boxes.TryGetValue(a.Box, out var own) || own.Met.Count != a.MetAtStart.Count
+                    || a.MetAtStart.Any(m => !own.Met.TryGetValue(m.Key, out var at) || at != m.Value)) return false;
                 if (a.SeatsMet.Count != a.Results.Length || a.SeatsMet.Distinct().Count() != a.SeatsMet.Count) return false;
                 if (a.Opened < 0 || a.Opened > a.Packs.Count) return false;
                 if ((a.Phase == CapsulePhase.Open) != (a.Opened < a.Packs.Count)) return false;
@@ -411,10 +443,14 @@ namespace Ygo.Engine.Campaign
         /// <summary>
         /// Drops a sitting that didn't load whole (a truncated or nonsense capsulerun block): Active and Live go, nothing is counted
         /// and nothing refunded (the entry was spent). Also drops a live token with no sitting. Profile.Load and <see cref="Read"/>
-        /// call it, so such a save re-writes the same way every time after.
+        /// call it, so such a save re-writes the same way every time after. An open tape the Log can't account for is lowered first.
         /// </summary>
         public void DropBroken()
         {
+            // A finished capsule opens at most one tape, and every finish is on its box's Log row (JAK-121): an open tape past that count was typed in.
+            LevelOpen = (int)Math.Min(LevelOpen, Boxes.Values.Sum(b => (long)b.Played));
+            // (Before anything below changes the sitting: the check is over what was read.)
+            if (_runLine && Active is CapsuleRun read && read.Signed && Check(read, Live) != _runCheck) _runBad = true;
             // A saved deck that isn't drawn from the saved pile is dropped and the sitting goes back to the editor (Build).
             if (Active is CapsuleRun d && d.Deck != null && d.Phase != CapsulePhase.Duel && !DeckFromPile(d))
             {
