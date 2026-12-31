@@ -28,10 +28,34 @@ namespace Ygo.Engine.AI
         public int BeamWidth { get; set; } = 3;
         /// <summary>Options tried at each decision of a line.</summary>
         public int BranchLimit { get; set; } = 6;
-        /// <summary>Time budget for one search, in milliseconds.</summary>
-        public int SearchBudgetMs { get; set; } = 900;
+        /// <summary>
+        /// Work budget for one search, in rollout steps (engine steps its lines played after the decision): once it is spent, no
+        /// further line starts. A step count is the same on every machine and on both rollout paths, so the same recipe and seed
+        /// give the same choices (JAK-134; a time budget, 900 ms before, made them depend on the machine and its load). Every
+        /// line of the opening depth is always played. 20,000: the largest search at the default depth, beam and branch limit in
+        /// the sizing duels took 19,435 steps (60 lines), so a typical search (median 600 to 6,000 steps by deck) runs in full.
+        /// </summary>
+        public int SearchBudgetSteps { get; set; } = 20000;
+        /// <summary>
+        /// The other half of the budget, for long duels: the answers one search may replay, each line counting every answer given
+        /// so far. On the replay path that is what a line really costs (about 0.06 ms an answer: 60 lines at 1,300 answers took 5 s
+        /// and more). It is counted on the lanes too, which don't pay it: a decision falls back to the replay path when memory or
+        /// lanes run out, so a limit on that path alone would make the choice depend on the machine.
+        /// </summary>
+        public int SearchBudgetReplayed { get; set; } = 20000;
+        /// <summary>
+        /// Safety net only, in milliseconds: a search still running after this long starts no further line (the opening depth and
+        /// a line already begun are always finished). Lines on the replay path of a long duel cost far more time for the same
+        /// steps, so that is where it could trip. That choice does depend on the machine, so it counts in
+        /// <see cref="SearchGuardTrips"/> and is warned about (<see cref="ScratchPool.Warning"/>, once a process).
+        /// </summary>
+        public int SearchGuardMs { get; set; } = 60000;
+        /// <summary>Tests only: the milliseconds since the search began, in place of a stopwatch (a slow or a fast machine).</summary>
+        public Func<long>? SearchClock { get; set; }
 
         public static long Searches, SearchRollouts, SearchMilliseconds;
+        /// <summary>Process-wide: rollout steps of all searches, searches the budget cut short, and searches the time guard stopped.</summary>
+        public static long SearchSteps, SearchBudgetCuts, SearchGuardTrips;
 
         private sealed class Line
         {
@@ -43,6 +67,8 @@ namespace Ygo.Engine.AI
             public IdlePrompt? Next;
             public string? NextSignature;
             public string Label = "";
+            /// <summary>Engine steps its rollout took after the decision (counted against the search's budget even if it led nowhere).</summary>
+            public int Steps;
         }
 
         private List<byte[]>? _plan;
@@ -83,6 +109,28 @@ namespace Ygo.Engine.AI
 
             var timer = Stopwatch.StartNew();
             Searches++;
+            long steps = 0, replayed = 0;
+            bool cut = false, guarded = false;
+            Line? Try(Line line)
+            {
+                var played = Play(line, me);
+                steps += line.Steps;
+                replayed += _log.Responses.Count;
+                return played;
+            }
+            // No more lines: the budget (steps, or answers replayed) is spent (the same on every machine), or the time guard tripped.
+            bool Spent()
+            {
+                if (steps >= SearchBudgetSteps || replayed >= SearchBudgetReplayed) return cut = true;
+                if (!guarded && (SearchClock?.Invoke() ?? timer.ElapsedMilliseconds) >= SearchGuardMs)
+                {
+                    guarded = true;
+                    System.Threading.Interlocked.Increment(ref SearchGuardTrips);
+                    ScratchPool.Warn("combo guard", $"a combo search ran into its {SearchGuardMs} ms time guard after {steps} of {SearchBudgetSteps} steps: "
+                                                    + "this duel's choices may not repeat on another machine");
+                }
+                return guarded;
+            }
             try
             {
                 var candidates = MainCandidates(prompt);
@@ -94,14 +142,14 @@ namespace Ygo.Engine.AI
                 Line? usualLine = null;
                 foreach (var c in candidates.Take(Math.Max(BranchLimit, 2)))
                 {
-                    var line = Play(new Line { Path = { c.Response }, Signatures = { signature }, Label = Describe(c, prompt) }, me);
+                    var line = Try(new Line { Path = { c.Response }, Signatures = { signature }, Label = Describe(c, prompt) });
                     if (line == null) return null; // the replay didn't reproduce the duel: don't trust any of it
                     all.Add(line);
                     if (c.Response.SequenceEqual(usual)) usualLine = line;
                 }
                 var frontier = all.OrderByDescending(l => l.Score).Take(BeamWidth).ToList();
 
-                for (int depth = 2; depth <= SearchDepth && timer.ElapsedMilliseconds < SearchBudgetMs; depth++)
+                for (int depth = 2; depth <= SearchDepth; depth++)
                 {
                     var next = new List<Line>();
                     foreach (var parent in frontier)
@@ -109,14 +157,14 @@ namespace Ygo.Engine.AI
                         if (parent.Next == null) continue;
                         foreach (var c in MainCandidates(parent.Next).Take(BranchLimit))
                         {
-                            if (timer.ElapsedMilliseconds >= SearchBudgetMs) break;
+                            if (Spent()) break;
                             var child = new Line
                             {
                                 Path = parent.Path.Append(c.Response).ToList(),
                                 Signatures = parent.Signatures.Append(parent.NextSignature!).ToList(),
                                 Label = parent.Label + ", " + Describe(c, parent.Next),
                             };
-                            var played = Play(child, me);
+                            var played = Try(child);
                             if (played == null) continue;
                             next.Add(played);
                             all.Add(played);
@@ -148,6 +196,8 @@ namespace Ygo.Engine.AI
             finally
             {
                 SearchMilliseconds += timer.ElapsedMilliseconds;
+                System.Threading.Interlocked.Add(ref SearchSteps, steps);
+                if (cut) System.Threading.Interlocked.Increment(ref SearchBudgetCuts);
             }
         }
 
@@ -168,7 +218,8 @@ namespace Ygo.Engine.AI
                     var other = PlayFast(copy, me);
                     bool same = (played == null) == (other == null)
                                 && (played == null || (BitConverter.DoubleToInt64Bits(played.Score) == BitConverter.DoubleToInt64Bits(other!.Score)
-                                                       && played.NextSignature == other.NextSignature));
+                                                       && played.NextSignature == other.NextSignature))
+                                && line.Steps == copy.Steps;
                     if (!same) System.Threading.Interlocked.Increment(ref ScratchDisagreements);
                 }
                 catch (ScratchFallback e) { NoteFallback(e.Message); }
@@ -194,7 +245,7 @@ namespace Ygo.Engine.AI
         {
             var ctx = new DuelContext(duel, _recipe.Cards);
             var feed = new PathFeed(_log.Responses, line.Path, me, ctx);
-            IDuelist policy = new SmartDuelist("plan", 7 + me, ctx, null, _style, _playbook()) { UseRemovalTiming = RemovalTiming, UseCardIdentity = CardIdentity, UseIndestructibleSense = IndestructibleSense, UseBattleTriggerSense = BattleTriggerSense, UseDeckSetSense = DeckSetSense, UseRecoverySense = RecoverySense, UseActivationWindowSense = ActivationWindowSense, UseSelfDamageSense = SelfDamageSense };
+            IDuelist policy = new SmartDuelist("plan", 7 + me, ctx, null, _style, _playbook()) { InRollout = true, UseRemovalTiming = RemovalTiming, UseCardIdentity = CardIdentity, UseIndestructibleSense = IndestructibleSense, UseBattleTriggerSense = BattleTriggerSense, UseDeckSetSense = DeckSetSense, UseRecoverySense = RecoverySense, UseActivationWindowSense = ActivationWindowSense, UseSelfDamageSense = SelfDamageSense };
             var seats = new IDuelist[2];
             seats[me] = new PathDuelist(feed, policy, me);
             seats[1 - me] = new PathDuelist(feed, new PassiveDuelist(_recipe.Cards), 1 - me);
@@ -205,7 +256,7 @@ namespace Ygo.Engine.AI
             {
                 if (feed.ReplayDone && m[0] == Msg.NewTurn) turnOver = true;
             };
-            int steps = 0;
+            line.Steps = 0;
             try
             {
                 while (!turnOver && runner.Step())
@@ -215,7 +266,7 @@ namespace Ygo.Engine.AI
                         if (fast) throw new ScratchFallback("diverged: a fast combo line left the recorded duel");
                         return null;
                     }
-                    if (feed.ReplayDone && ++steps > RolloutPromptLimit * 4) break;
+                    if (feed.ReplayDone && ++line.Steps > RolloutPromptLimit * 4) break;
                 }
             }
             catch (InvalidOperationException)

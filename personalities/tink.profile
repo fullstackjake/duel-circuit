@@ -6,7 +6,7 @@ caution: 0.35
 patience: 0.4
 spending: 0.8
 skill: 1.0
-decks: gadgets, synchron-extreme
+decks: gadgets, synchron-extreme, stall-burn
 intro: One part finds the next... want to see the whole machine?
 win: Clockwork! Everything clicked into place.
 lose: Back to the workshop. Something's loose in there.

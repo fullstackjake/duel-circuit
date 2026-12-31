@@ -1048,6 +1048,12 @@ namespace YgoCampaign.Game
         private string _sweepSig = "";
         /// <summary>An arrival waiting for the turn key to be let go (or for the closed cover, the landings or a reveal to end).</summary>
         private Action? _pendingArrive;
+        /// <summary>For `-albummutant noarrival` (JAK-206, JAK-207): an arrival sweeps nothing. For `sweepunder`: the closed cover doesn't hold it.</summary>
+        internal static bool DebugNoArrivalSweep, DebugSweepUnderCover;
+        /// <summary>For `-albummutant latesweep` (JAK-206): seconds an arrival's sweeps set off late.</summary>
+        internal static float DebugSweepLate;
+        /// <summary>A moment an arrival waits for is running (the closed cover, the landings, a reveal).</summary>
+        private bool SweepMustWait => MomentRunning && !DebugSweepUnderCover;
         /// <summary>For checks: arrivals that swept, and turns whose spread got none (held or fast).</summary>
         public int DebugSweeps { get; private set; }
         public int DebugSweepsSkipped { get; private set; }
@@ -1087,7 +1093,7 @@ namespace YgoCampaign.Game
         /// <summary>Each frame: a waiting arrival goes once nothing holds it (no turn, no held turn key, no moment).</summary>
         private void PendingSweep()
         {
-            if (_pendingArrive == null || _turning || _fTurning || MomentRunning || Time.frameCount - _openedAt <= 2) return;
+            if (_pendingArrive == null || _turning || _fTurning || SweepMustWait || Time.frameCount - _openedAt <= 2) return;
             var held = HeldNow();
             if (held == Held.TurnOn || held == Held.TurnBack) return;
             var arrive = _pendingArrive;
@@ -1121,6 +1127,7 @@ namespace YgoCampaign.Game
             foreach (var it in items) if (it.Rarity != null) _arrived.Add((it.Index, it.Art));
             CardFoil.ClearAlbumSweeps(GusSweepKey); // a new arrival starts its own; the last one's stop
             if ((_grid && _tab != Tab.Front) || CardFoil.Mode == CardFoil.Display.Off || FxSettings.ReducedMotion) return;
+            if (DebugNoArrivalSweep) return;
             float now = Time.unscaledTime;
             bool any = false;
             foreach (var it in items)
@@ -1129,7 +1136,7 @@ namespace YgoCampaign.Game
                 float delay = 0.045f * it.Col + 0.015f * it.Row;
                 var color = CardFoil.PrizeColor(r);
                 color.a = CardFoil.SweepStrength(r);
-                CardFoil.Prizes[it.Key] = new CardFoil.PrizeRun { Start = now + delay, Duration = 0.48f, Kind = CardFoil.PrizeKind.Sweep, Color = color };
+                CardFoil.Prizes[it.Key] = new CardFoil.PrizeRun { Start = now + DebugSweepLate + delay, Duration = 0.48f, Kind = CardFoil.PrizeKind.Sweep, Color = color };
                 DebugLastSweep.Add((it.Index, r, delay));
                 any = true;
             }

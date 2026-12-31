@@ -83,6 +83,12 @@ namespace YgoCampaign.Game
             && (e.keyCode == KeyCode.Return || e.keyCode == KeyCode.KeypadEnter || e.character == '\n' || e.character == '\r' || e.character == '\u0003');
 
         /// <summary>
+        /// The keypad Enter's second event on a Mac: no key code, only U+0003, which InputField types as a line break (it leaves
+        /// out the main Enter's). It is never text (JAK-222).
+        /// </summary>
+        internal static bool IsKeypadEcho(Event e) => e.keyCode == KeyCode.None && e.character == '\u0003' && WindowSize.DebugMutant != "keypadbreak";
+
+        /// <summary>
         /// The window came back from another one, however briefly. The Input System keeps the keys as they were (ClickSupport's
         /// IgnoreFocus), so an Alt let go over there would read as held: Enter would be dead, and the next real press of Alt no
         /// change. A keyboard that reads Alt down starts afresh; <see cref="AltHeld"/> covers an Alt that is held all along.
@@ -99,9 +105,24 @@ namespace YgoCampaign.Game
     }
 
 #if ENABLE_INPUT_SYSTEM
-    /// <summary>The UI's input module, with Submit (Enter on the selected button, row or box) off while Alt is held (<see cref="EnterKey"/>).</summary>
+    /// <summary>
+    /// The UI's input module, with Submit (Enter on the selected button, row or box) off while Alt is held (<see cref="EnterKey"/>),
+    /// and pressed by the keypad's Enter too: Unity's own Submit is the main Enter alone (JAK-222).
+    /// </summary>
     public sealed class GameInputModule : UnityEngine.InputSystem.UI.InputSystemUIInputModule
     {
+        private const string KeypadEnter = "<Keyboard>/numpadEnter";
+
+        /// <summary>(Every time: switched off, the module drops the default actions, and it makes new ones here.)</summary>
+        protected override void OnEnable()
+        {
+            base.OnEnable();
+            var action = submit != null ? submit.action : null;
+            if (action == null || WindowSize.DebugMutant == "keypadsubmit") return;
+            foreach (var binding in action.bindings) if (binding.path == KeypadEnter) return;
+            UnityEngine.InputSystem.InputActionSetupExtensions.AddBinding(action, KeypadEnter);
+        }
+
         public override void Process()
         {
             bool block = eventSystem.sendNavigationEvents && EnterKey.AltEnterDown() && !EnterKey.Down();
@@ -112,7 +133,10 @@ namespace YgoCampaign.Game
     }
 #endif
 
-    /// <summary>The game's text box: an InputField that doesn't take Alt+Enter as its Enter (no submit, no end of edit: typing goes on).</summary>
+    /// <summary>
+    /// The game's text box: an InputField that doesn't take Alt+Enter as its Enter (no submit, no end of edit: typing goes on),
+    /// and to which the keypad's Enter is the main one (no line break left behind, JAK-222).
+    /// </summary>
     public sealed class GameField : InputField
     {
         private readonly Event _event = new Event();
@@ -122,7 +146,7 @@ namespace YgoCampaign.Game
         private string Composition => EventSystem.current != null && EventSystem.current.currentInputModule != null && EventSystem.current.currentInputModule.input != null
             ? EventSystem.current.currentInputModule.input.compositionString : UnityEngine.Input.compositionString;
 
-        /// <summary>InputField's own loop (com.unity.ugui 2.0.0), with Alt+Enter left out: nothing in it can be overridden on its own.</summary>
+        /// <summary>InputField's own loop (com.unity.ugui 2.0.0), with Alt+Enter and the keypad's extra event left out: nothing in it can be overridden on its own.</summary>
         public override void OnUpdateSelected(BaseEventData eventData)
         {
             if (!isFocused) return;
@@ -149,7 +173,7 @@ namespace YgoCampaign.Game
                 // On a Mac the end of a composition (an accent, an input method) sends extra empty events: all dropped, until a
                 // key with something in it or the end of this frame's events (Redraw).
                 if (_composing && Composition.Length == 0 && e.character == 0 && e.modifiers == EventModifiers.None) return true;
-                if (EnterKey.IsAltEnter(e)) return true;
+                if (EnterKey.IsAltEnter(e) || EnterKey.IsKeypadEcho(e)) return true;
                 if (KeyPressed(e) == EditState.Finish)
                 {
                     if (!wasCanceled) SendOnSubmit();

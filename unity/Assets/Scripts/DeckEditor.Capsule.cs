@@ -125,6 +125,7 @@ namespace YgoCampaign.Game
                 {
                     _capsuleOpening = false;
                     _root.gameObject.SetActive(false);
+                    DropPadLegend(); // (Open had set it)
                     (back ?? s.Closed)();
                 }
                 throw;
@@ -245,6 +246,7 @@ namespace YgoCampaign.Game
             // The name is the capsule's: shown, not typed.
             _nameField.interactable = false;
             ShowName("Capsule deck");
+            CapsuleTips(true);
             // Build around card becomes Gus's Auto-build (the tape may not allow it).
             if (BarItemOf("build") is BarItem build)
             {
@@ -269,6 +271,7 @@ namespace YgoCampaign.Game
             _passButtons.SetActive(false);
             _versionPanel.gameObject.SetActive(false);
             _nameField.interactable = true;
+            CapsuleTips(false);
             if (BarItemOf("build") is BarItem build)
             {
                 build.Button.gameObject.SetActive(true);
@@ -282,6 +285,14 @@ namespace YgoCampaign.Game
             // (The next Open sets each tool's interactable state and colour for its mode: ShowBarForMode.)
         }
 
+        /// <summary>Sort's and Clear deck's tooltips without the Side Deck; off: as built (JAK-123).</summary>
+        private void CapsuleTips(bool capsule)
+        {
+            if (CapsuleMutant("ed:tips")) return;
+            if (BarItemOf("sort") is BarItem sort) sort.Tip.Body = capsule ? "Sort Main and Extra: monsters, then Spells, then Traps." : sort.TipBody;
+            if (BarItemOf("clear") is BarItem clear) clear.Tip.Body = capsule ? "Take every card out of Main and Extra. Undo brings them back." : clear.TipBody;
+        }
+
         /// <summary>The help under the search without the Side Deck's right-click (Search.cs's HelpLines otherwise).</summary>
         private const string CapsuleHelpLines = "Click a card to see it. Click it again to add it.\n"
                                                 + "In your deck, click it again to take it out. Drag works too.\n"
@@ -293,8 +304,7 @@ namespace YgoCampaign.Game
         /// </summary>
         private void CapsuleLeftRow(bool capsule)
         {
-            // The Side Deck's band goes with it (its header is hidden in Feedback): a capsule deck has no Side Deck.
-            foreach (var (zone, rect, _) in _zones) if (zone == Zone.Side) rect.gameObject.SetActive(!capsule);
+            CapsuleSideBand(capsule);
             if (_leftRow1.Length < 3) return;
             var add = (RectTransform)_leftRow1[0].transform;
             var side = _leftRow1[1].gameObject;
@@ -306,6 +316,23 @@ namespace YgoCampaign.Game
             remove.anchoredPosition -= new Vector2(d, 0);
             remove.sizeDelta += new Vector2(d, 0);
         }
+
+        /// <summary>
+        /// The Side Deck's band in a capsule: its zone off (its header is hidden in Feedback), the charts up in its place under the
+        /// Extra Deck, the problems block after them and taller by the band; off: all as built (JAK-123).
+        /// </summary>
+        private void CapsuleSideBand(bool capsule)
+        {
+            foreach (var (zone, rect, _) in _zones) if (zone == Zone.Side) rect.gameObject.SetActive(!capsule);
+            float up = capsule && !CapsuleMutant("ed:band") ? SideBand : 0;
+            _charts.anchoredPosition = new Vector2(_charts.anchoredPosition.x, -(ChartsTop - up));
+            _problemsView.anchoredPosition = new Vector2(_problemsView.anchoredPosition.x, -(ProblemsTop - up));
+            _problemsView.sizeDelta = new Vector2(_problemsView.sizeDelta.x, ProblemsBuilt + up);
+            FitProblems();
+        }
+
+        /// <summary>Where "No Side Deck in a capsule." shows: beside the card's own section (the Side header is hidden, the charts are there).</summary>
+        private static DeckSection CapsuleRefusalAt(DeckSection own) => CapsuleMutant("ed:sidepill") ? DeckSection.Side : own;
 
         // ---- The rules --------------------------------------------------------------------------------------------------------
 
@@ -428,6 +455,8 @@ namespace YgoCampaign.Game
         public List<string> DebugCapsuleProblems() => CapsuleProblemList().Select(p => p.Message).ToList();
         /// <summary>For checks: the cards the search shows now (base codes).</summary>
         public List<uint> DebugResultCodes() => _results.Select(c => Banlist.BaseCode(c.Code, _cards)).ToList();
+        /// <summary>For checks: the results on the page that wear the favorites' star.</summary>
+        public List<uint> DebugResultStars() => _resultViews.Where(r => r.view != null && r.view.transform.Find("Favorite") != null).Select(r => r.key).ToList();
         /// <summary>For checks: Add (or To Side) on a card, as the left column's button; the status line after.</summary>
         public string DebugAddCard(uint code, bool side)
         {
@@ -454,6 +483,19 @@ namespace YgoCampaign.Game
         /// <summary>For checks: the off list's items shown now by name (all of them in the normal editor, none in a capsule), and whether the name field takes typing.</summary>
         public (List<string> shown, bool nameField) DebugToolsShown =>
             (CapsuleHiddenObjects().Where(g => g.activeInHierarchy).Select(g => g.name).ToList(), _nameField.interactable);
+        /// <summary>For checks: the Side header and zone switched on, the Extra zone, the charts and the problems block (layout units from the top left), and how tall the block's content is.</summary>
+        public (bool sideHeader, bool sideZone, Rect extra, Rect charts, Rect problems, float text) DebugDeckBands
+        {
+            get
+            {
+                static Rect Of(RectTransform rt) => new Rect(rt.anchoredPosition.x, -rt.anchoredPosition.y, rt.sizeDelta.x, rt.sizeDelta.y);
+                return (_sideHeader.gameObject.activeSelf, _zones.First(z => z.zone == Zone.Side).rect.gameObject.activeSelf,
+                    Of(_zones.First(z => z.zone == Zone.Extra).rect), Of(_charts), Of(_problemsView), _problemsContent.sizeDelta.y);
+            }
+        }
+        /// <summary>For checks: what a card dropped on a point (screen pixels) lands on: "Main", "Extra", "Side", "Search" or "None".</summary>
+        public string DebugZoneAt(Vector2 screen) => ZoneAt(screen).ToString();
+
         /// <summary>For checks: the names of the off list's items (the pad's parts must hold none of them in a capsule).</summary>
         public List<string> DebugOffNames() => CapsuleHiddenObjects().Select(g => g.name)
             .Concat(new[] { "#passplus", "#passminus", "#artprev", "#artnext", "#text", "#find", "#copies" }).ToList();

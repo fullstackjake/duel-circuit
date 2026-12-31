@@ -67,6 +67,14 @@ public static class CampaignTest
         Check($"card shop eras never go backwards ({string.Join(", ", shopYears.Distinct())})", shopYears.Zip(shopYears.Skip(1), (a, b) => b >= a).All(x => x));
         var deckNames = Directory.GetFiles(Path.Combine(root, "decks"), "*.ydk", SearchOption.AllDirectories).Select(Path.GetFileNameWithoutExtension).ToHashSet();
         Check("every match's deck exists", circuits.All.All(c => c.Matches.All(m => deckNames.Contains(m.Deck))));
+        // JAK-208: a character plays only decks its profile's decks: line lists, in the circuits and the Tag Cups. Not `was:` lines (a swap's
+        // past) nor `ngplus:` ones (the Champion's Circuit hands out its own decks).
+        var circuitSeats = circuits.All.SelectMany(c => c.Matches.Select((m, i) => (where: $"{c.Name} {i + 1}", m)))
+            .Concat(circuits.TagCups.SelectMany(t => t.Matches.SelectMany((m, i) => new[] { (where: $"{t.Name} {i + 1}", m: m.lead), (where: $"{t.Name} {i + 1}", m: m.partner) }))).ToList();
+        var unlisted = circuitSeats.Where(x => !x.m.Character.Decks.Contains(x.m.Deck))
+            .Select(x => $"{x.where}: {x.m.Character.Id} plays {x.m.Deck} but lists {string.Join(", ", x.m.Character.Decks)}").ToList();
+        Check($"every circuit and Tag Cup deck is on its character's decks: line ({circuitSeats.Count} seats; unlisted: {(unlisted.Count == 0 ? "none" : string.Join("; ", unlisted))})",
+            unlisted.Count == 0);
         // A `was:` line records a swap: it must name a match that exists and a pairing that match no longer plays (JAK-186: a
         // match put back to its old deck while its was: line stays would keep a "former" recipe the match still unlocks).
         var badWas = circuits.All.SelectMany(c => c.Former.Where(f => f.Match < 0 || f.Match >= c.Matches.Count

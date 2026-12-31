@@ -192,6 +192,9 @@ namespace Ygo.Engine
                     if (!LoadScript(bootstrap))
                         throw new InvalidOperationException($"Could not load {bootstrap}. Check the CardScripts path.");
                 }
+                // Ours, on top of them: the same answers sooner (JAK-132, JAK-233).
+                if (LinkSearch.On) RunSpeedup(LinkSearch.Name, LinkSearch.Forced ?? LinkSearch.Source);
+                if (FusionSearch.On) RunSpeedup(FusionSearch.Name, FusionSearch.Forced ?? FusionSearch.Source);
             }
             catch
             {
@@ -272,6 +275,23 @@ namespace Ygo.Engine
             if (_journal != null) throw new ScratchMismatchException("scratch view: RunLua");
             var bytes = Encoding.UTF8.GetBytes(source);
             return OcgApi.OCG_LoadScript(_handle, bytes, (uint)bytes.Length, name) != 0;
+        }
+
+        /// <summary>
+        /// Runs one of our replacements for a slow part of the shared scripts. The duel plays the same without it, only slower, so
+        /// a failure is a warning (once per piece), never an error.
+        /// </summary>
+        private void RunSpeedup(string name, string source)
+        {
+            string why = "";
+            void Keep(string text, int type) { if (!text.StartsWith("stack traceback", StringComparison.Ordinal)) why = text; }
+            Log += Keep;
+            bool ran;
+            try { ran = RunLua(name, source); }
+            finally { Log -= Keep; }
+            if (ran) return;
+            try { Scratch.ScratchPool.Warn(name, $"{name} did not run, so the scripts' own slower search is used: {why}"); }
+            catch (Exception) { } // a listener's own trouble doesn't stop the duel either
         }
 
         /// <summary>Which copy each card is (set from the recipe's decks); null when no deck has looks.</summary>

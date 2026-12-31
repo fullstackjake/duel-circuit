@@ -8,26 +8,41 @@ using Ygo.Engine.Campaign;
 namespace Ygo.Harness;
 
 /// <summary>
-/// `--attack-cost-study [--per-pair N] [--seed N]` (JAK-124): the c2008 Time Capsule pools whose decks hold a monster with an
+/// `--attack-cost-study [--per-pair N] [--seed N] [--skill X] [--planner] [--trains] [--break name[,name]]` (JAK-124, JAK-185): the c2008 Time Capsule pools whose decks hold a monster with an
 /// attack cost paid with our own cards (Hydra Viper, Panther Warrior, Insect Queen, Super Express Bullet Train, Mist Valley
 /// Falcon, D.D. Assault Carrier, Alba System Dogmatikalamity) against every pool without one, both seats, fixed seeds. Each seat
-/// is a real character under skill 0.9 from personalities/ (their knobs, in turn), built as the game builds one
+/// is a character from personalities/ (their knobs, in turn) at `--skill` (0.7 unless given; no profile is under 0.9 since JAK-186), built as the game builds one
 /// (DuelController's Character: no planner, the deck's playbook when the character knows its deck). Run it from the builds before
 /// and after a bot change: the cost pools' win rate is the comparison. Prints how often a CPU called a cost attack off.
+/// `--skill 1.0`: full strength, but still with no planner; `--planner`: skill 1.0 with the planner, as the game seats every CPU.
+/// `--trains`: three Super Express Bullet Trains take the place of the last three Main Deck cards of each cost pool (its cost
+/// takes two cards, and the vault rarely holds one). `--break`: play with a rule turned back (<see cref="CpuLoopBreaks"/>):
+/// "atonce" is the bot before JAK-185.
 /// </summary>
 public static class AttackCostStudy
 {
+    private const uint BulletTrain = 52481437;
     private static readonly HashSet<uint> CostAttackers = new() { 37869028, 42035044, 91512835, 52481437, 82199284, 56790702, 93053159 };
 
     public static int Run(ICardDataProvider cards, IScriptProvider scripts, string root, string[] args)
     {
         int perPair = 2, seed = 124;
+        double skill = 0.7;
+        bool planner = args.Contains("--planner"), trains = args.Contains("--trains");
         for (int i = 0; i < args.Length - 1; i++)
         {
             if (args[i] == "--per-pair") perPair = int.Parse(args[i + 1]);
             if (args[i] == "--seed") seed = int.Parse(args[i + 1]);
+            if (args[i] == "--skill") skill = double.Parse(args[i + 1], System.Globalization.CultureInfo.InvariantCulture);
+            if (args[i] == "--break")
+                foreach (var b in args[i + 1].Split(','))
+                {
+                    if (!CpuLoopBreaks.Names.Contains(b)) { Console.WriteLine($"--break: unknown rule {b} (known: {string.Join(", ", CpuLoopBreaks.Names)})"); return 2; }
+                    CpuLoopBreaks.Set(b, true);
+                }
         }
-        var characters = Personality.LoadFolder(Path.Combine(root, "personalities")).Where(p => !p.PlansAhead).OrderBy(p => p.Id, StringComparer.Ordinal).ToList();
+        if (planner) skill = Personality.FullSkill;
+        var characters = Personality.LoadFolder(Path.Combine(root, "personalities")).Select(p => { p.Skill = skill; return p; }).OrderBy(p => p.Id, StringComparer.Ordinal).ToList();
         var vault = CapsuleVault.Load(Path.Combine(root, "campaign", "capsule-vault", "c2008.txt"));
         var pools = vault.Pools.Where(p => !p.Disabled && p.Deck.Main.Count >= 40).ToList();
         var costs = pools.Where(p => p.Deck.Main.Any(CostAttackers.Contains)).ToList();
@@ -39,7 +54,15 @@ public static class AttackCostStudy
                     for (int first = 0; first < 2; first++)
                         jobs.Add((c, o, first == 0, seed * 1_000_000L + c.Index * 10_000L + o.Index * 100L + g * 2 + first));
         Console.WriteLine($"--attack-cost-study: c2008, {costs.Count} cost pools ({string.Join(", ", costs.Select(c => c.Index))}) v {others.Count} others, "
-                          + $"{perPair} per pair per seat order, {characters.Count} characters under skill 0.9 in turn, seed {seed}: {jobs.Count} duels");
+                          + $"{perPair} per pair per seat order, {characters.Count} characters at skill {skill:0.0#} {(planner ? "with the planner" : "with no planner")} in turn{(trains ? ", three Bullet Trains in each cost pool" : "")}, seed {seed}: {jobs.Count} duels");
+        Deck CostDeck(VaultPool pool)
+        {
+            var deck = pool.Deck.Clone();
+            if (!trains) return deck;
+            deck.Main.RemoveRange(deck.Main.Count - 3, 3);
+            deck.Main.AddRange(new uint[] { BulletTrain, BulletTrain, BulletTrain });
+            return deck;
+        }
         var timer = Stopwatch.StartNew();
         var failures = new ConcurrentQueue<string>();
         var results = new ConcurrentDictionary<int, (int costWins, int otherWins, int draws, int calledOff, int errors, int turns)>();
@@ -52,7 +75,7 @@ public static class AttackCostStudy
                 var recipe = new DuelRecipe
                 {
                     Cards = cards, Scripts = scripts, Settings = new DuelSettings { Seed = (ulong)s },
-                    Deck0 = costFirst ? cost.Deck : other.Deck, Deck1 = costFirst ? other.Deck : cost.Deck,
+                    Deck0 = costFirst ? CostDeck(cost) : other.Deck, Deck1 = costFirst ? other.Deck : CostDeck(cost),
                 };
                 using var duel = recipe.Create();
                 var context = new DuelContext(duel, cards);
@@ -65,7 +88,7 @@ public static class AttackCostStudy
                     var book = style.PlansAhead || style.KnowsDeck ? Playbooks.ForDeck(deck) : null;
                     return new SmartDuelist(style.Name, (int)(s * 4 + seat), context,
                         line => { if (line.Contains("calls off the attack with", StringComparison.Ordinal) && line.Contains("doesn't pay its cost", StringComparison.Ordinal)) calledOff++; },
-                        style, book);
+                        style, book, planner ? new TurnPlanner(recipe, answers, style, () => book) : null);
                 }
                 var runner = new DuelRunner(duel, Bot(0), Bot(1), answers);
                 runner.MessageReceived += context.Observe;

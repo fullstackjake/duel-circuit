@@ -948,8 +948,9 @@ namespace YgoCampaign.Game
                 p = _campaign.Profile!;
             }
 
-            // ==== U2 (JAK-54): the capsule deck editor, rows E1-E15 =============================================================================
+            // ==== U2 (JAK-54): the capsule deck editor, rows E1-E24 =============================================================================
             // (-capsulemutant ed:offlist / ed:illegal / ed:libwrite / ed:leak switches one editor rule off: E2 / E4 / E7 / E7-E8 must fail.)
+            // (JAK-123: ed:legend / ed:sidepill / ed:hint / ed:band / ed:sidezone fail E16 / E17 / E18 / E19 / E20; ed:clear / ed:tips / ed:star / ed:line fail E21 / E22 / E23 / E24.)
             {
                 var eKeys = UnityEngine.InputSystem.InputSystem.AddDevice<UnityEngine.InputSystem.Keyboard>("CapsuleEditorKeys");
                 var ePad = UnityEngine.InputSystem.InputSystem.AddDevice<UnityEngine.InputSystem.Gamepad>("CapsuleEditorPad");
@@ -1152,9 +1153,10 @@ namespace YgoCampaign.Game
                 int closedCalls = 0, saveCalls = 0;
                 bool saveTakes = true;
                 Ygo.Engine.Deck? lastSaved = null;
+                string? lineAtClose = null; // the hint line the editor holds as its closed callback runs (E24)
                 var legalDeck = Saved()?.Capsule.Active?.Deck ?? built;
                 void OpenTest(Ygo.Engine.Deck start) => editor.OpenCapsule(start, pileE!, () => CapsulePlay.AutoBuild(p.Capsule, _cardPack!), true,
-                    d => { saveCalls++; if (saveTakes) lastSaved = d.Clone(); return saveTakes; }, () => closedCalls++, d => CapsulePlay.DeckProblems(p.Capsule, d, _cardPack!));
+                    d => { saveCalls++; if (saveTakes) lastSaved = d.Clone(); return saveTakes; }, () => { closedCalls++; lineAtClose = ControllerSupport.Legend; }, d => CapsulePlay.DeckProblems(p.Capsule, d, _cardPack!));
                 List<uint> MainSorted() => editor.DebugDeck.deck.Main.OrderBy(c => c).ToList();
 
                 // (The hub and the capsule screen closed, as Build by hand leaves them: nothing over the editor takes the pad or the pointer.)
@@ -1305,29 +1307,206 @@ namespace YgoCampaign.Game
                 var ownedBase = editor.DebugOwnedNow;
                 var lookBase = CardFoil.OwnedLook;
                 int c15 = closedCalls;
+                // The charts, the problems block and the Side zone where the ordinary editor has them (E19's half too).
+                bool Placed((bool sideHeader, bool sideZone, Rect extra, Rect charts, Rect problems, float text) b) => b.sideZone && b.charts.yMin == 872 && b.charts.yMax == 960 && b.problems.yMin == 964 && b.problems.yMax == 1040;
                 bool Clean(int calls) => !editor.IsOpen && !editor.DebugInCapsule && closedCalls == calls && editor.DebugModeState.Equals(modeBase)
-                    && ReferenceEquals(editor.DebugOwnedNow, ownedBase) && ReferenceEquals(CardFoil.OwnedLook, lookBase) && editor.DebugStylePicker;
+                    && ReferenceEquals(editor.DebugOwnedNow, ownedBase) && ReferenceEquals(CardFoil.OwnedLook, lookBase) && editor.DebugStylePicker
+                    && Placed(editor.DebugDeckBands);
                 OpenTest(legalDeck);
                 yield return Frames(2);
+                string? lineOpen = ControllerSupport.Legend;
                 editor.DebugCapsuleFault("close");
                 string threw1 = "";
                 try { editor.Close(); } catch (Exception ex) { threw1 = ex.Message; }
+                string? lineClose = lineAtClose;
                 yield return Frames(2);
+                string? lineClosed = ControllerSupport.Legend;
                 bool ok1 = threw1.Contains("fault") && Clean(c15 + 1);
                 editor.DebugCapsuleFault("open");
                 string threw2 = "";
                 try { OpenTest(legalDeck); } catch (Exception ex) { threw2 = ex.Message; }
+                string? lineThrow = lineAtClose;
                 yield return Frames(2);
+                string? lineThrown = ControllerSupport.Legend;
                 bool ok2 = threw2.Contains("fault") && Clean(c15 + 2);
                 OpenTest(legalDeck);
                 yield return Frames(2);
                 editor.Open(null);
                 yield return Frames(2);
-                bool ok3 = editor.IsOpen && !editor.DebugInCapsule && closedCalls == c15 + 3 && editor.DebugToolsShown.shown.Count == editor.DebugOffNames().Count - 7 && editor.DebugStylePicker;
+                bool ok3 = editor.IsOpen && !editor.DebugInCapsule && closedCalls == c15 + 3 && editor.DebugToolsShown.shown.Count == editor.DebugOffNames().Count - 7 && editor.DebugStylePicker
+                    && Placed(editor.DebugDeckBands) && editor.DebugDeckBands.sideHeader;
                 editor.Close();
                 yield return Frames(2);
-                Report($"E15. a throw in Close (\"{threw1}\"): closed, the mode and looks back, the callback run ({ok1}); a throw while opening (\"{threw2}\"): the same ({ok2}); "
+                Report($"E15. a throw in Close (\"{threw1}\"): closed, the mode, looks and layout back, the callback run ({ok1}); a throw while opening (\"{threw2}\"): the same ({ok2}); "
                     + $"an Open from elsewhere mid-session: the normal editor, the session's callback run ({ok3}; callbacks {closedCalls - c15})", ok1 && ok2 && ok3);
+
+                // ---- E16-E20 (JAK-123): the capsule editor beside the ordinary one, the same deck in both ---------------------------------------
+                // A built-in deck with an archetype (the ordinary editor names its key cards).
+                string archName = "", archLine = "";
+                foreach (var name in _library.Names.Where(n => !_library.IsOwn(n)))
+                {
+                    editor.Open(name);
+                    archLine = editor.DebugAnalysis().Split('\n').FirstOrDefault(l => l.Contains("key cards in the deck")) ?? "";
+                    if (archLine.Length > 0 && editor.DebugDeck.deck.Extra.Count > 0) { archName = name; break; }
+                    yield return null;
+                }
+                var archDeck = new Ygo.Engine.Deck { Name = "capsule:you", Campaign = true };
+                archDeck.Main.AddRange(editor.DebugDeck.deck.Main);
+                archDeck.Extra.AddRange(editor.DebugDeck.deck.Extra);
+                yield return Frames(3);
+                PadSettings.Style = PadStyle.Cursor;
+                PadFocus.DebugReset();
+                _controller.DebugMoveTo(new Vector2(Screen.width / 2f, Screen.height / 2f));
+                yield return Frames(3);
+                string legendFree = ControllerSupport.DebugLegend, blockFree = editor.DebugProblemsText;
+                var bandsFree = editor.DebugDeckBands;
+                float mostFree = editor.DebugProblemsScroll.most;
+                var sideAt = editor.SideZoneOnScreen(); // (the Side zone's place: the same in both, the zone only switched off)
+                string dropFree = editor.DebugZoneAt(sideAt);
+                yield return Shot("editor-ordinary");
+                OpenTest(archDeck);
+                yield return Frames(3);
+                _controller.DebugMoveTo(new Vector2(Screen.width / 2f, Screen.height / 2f));
+                yield return Frames(3);
+                string legendCap = ControllerSupport.DebugLegend, blockCap = editor.DebugProblemsText;
+                var bandsCap = editor.DebugDeckBands;
+                float mostCap = editor.DebugProblemsScroll.most;
+                string dropCap = editor.DebugZoneAt(sideAt), dropMain = editor.DebugZoneAt(editor.DebugZoneOnScreen(Ygo.Engine.DeckBuilding.DeckSection.Main));
+                yield return Shot("editor-deck");
+                editor.Close();
+                yield return Frames(2);
+                editor.Open(null);
+                yield return Frames(3);
+                _controller.DebugMoveTo(new Vector2(Screen.width / 2f, Screen.height / 2f));
+                yield return Frames(3);
+                string legendBack = ControllerSupport.DebugLegend, dropBack = editor.DebugZoneAt(sideAt);
+                var bandsBack = editor.DebugDeckBands;
+                editor.Close();
+                yield return Frames(2);
+
+                Report($"E16. the Cursor style's hint line in a capsule offers no Side Deck and no favorite (\"{legendCap}\"); the ordinary editor's offers both (\"{legendFree}\"), and again after ({legendBack == legendFree})",
+                    !legendCap.Contains("Side") && !legendCap.Contains("favorite") && new[] { "look", "add / remove", "drag", "back", "page", "more filters" }.All(legendCap.Contains)
+                    && legendFree.Contains("X  to / from Side") && legendFree.Contains("Y  favorite") && legendBack == legendFree);
+
+                // ---- E17. X pressed on a result, a Main card and an Extra card, in both styles ----------------------------------------------------
+                OpenTest(archDeck);
+                yield return Frames(3);
+                var deck17 = MainSorted();
+                var said17 = new List<string>();
+                bool ok17 = deck17.Count > 0;
+                string home17 = _cardPack.Get(editor.DebugResultCodes().FirstOrDefault()) is CardInfo ri && ri.IsExtraDeckMonster ? "Extra" : "Main";
+                foreach (var style in new[] { PadStyle.Cursor, PadStyle.Highlight })
+                {
+                    PadSettings.Style = style;
+                    PadFocus.DebugReset();
+                    yield return Frames(3);
+                    if (style == PadStyle.Highlight) { yield return EPadPress(UnityEngine.InputSystem.LowLevel.GamepadButton.DpadUp); yield return Frames(2); } // (wakes the frame)
+                    foreach (var at in new[] { "result", "Main", "Extra" })
+                    {
+                        bool onDeck = at != "result";
+                        editor.DebugClearSignals();
+                        yield return Frames(2);
+                        string key = onDeck ? editor.DebugPadDeckKey(at == "Extra" ? Ygo.Engine.DeckBuilding.DeckSection.Extra : Ygo.Engine.DeckBuilding.DeckSection.Main, 0) : editor.DebugPadResultKey(0);
+                        var view = editor.DebugPadView(key);
+                        if (view == null) { said17.Add($"{style} {(onDeck ? at + " card" : at)}: not there"); ok17 = false; continue; }
+                        if (style == PadStyle.Cursor) _controller.DebugMoveTo(RectTransformUtility.WorldToScreenPoint(null, view.TransformPoint(view.rect.center)));
+                        else PadFocus.FocusOn(view);
+                        yield return Frames(4);
+                        yield return EPadPress(UnityEngine.InputSystem.LowLevel.GamepadButton.West);
+                        yield return Frames(4);
+                        var pill = editor.DebugPill;
+                        var box17 = editor.DebugPillBox;
+                        bool clear = box17 is { } pb && !pb.box.Overlaps(editor.DebugDeckBands.charts);
+                        bool same17 = MainSorted().SequenceEqual(deck17) && editor.CardCount(Ygo.Engine.DeckBuilding.DeckSection.Extra) == archDeck.Extra.Count && editor.CardCount(Ygo.Engine.DeckBuilding.DeckSection.Side) == 0 && !editor.DebugDirty;
+                        bool frame17 = style == PadStyle.Cursor || PadFocus.DebugCurrentKey == key;
+                        said17.Add($"{style} {(onDeck ? at + " card" : at)}: \"{editor.DebugPillWords}\" beside {pill?.section ?? "nothing"}, off the charts {clear}, the deck the same {same17}, the frame still on it {frame17}");
+                        ok17 &= editor.DebugPillWords == "No Side Deck in a capsule." && pill?.section == (onDeck ? at : home17) && clear && same17 && frame17;
+                    }
+                }
+                Report($"E17. the pad's X in a capsule only says why: {string.Join("; ", said17)}", ok17);
+                PadSettings.Style = styleWas;
+                PadFocus.DebugReset();
+                editor.Close();
+                yield return Frames(2);
+
+                Report($"E18. {archName}: the ordinary editor names its archetype's key cards (\"{System.Text.RegularExpressions.Regex.Replace(archLine, "<.*?>", "")}\"), the capsule editor doesn't ({!blockCap.Contains("key cards")}) and still judges the Extra Deck ({blockCap.Contains("Extra Deck: ")})",
+                    archName.Length > 0 && blockFree.Contains("key cards in the deck") && !blockCap.Contains("key cards") && blockCap.Contains("Extra Deck: "));
+
+                string Bands((bool sideHeader, bool sideZone, Rect extra, Rect charts, Rect problems, float text) b) =>
+                    $"Side header {b.sideHeader}, zone {b.sideZone}, Extra to {b.extra.yMax:0}, charts {b.charts.yMin:0}-{b.charts.yMax:0}, problems {b.problems.yMin:0}-{b.problems.yMax:0} ({b.text:0} of text)";
+                // (Its content fills the block and scrolls only by what doesn't fit: the height the fit and the scroll read is the block's own.)
+                bool Fits((bool sideHeader, bool sideZone, Rect extra, Rect charts, Rect problems, float text) b, float most) => b.text >= b.problems.height && Mathf.Abs(most - (b.text - b.problems.height)) < 0.5f;
+                Report($"E19. no empty band where the Side Deck would be: in a capsule {Bands(bandsCap)}; the ordinary editor before: {Bands(bandsFree)}; after: {Bands(bandsBack)}; the block scrolls by {mostCap:0} in a capsule, {mostFree:0} in the ordinary editor",
+                    !bandsCap.sideHeader && !bandsCap.sideZone && bandsCap.charts.yMin - bandsCap.extra.yMax == 4 && bandsCap.problems.yMin - bandsCap.charts.yMax == 4 && bandsCap.problems.yMax == 1040
+                    && Fits(bandsCap, mostCap) && Fits(bandsFree, mostFree)
+                    && Placed(bandsFree) && bandsFree.sideHeader && Placed(bandsBack) && bandsBack.sideHeader);
+                Report($"E20. a card dropped where the Side Deck would be lands on {dropCap} in a capsule (the Main Deck's middle: {dropMain}), on {dropFree} in the ordinary editor and {dropBack} after",
+                    dropCap == "None" && dropMain == "Main" && dropFree == "Side" && dropBack == "Side");
+
+                // ---- E21-E23 (JAK-123's leftovers): Clear deck's question, Sort's and Clear's tooltips, the favorites' stars ---------------------
+                (string sort, string clear) Tips() => (editor.DebugBarLook("sort")?.tipBody ?? "", editor.DebugBarLook("clear")?.tipBody ?? "");
+                string Words() => editor.DebugQuestion is { } q ? $"{q.title} {q.body}" : "(no question)";
+                int Cards21() => editor.CardCount(Ygo.Engine.DeckBuilding.DeckSection.Main) + editor.CardCount(Ygo.Engine.DeckBuilding.DeckSection.Extra);
+                editor.Open(archName);
+                yield return Frames(3);
+                var tipsFree = Tips();
+                editor.DebugAskClearDeck();
+                yield return Frames(2);
+                string askFree = Words();
+                editor.DebugAnswerQuestion("Cancel");
+                editor.Close();
+                yield return Frames(2);
+                OpenTest(archDeck);
+                yield return Frames(3);
+                var tipsCap = Tips();
+                int had21 = Cards21();
+                editor.DebugAskClearDeck();
+                yield return Frames(2);
+                string askCap = Words();
+                yield return Shot("editor-clear");
+                editor.DebugAnswerQuestion("Clear deck");
+                yield return Frames(2);
+                int left21 = Cards21();
+                editor.DebugUndo();
+                yield return Frames(2);
+                int back21 = Cards21();
+                uint starred = editor.DebugResultCodes().First(); // (the pile's first result: on the capsule's first page)
+                editor.Close();
+                yield return Frames(2);
+                editor.Open(null);
+                yield return Frames(3);
+                var tipsBack = Tips();
+                Report($"E21. Clear deck asks in a capsule \"{askCap}\", clears {had21} to {left21} and Undo brings {back21} back; the ordinary editor asks \"{askFree}\"",
+                    askCap == $"Clear all {had21} cards from your capsule deck? Main and Extra empty out. Undo brings them back." && had21 > 10 && left21 == 0 && back21 == had21
+                    && askFree.Contains($"cards from {archName}?") && askFree.Contains("Main, Extra and Side empty out."));
+                Report($"E22. Sort's and Clear deck's tooltips in a capsule: \"{tipsCap.sort}\" / \"{tipsCap.clear}\"; the ordinary editor's: \"{tipsFree.sort}\" / \"{tipsFree.clear}\", the same after ({tipsBack == tipsFree})",
+                    tipsCap.sort.Contains("Main and Extra") && tipsCap.clear.Contains("Main and Extra") && !(tipsCap.sort + tipsCap.clear).Contains("Side")
+                    && tipsFree.sort.Contains("Side") && tipsFree.clear.Contains("Side") && tipsBack == tipsFree);
+                editor.DebugShowText(starred); // (on the left, nothing added)
+                editor.DebugFavorite(); // (stars the card on the left and sets the scope to Favorites, so it's on the page)
+                yield return Frames(2);
+                bool starFree = editor.DebugResultStars().Contains(starred);
+                editor.Close();
+                yield return Frames(2);
+                OpenTest(archDeck);
+                yield return Frames(3);
+                bool there23 = editor.DebugResultCodes().FirstOrDefault() == starred;
+                int starsCap = editor.DebugResultStars().Count;
+                yield return Shot("editor-stars");
+                editor.Close();
+                yield return Frames(2);
+                editor.Open(null);
+                yield return Frames(3);
+                bool starBack = editor.DebugResultStars().Contains(starred);
+                editor.DebugUnfavoriteAll();
+                editor.Close();
+                yield return Frames(2);
+                Report($"E23. your favorite {_cardPack.Get(starred)?.Name}: its star in the ordinary editor ({starFree}), on the capsule's first page ({there23}) with {starsCap} stars there, its star again after ({starBack})",
+                    starFree && there23 && starsCap == 0 && starBack);
+                // (Taken at E15's throws; the open editor held a line, or the row would prove nothing.)
+                string Line(string? l) => l == null ? "none" : $"\"{l.Substring(0, Math.Min(12, l.Length))}...\"";
+                Report($"E24. a throw never leaves the editor's hint line behind: open {Line(lineOpen)}; a throw in Close: {Line(lineClose)} as the callback ran, {Line(lineClosed)} after; a throw while opening: {Line(lineThrow)}, {Line(lineThrown)}",
+                    lineOpen != null && lineClose == null && lineClosed == null && lineThrow == null && lineThrown == null);
                 }
                 UnityEngine.InputSystem.InputSystem.RemoveDevice(eKeys);
                 UnityEngine.InputSystem.InputSystem.RemoveDevice(ePad);

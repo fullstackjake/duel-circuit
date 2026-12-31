@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.UI;
 using Ygo.Engine;
 using Ygo.Engine.Data;
@@ -934,6 +935,8 @@ namespace YgoCampaign.Game
         {
             _root.gameObject.SetActive(true);
             Recolor();
+            _scroll.StopMovement();
+            _rows.anchoredPosition = new Vector2(_rows.anchoredPosition.x, 0); // opened, it starts at the top; a redraw stays where it is
             Refresh();
         }
 
@@ -946,8 +949,61 @@ namespace YgoCampaign.Game
             Closed?.Invoke();
         }
 
+        /// <summary>
+        /// The row the keys are on (the UI's selection) and which of the row's controls it is; null: none, or not to be kept.
+        /// A controller's frame keeps its own row (<see cref="PadFocus"/>), and while a button is being bound the UI still hears
+        /// the controller, so nothing may be selected for it to move from or press.
+        /// </summary>
+        private (string row, int control)? SelectedControl()
+        {
+            if (ControllerBindings.Capturing != null && WindowSize.DebugMutant != "bindpress") return null;
+#if ENABLE_INPUT_SYSTEM
+            if (PadFocus.Driving) return null;
+#endif
+            var events = EventSystem.current;
+            var selected = events != null ? events.currentSelectedGameObject : null;
+            if (selected == null || !selected.transform.IsChildOf(_rows)) return null;
+            foreach (var (key, rt) in _padRows)
+                if (rt != null && selected.transform.IsChildOf(rt))
+                    return (key, Array.FindIndex(rt.GetComponentsInChildren<Selectable>(), s => s.gameObject == selected));
+            return null;
+        }
+
+        /// <summary>Selects that control on the rows as drawn now (a row that's gone: nothing).</summary>
+        private void SelectControl((string row, int control)? kept)
+        {
+            if (kept is null || WindowSize.DebugMutant == "rowlost" || EventSystem.current.alreadySelecting) return;
+            var (row, control) = kept.Value;
+            foreach (var (key, rt) in _padRows)
+            {
+                if (key != row) continue;
+                var controls = rt.GetComponentsInChildren<Selectable>();
+                if (control >= 0 && control < controls.Length) EventSystem.current.SetSelectedGameObject(controls[control].gameObject);
+                return;
+            }
+        }
+
+        /// <summary>
+        /// A row's button: does it, and draws the rows again. Pressed by Enter it stays selected, to be pressed again; a click
+        /// selects its button unseen, and Enter must not press that one (not told by <see cref="InputMode"/>: F11 moves the
+        /// window under a resting mouse, which then looks used).
+        /// </summary>
+        private void Press(Action change)
+        {
+            bool byEnter = false;
+#if ENABLE_INPUT_SYSTEM
+            byEnter = EventSystem.current != null && EventSystem.current.currentInputModule is UnityEngine.InputSystem.UI.InputSystemUIInputModule module
+                && module.submit != null && module.submit.action != null && module.submit.action.WasPerformedThisDynamicUpdate(); // (the module's own test)
+#endif
+            if (!byEnter) ArrowNav.DropButtonFocus(_rows);
+            change();
+            Refresh();
+        }
+
+        /// <summary>Draws every row again. The list stays where it is scrolled to, and the selected row stays selected (JAK-221).</summary>
         private void Refresh()
         {
+            var kept = SelectedControl();
             for (int i = _rows.childCount - 1; i >= 0; i--) Destroy(_rows.GetChild(i).gameObject);
             _padRows.Clear();
             _rowValue.Clear();
@@ -972,7 +1028,7 @@ namespace YgoCampaign.Game
                 _padRows.Add((name, rt));
                 if (change != null)
                 {
-                    var button = Ui.BoxButton(rt, 1260, 19, 400, 56, value, () => { change(); Refresh(); }, TextRole.Label);
+                    var button = Ui.BoxButton(rt, 1260, 19, 400, 56, value, () => Press(change), TextRole.Label);
                     _rowValue[rt] = (RectTransform)button.transform;
                     var backStep = back ?? change;
                     if (steps) _rowSteps[rt] = (() => { Sounds.Play("click"); backStep(); Refresh(); }, () => { Sounds.Play("click"); change(); Refresh(); }, false);
@@ -989,7 +1045,7 @@ namespace YgoCampaign.Game
                 Typography.Strong(Ui.Text(Ui.Box(rt, 30, 10, 500, 38), name, TextRole.Subhead, words, TextAnchor.MiddleLeft));
                 Ui.Text(Ui.Box(rt, 30, 50, 1052, 40), help, TextRole.Small, helpWords, TextAnchor.UpperLeft);
                 _padRows.Add((name, rt));
-                var button = Ui.BoxButton(rt, 1212, 19, 400, 56, value, () => { change(); Refresh(); }, TextRole.Label);
+                var button = Ui.BoxButton(rt, 1212, 19, 400, 56, value, () => Press(change), TextRole.Label);
                 _rowValue[rt] = (RectTransform)button.transform;
                 _rowSteps[rt] = (() => { Sounds.Play("click"); change(); Refresh(); }, () => { Sounds.Play("click"); change(); Refresh(); }, false);
                 y += 104;
@@ -1093,11 +1149,17 @@ namespace YgoCampaign.Game
                 var a = action;
                 bool waiting = ControllerBindings.Capturing == a;
                 Row(ControllerBindings.Name(a), waiting ? "Press a button..." : ControllerBindings.Label(a), ControllerBindings.Help(a),
-                    () => { if (ControllerBindings.Capturing == null) ControllerBindings.BeginCapture(a, Refresh); }, steps: false);
+                    () =>
+                    {
+                        if (ControllerBindings.Capturing != null) return;
+                        var kept = SelectedControl();
+                        ControllerBindings.BeginCapture(a, () => { Refresh(); SelectControl(kept); });
+                    }, steps: false);
             }
             Row("Reset buttons", "Reset", "Back to A select, B back, X right-click, Y extra, LB/RB pages, Start pause, LT ask, RT check field, View card terms, hold L3 switch style and R3 read card.",
                 ControllerBindings.Reset, steps: false);
             _rows.sizeDelta = new Vector2(0, y + 48);
+            SelectControl(kept);
         }
 
         /// <summary>
@@ -1212,6 +1274,7 @@ namespace YgoCampaign.Game
         /// <summary>The Resolution row: a Picker with "Display's own" first, then this display's landscape sizes (JAK-107).</summary>
         private void OpenResolutionPicker()
         {
+            var kept = SelectedControl(); // (the list takes the selection: back to the row when it shuts)
             var current = WindowSize.RememberedChoice();
             var items = new List<PickerItem> { new PickerItem { Id = "own", Title = "Display's own", Second = "the screen's own size" } };
             foreach (var (w, h) in WindowSize.DisplayOptions())
@@ -1226,7 +1289,8 @@ namespace YgoCampaign.Game
                 var parts = id.Split('x');
                 WindowSize.Choose(parts.Length == 2 && int.TryParse(parts[0], out var w) && int.TryParse(parts[1], out var h) ? (w, h) : ((int, int)?)null);
                 Refresh();
-            });
+                SelectControl(kept);
+            }, () => SelectControl(kept));
         }
 
         /// <summary>
