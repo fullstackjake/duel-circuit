@@ -125,6 +125,7 @@ namespace YgoCampaign.Game
                 {
                     _capsuleOpening = false;
                     _root.gameObject.SetActive(false);
+                    DropPadLegend(); // (Open had set it)
                     (back ?? s.Closed)();
                 }
                 throw;
@@ -245,6 +246,7 @@ namespace YgoCampaign.Game
             // The name is the capsule's: shown, not typed.
             _nameField.interactable = false;
             ShowName("Capsule deck");
+            CapsuleTips(true);
             // Build around card becomes Gus's Auto-build (the tape may not allow it).
             if (BarItemOf("build") is BarItem build)
             {
@@ -269,6 +271,7 @@ namespace YgoCampaign.Game
             _passButtons.SetActive(false);
             _versionPanel.gameObject.SetActive(false);
             _nameField.interactable = true;
+            CapsuleTips(false);
             if (BarItemOf("build") is BarItem build)
             {
                 build.Button.gameObject.SetActive(true);
@@ -280,6 +283,14 @@ namespace YgoCampaign.Game
                 }
             }
             // (The next Open sets each tool's interactable state and colour for its mode: ShowBarForMode.)
+        }
+
+        /// <summary>Sort's and Clear deck's tooltips without the Side Deck; off: as built (JAK-123).</summary>
+        private void CapsuleTips(bool capsule)
+        {
+            if (CapsuleMutant("ed:tips")) return;
+            if (BarItemOf("sort") is BarItem sort) sort.Tip.Body = capsule ? "Sort Main and Extra: monsters, then Spells, then Traps." : sort.TipBody;
+            if (BarItemOf("clear") is BarItem clear) clear.Tip.Body = capsule ? "Take every card out of Main and Extra. Undo brings them back." : clear.TipBody;
         }
 
         /// <summary>The help under the search without the Side Deck's right-click (Search.cs's HelpLines otherwise).</summary>
@@ -444,6 +455,8 @@ namespace YgoCampaign.Game
         public List<string> DebugCapsuleProblems() => CapsuleProblemList().Select(p => p.Message).ToList();
         /// <summary>For checks: the cards the search shows now (base codes).</summary>
         public List<uint> DebugResultCodes() => _results.Select(c => Banlist.BaseCode(c.Code, _cards)).ToList();
+        /// <summary>For checks: the results on the page that wear the favorites' star.</summary>
+        public List<uint> DebugResultStars() => _resultViews.Where(r => r.view != null && r.view.transform.Find("Favorite") != null).Select(r => r.key).ToList();
         /// <summary>For checks: Add (or To Side) on a card, as the left column's button; the status line after.</summary>
         public string DebugAddCard(uint code, bool side)
         {

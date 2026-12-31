@@ -406,6 +406,14 @@ namespace YgoCampaign.Game
 #endif
         }
 
+        /// <summary>The editor closes: its hint line goes with it.</summary>
+        private static void DropPadLegend()
+        {
+#if ENABLE_INPUT_SYSTEM
+            if (!CapsuleMutant("ed:line")) ControllerSupport.Legend = null;
+#endif
+        }
+
         /// <summary>Controller Y: star / unstar the selected card.</summary>
         public void ControllerFavorite() { if (!Modal) ToggleFavorite(); } // (nothing under the leave question)
 
@@ -675,14 +683,12 @@ namespace YgoCampaign.Game
                 _buying = false;
                 ClearFeedback();
                 _dragging = false;
-#if ENABLE_INPUT_SYSTEM
-                ControllerSupport.Legend = null;
-#endif
                 if (_tester.Running) _tester.Cancel();
             }
             finally
             {
                 _root.gameObject.SetActive(false);
+                DropPadLegend(); // (here, so a throw above never leaves the line on the next screen; before the callbacks, which may set theirs)
                 // A capsule session ends here, even after a throw above: the collection and mode go back, then its own callback runs
                 // (not Closed, the campaign's and the menu's way back).
                 if (capsule == null) Closed?.Invoke();

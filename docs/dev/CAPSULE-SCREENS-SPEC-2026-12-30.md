@@ -93,15 +93,16 @@ calls then take the whole cast too: `_campaign.Cast.Values` (`cast` itself is lo
 Row 0 today prints the count of problems that aren't a missing vault and never judges it. With the note gone it should also ask
 `real.Problems.Count(x => !x.Contains("vault")) == 0`. Not changed here: it would fail today.
 
-## Found on the way, not part of this ticket
+## Found on the way, fixed after (owner, 2026-12-30: "Fix the leftovers")
 
-All were there before, and are left for the owner to file:
+All were there before this ticket. The ordinary editor keeps its words and stars.
 
-- Clear deck in a capsule asks "Clear all 40 cards from capsule:you?" and "Main, Extra and Side empty out." (`AskClearDeck`, `ShownName`).
-- The Sort and Clear deck tooltips name the Side Deck in a capsule (`DeckEditor.Bar.cs`).
-- Result tiles in a capsule wear the star of your own favorites (`DeckEditor.Search.cs`).
-- If opening or closing the capsule editor throws, its pad hint line can stay up on the next screen (`Close` clears it after the
-  point that threw; `OpenCapsule`'s catch never does).
+| Was | Now | Row, mutant |
+|---|---|---|
+| Clear deck asked "Clear all 40 cards from capsule:you?" and "Main, Extra and Side empty out." | "...from your capsule deck?", "Main and Extra empty out." (`AskClearDeck`) | E21, `ed:clear` |
+| Sort's and Clear deck's tooltips named the Side Deck | "Main and Extra" while the session lasts (`CapsuleTips`) | E22, `ed:tips` |
+| Result tiles wore the star of your own favorites | No stars on the pile (`DeckEditor.Search.cs`) | E23, `ed:star` |
+| A throw on opening or closing left the pad's hint line on the next screen | `DropPadLegend` runs in `Close`'s finally and in `OpenCapsule`'s catch, before the closed callback | E24, `ed:line` |
 
 ## Left alone
 
