@@ -235,15 +235,31 @@ namespace YgoCampaign.Game
             return Mode == BoardMode.Custom ? $"Custom ({Words(Custom)})" : Name(Mode);
         }
 
-        /// <summary>`-boarddisplay classic|clear|custom:&lt;letters&gt;` (s stats, l labels, a action tags, h header, c set card labels, g gentle hits).</summary>
+        /// <summary>The values <see cref="Parse"/> takes, in words (its refusal names them).</summary>
+        public const string ValidForms = "classic, clear, custom, or custom:<letters> with letters out of slahcg, each at most once";
+
+        /// <summary>
+        /// `-boarddisplay classic|clear|custom|custom:&lt;letters&gt;` (s stats, l labels, a action tags, h header, c set card labels,
+        /// g gentle hits; capitals and spaces around are fine). Anything else is refused whole: null, and one line in the log
+        /// that names it. (`-boardmutant looseparse`: any word that starts with "custom" passes, as before JAK-143.)
+        /// </summary>
         public static Switches? Parse(string arg)
         {
-            arg = (arg ?? "").Trim().ToLowerInvariant();
+            var given = arg ?? "";
+            arg = given.Trim().ToLowerInvariant();
             if (arg == "classic") return Switches.Classic;
             if (arg == "clear") return Switches.Clear;
-            if (!arg.StartsWith("custom", StringComparison.Ordinal)) return null;
-            int colon = arg.IndexOf(':');
-            string letters = colon < 0 ? "" : arg.Substring(colon + 1);
+            bool loose = BoardView.DebugStage1Mutant == "looseparse" && arg.StartsWith("custom", StringComparison.Ordinal);
+            const string Prefix = "custom:";
+            string letters = arg.StartsWith(Prefix, StringComparison.Ordinal) ? arg.Substring(Prefix.Length) : "";
+            // ("custom:" alone is refused: the letters were forgotten. "custom" is all off.)
+            bool good = arg == "custom" || letters.Length > 0;
+            for (int i = 0; i < letters.Length && good; i++) good = "slahcg".IndexOf(letters[i]) >= 0 && letters.IndexOf(letters[i]) == i;
+            if (!good && !loose)
+            {
+                Debug.LogWarning($"board display: \"{given}\" is not a Board display value, so it is ignored (want {ValidForms})");
+                return null;
+            }
             return new Switches
             {
                 LargeStats = letters.Contains("s"), LargeLabels = letters.Contains("l"), ActionTags = letters.Contains("a"),
