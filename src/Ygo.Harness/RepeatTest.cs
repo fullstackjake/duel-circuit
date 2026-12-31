@@ -13,12 +13,13 @@ namespace Ygo.Harness;
 /// replayed from its answers. Every message must be the same, byte for byte. `--planner N`: every Nth duel plans ahead.
 /// <para>`--file`: the first process writes the duels there; later ones play and replay the same duels and compare with it.</para>
 /// <para>
-/// Card hints that come together, which show text and decide nothing, get a row of their own: a core before
-/// patches/ygopro-core/0005 walked a card's effects by memory address and swaps some. `--old-rules`: the duels are played without
-/// <see cref="DuelFlags.ClonesOwnSerial"/>, to compare with a file such a core wrote. `--record`: see <c>OldCode</c>.
+/// Card hints that come together, which show text and decide nothing, get a row of their own: without
+/// <see cref="DuelFlags.ClonesOwnSerial"/> the core walks a card's effects in an order that depends on memory addresses, and swaps
+/// some. `--old-rules` plays the duels without it, to compare with a file from a core before patches/ygopro-core/0005. `--record`:
+/// see <c>OldCode</c>. `--staged`: see <c>Staged</c>.
 /// </para>
 /// </summary>
-public static class RepeatTest
+public static partial class RepeatTest
 {
     /// <summary>A duel as it went: a hash for each message (its first byte is the message's type) and the answers.</summary>
     private sealed record Went(string Result, List<ulong> Messages, List<byte[]> Answers);
@@ -32,7 +33,7 @@ public static class RepeatTest
         var decks = Directory.GetFiles(Path.Combine(root, "decks"), "*.ydk", SearchOption.AllDirectories).OrderBy(f => f, StringComparer.Ordinal)
             .Select(Deck.LoadYdk).Where(d => d.Main.Count >= 40 && d.Main.Concat(d.Extra).All(c => cards.Get(c) != null)).ToList();
         var clock = Stopwatch.StartNew();
-        int clones = Clones(cards, scripts);
+        int clones = Clones(cards, scripts) + StagedRows();
         var games = Enumerable.Range(0, duels).Select(g =>
         {
             var rng = new Random(firstSeed + g);
@@ -74,7 +75,7 @@ public static class RepeatTest
 
         Console.WriteLine($"  {(failed == 0 ? "ok  " : "FAIL")} {compared - failed} of {compared} repeats of {duels} duels the same ({games.Count(g => g.plan)} planned ahead, {messages} messages compared"
                           + $"{(saved != null ? ", with another process's too" : "")}; {clock.Elapsed.TotalSeconds:F0}s)");
-        bool hints = _swaps == 0 || oldRules && file != null; // the core that wrote the file may have swapped some
+        bool hints = _swaps == 0 || oldRules;
         Console.WriteLine($"  {(hints ? "ok  " : "FAIL")} card hints that come together came in the same order (another order in {_swaps} repeats)");
         failed += clones + (hints ? 0 : 1);
         Console.WriteLine(failed == 0 ? "repeat test: all ok" : $"repeat test: {failed} FAILED");

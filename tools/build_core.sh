@@ -5,8 +5,8 @@
 # ordered by creation instead of memory address (so a replay plays out exactly like the duel it recorded),
 # DUEL_SHUFFLE_AFTER_DECK_LOOK (the Deck is shuffled after any look at it), duel snapshots (0004: a scratch duel's
 # whole heap in one private arena, saved and restored in place; OCG_CreateDuelInArena and friends, JAK-122), and
-# DUEL_CLONES_OWN_SERIAL (0005: a cloned effect ends and recharges like any other, and a card's effects are walked in the
-# order they were made, JAK-235).
+# DUEL_CLONES_OWN_SERIAL (0005: a cloned effect ends and recharges like any other, a card's effects are walked in the order
+# they were made, and ending an effect can end others safely, JAK-235).
 # `--windows`: also cross-compile ocgcore.dll for 64-bit Windows (brew install mingw-w64; tools/mingw-w64.ini) into
 # unity/Assets/Plugins/Windows/x86_64, for ProjectSetup.BuildWindows.
 # `--out <dir>`: build in <dir>/build-mac (and <dir>/build-win with --windows) and copy the libraries to <dir> only;
@@ -32,7 +32,10 @@ while [ $# -gt 0 ]; do
     --core)
       shift
       [ -n "$1" ] && [ -f "$1/ocgapi.cpp" ] || { echo "--core needs a copy of vendor/ygopro-core" >&2; exit 2; }
-      core=$(cd "$1" && pwd) ;;
+      core=$(cd "$1" && pwd)
+      if [ "$(cd "$1" && pwd -P)" = "$(cd vendor/ygopro-core && pwd -P)" ]; then
+        echo "--core needs a copy: $1 is vendor/ygopro-core itself" >&2; exit 2
+      fi ;;
     *) echo "unknown argument: $1 (use --windows, --out <dir>, --core <dir>)" >&2; exit 2 ;;
   esac
   shift
@@ -58,7 +61,11 @@ for p in "$root"/patches/ygopro-core/*.patch; do
   if git apply --reverse --check "$p" 2>/dev/null; then
     echo "already applied: $(basename "$p")"
   else
-    git apply "$p" && echo "applied: $(basename "$p")" || [ -z "$core" ] || { echo "does not apply: $p" >&2; exit 1; }
+    git apply "$p" && echo "applied: $(basename "$p")" || {
+      echo "does not apply: $p" >&2
+      echo "(if another version of it is applied, undo that one first: git apply --reverse in $(pwd))" >&2
+      exit 1
+    }
   fi
 done
 

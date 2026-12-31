@@ -201,7 +201,7 @@ for (int i = 0; i < args.Length; i++)
                 new FileScriptProvider(Path.Combine(fusionRoot, "vendor", "CardScripts")), fusionRoot, args);
         }
         // A duel is exactly repeatable: again in this process, from its answers, and in another process (`--file`); must come first.
-        // `--repeat-test [--duels N] [--planner N] [--seed N] [--file path] [--old-rules]`, or `--repeat-test --record`.
+        // `--repeat-test [--duels N] [--planner N] [--seed N] [--file path] [--old-rules]`, or `--repeat-test --record`, or `--repeat-test --staged name`.
         case "--repeat-test":
         {
             var repeatRoot = FindProjectRoot();
@@ -209,6 +209,7 @@ for (int i = 0; i < args.Length; i++)
             var repeatCards = SqliteCardDatabase.LoadFolder(Path.Combine(repeatRoot, "vendor", "BabelCDB"));
             var repeatScripts = new FileScriptProvider(Path.Combine(repeatRoot, "vendor", "CardScripts"));
             if (args.Contains("--record")) return RepeatTest.Record(repeatCards, repeatScripts);
+            if (Array.IndexOf(args, "--staged") is >= 0 and var stagedAt) return RepeatTest.PlayStaged(repeatCards, repeatScripts, args.ElementAtOrDefault(stagedAt + 1));
             return RepeatTest.Run(repeatCards, repeatScripts, repeatRoot, Number("--duels", 100), Number("--planner", 10),
                 Number("--seed", 7000), Array.IndexOf(args, "--file") is >= 0 and var fileAt ? args[fileAt + 1] : null, args.Contains("--old-rules"));
         }

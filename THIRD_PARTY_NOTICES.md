@@ -80,7 +80,7 @@ before the build. Patches 0001, 0003, 0004 and 0005 mark their changes with a `D
 | `0002-deterministic-effect-order.patch` | 2026-10-27 | Orders sets of effects by when each effect was created instead of by memory address, so the same duel plays out the same way every time (replays depend on this). |
 | `0003-shuffle-after-deck-look.patch` | 2026-11-07 | Adds a duel flag, `DUEL_SHUFFLE_AFTER_DECK_LOOK`: a Deck that a resolving effect looked through is shuffled afterwards, whether or not a card was found, unless the effect kept the Deck's order (top or bottom cards). |
 | `0004-duel-arena-snapshot.patch` | 2026-12-19 | Adds duel snapshots: a duel can be created inside one private memory arena (`OCG_CreateDuelInArena` and related functions), saved and restored in place, so the CPU can look ahead in scratch copies of a duel quickly. Adds `arena.cpp`; no rules change. |
-| `0005-clones-own-serial.patch` | 2026-12-30 | Adds a duel flag, `DUEL_CLONES_OWN_SERIAL`: a cloned effect ends with the turn or the chain, and gets its uses back, like the effect it was cloned from (0002 had broken this). Also orders each card's own effects by when they were created instead of by memory address. |
+| `0005-clones-own-serial.patch` | 2026-12-30 | Adds a duel flag, `DUEL_CLONES_OWN_SERIAL`: a cloned effect ends with the turn or the chain, and gets its uses back, like the effect it was cloned from (0002 had broken this). With the flag, each card's own effects are also walked in the order they were created, not by memory address, and a new effect is not taken for a deleted one at the same address. Also stops the core reading freed memory where ending one effect ends others. |
 
 ### How the Windows library is built
 
