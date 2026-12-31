@@ -45,6 +45,7 @@ namespace YgoCampaign.Game
         private readonly RectTransform[] _cards = new RectTransform[2];
         private readonly RectTransform[] _buttons = new RectTransform[2];
         private readonly RectTransform[] _boards = new RectTransform[2];
+        private readonly Image[] _cardImages = new Image[2], _buttonImages = new Image[2];
         private RectTransform? _pill;
         private RectTransform _focusFrame = null!;
         private Text _title = null!, _custom = null!, _prompts = null!;
@@ -113,7 +114,10 @@ namespace YgoCampaign.Game
             for (int i = 0; i < 2; i++) BuildOption(i);
 
             _custom = Ui.Text(Ui.Box(_panel, 40, 688, 1160, 26), CustomLine, TextRole.Body, Muted);
-            _prompts = Ui.Text(Ui.Box(_panel, 40, 726, 1160, 22), "", TextRole.Caption, PromptGrey);
+            // The one hint line while the chooser is open (the pad's strip is away: ControllerSupport). Body: 12 px at 1280x720.
+            // (`-boardmutant smallhint`: Caption in a 22 box, as it was.)
+            bool small = BoardView.DebugStage1Mutant == "smallhint";
+            _prompts = Ui.Text(Ui.Box(_panel, 40, small ? 726 : 724, 1160, small ? 22 : 26), "", small ? TextRole.Caption : TextRole.Body, PromptGrey);
             _prompts.font = Typography.Font(Face.Condensed);
             UpdatePrompts(force: true);
 
@@ -126,6 +130,7 @@ namespace YgoCampaign.Game
             diamond.anchoredPosition = Vector2.zero;
             _focusFrame.gameObject.AddComponent<KeyFrame>();
             PlaceFocus();
+            if (BoardView.DebugStage1Mutant == "noframe") _focusFrame.gameObject.SetActive(false); // (`-boardmutant noframe`: nothing shows the focus)
 
             // The entrance: 0.2 s, alpha and a 0.96 -> 1 scale; none in Reduced motion.
             if (FxSettings.ReducedMotion) { _group.alpha = 1; _panel.localScale = Vector3.one; }
@@ -160,7 +165,11 @@ namespace YgoCampaign.Game
             // x from the panel's left (its centre is 620): Classic 60..600, Clear 640..1180; y 146..646.
             var card = Ui.Box(_panel, clear ? 640 : 60, 146, 540, 500);
             card.name = clear ? "Clear" : "Classic";
-            Rounded(card, 8, Ui.Hex("#1A2030"), Ui.Hex(clear ? "#4FA3FF" : "#7A8499"), 2);
+            // Both options look the same at rest, card and button (JAK-141): only the focus frame says which one Enter picks.
+            // (`-boardmutant blueclear`: Clear's button filled blue in a blue-edged card, as it was.)
+            bool blue = clear && BoardView.DebugStage1Mutant == "blueclear";
+            Color quiet = Ui.Hex("#1A2030"), quietEdge = Ui.Hex("#7A8499");
+            _cardImages[i] = Rounded(card, 8, quiet, blue ? BoardTheme.PillBlueEdge : quietEdge, 2);
             _cards[i] = card;
 
             var board = Ui.Box(card, 20, 20, 500, 270);
@@ -174,9 +183,7 @@ namespace YgoCampaign.Game
 
             var buttonRt = Ui.Box(card, 150, 414, 240, 52);
             buttonRt.name = clear ? "UseClear" : "UseClassic";
-            Color fill = Ui.Hex(clear ? "#2F6FE4" : "#1A2030"), hover = Ui.Hex(clear ? "#2763D2" : "#232B3D");
-            Color edge = clear ? fill : Ui.Hex("#7A8499");
-            var image = Rounded(buttonRt, 4, fill, edge, clear ? 0 : 2);
+            var image = Rounded(buttonRt, 4, blue ? BoardTheme.PillBlue : quiet, quietEdge, 2);
             image.raycastTarget = true;
             var button = buttonRt.gameObject.AddComponent<Button>();
             button.transition = Selectable.Transition.None;
@@ -186,12 +193,12 @@ namespace YgoCampaign.Game
             var swap = buttonRt.gameObject.AddComponent<HoverSwap>();
             swap.Image = image;
             swap.Normal = image.sprite;
-            swap.Hover = SlabTextures.RoundRect(4, 0, hover, clear ? hover : edge, clear ? 0 : 2);
+            swap.Hover = SlabTextures.RoundRect(4, 0, Ui.Hex("#232B3D"), quietEdge, 2);
             swap.Entered = () => { if (_focus != i) { _focus = i; PlaceFocus(); } };
-            var words = Ui.Text(Ui.Stretched("Label", buttonRt, Vector2.zero, Vector2.one), clear ? "Use Clear" : "Use Classic", TextRole.Label,
-                clear ? Color.white : Ui.Hex("#E8ECF4"));
+            var words = Ui.Text(Ui.Stretched("Label", buttonRt, Vector2.zero, Vector2.one), clear ? "Use Clear" : "Use Classic", TextRole.Label, Ui.Hex("#E8ECF4"));
             words.font = Typography.Font(Face.Condensed);
             _buttons[i] = buttonRt;
+            _buttonImages[i] = image;
         }
 
         /// <summary>
@@ -248,7 +255,7 @@ namespace YgoCampaign.Game
             var font = Typography.Font(Face.CondensedBold);
             float width = Ui.LineWidth(PillWords, font, 20) + 32;
             var pill = Ui.Placed("Pill", board, new Vector2(0, 105), new Vector2(width, 34));
-            Rounded(pill, 17, Ui.Hex("#1D4F86"), Ui.Hex("#4FA3FF"), 1.5f);
+            BoardView.PillLook(pill, blue: true);
             var words = Ui.Text(Ui.Stretched("Words", pill, Vector2.zero, Vector2.one), PillWords, 20, Color.white);
             words.font = font;
             words.horizontalOverflow = HorizontalWrapMode.Overflow;
@@ -332,7 +339,7 @@ namespace YgoCampaign.Game
                 if (k.leftArrowKey.wasPressedThisFrame) move = -1;
                 if (k.rightArrowKey.wasPressedThisFrame) move = +1;
                 pick |= EnterKey.Down(k) || k.spaceKey.wasPressedThisFrame;
-                dismiss |= k.escapeKey.wasPressedThisFrame;
+                dismiss |= k.escapeKey.wasPressedThisFrame && BoardView.DebugStage1Mutant != "deadesc"; // (`-boardmutant deadesc`: Esc does nothing)
             }
             // (`-boardmutant deadpad`: the pad does nothing in the chooser.)
             if (UnityEngine.InputSystem.Gamepad.current is UnityEngine.InputSystem.Gamepad pad && pad.enabled && BoardView.DebugStage1Mutant != "deadpad")
@@ -446,9 +453,25 @@ namespace YgoCampaign.Game
         public RectTransform DebugPanel => _panel;
         public RectTransform DebugRoot => _root;
         public RectTransform DebugFocusFrame => _focusFrame;
+        /// <summary>For checks: the focus frame is on the screen (built whole, on, and not faded out).</summary>
+        public bool DebugFrameShown
+        {
+            get
+            {
+                if (_focusFrame == null || !_focusFrame.gameObject.activeInHierarchy || FocusMark.Read(_focusFrame).Count < FocusMark.Bands) return false;
+                float alpha = 1;
+                foreach (var group in _focusFrame.GetComponentsInParent<CanvasGroup>()) alpha *= group.alpha;
+                return alpha > 0.5f;
+            }
+        }
         public RectTransform DebugBoard(int board) => _boards[board];
         public float DebugAlpha => _group.alpha;
         public string DebugPrompts => _prompts.text;
+        /// <summary>For checks: the hint line's size (layout units) and its size on screen (pixels).</summary>
+        public (int size, float px) DebugPromptsSize => (_prompts.fontSize, _prompts.fontSize * _prompts.transform.lossyScale.y);
+        /// <summary>For checks: an option's look as drawn now: its card's and its button's shapes (hovered or not), their tints, and the button's words' colour.</summary>
+        public (Sprite card, Color cardTint, Sprite button, Color buttonTint, Color words) DebugOptionLook(int i) =>
+            (_cardImages[i].sprite, _cardImages[i].color, _buttonImages[i].sprite, _buttonImages[i].color, _buttons[i].GetComponentInChildren<Text>().color);
 
         internal static Rect ScreenRect(RectTransform rt)
         {
@@ -458,14 +481,30 @@ namespace YgoCampaign.Game
             return Rect.MinMaxRect(Mathf.Min(a.x, b.x), Mathf.Min(a.y, b.y), Mathf.Max(a.x, b.x), Mathf.Max(a.y, b.y));
         }
 
-        /// <summary>A button's look on hover: its hover sprite; moving onto it brings the focus there too.</summary>
+        /// <summary>
+        /// A button's look on hover: its hover sprite; moving onto it brings the focus there too. Only while the pointer is in use
+        /// (<see cref="InputMode.Pointer"/>): one resting over a button, hidden by the pad or left behind by the keys, neither lights
+        /// it nor takes the focus; once it moves again, what it is over does.
+        /// </summary>
         private sealed class HoverSwap : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler
         {
             public Image Image = null!;
             public Sprite Normal = null!, Hover = null!;
             public Action? Entered;
-            public void OnPointerEnter(PointerEventData e) { Image.sprite = Hover; Entered?.Invoke(); }
-            public void OnPointerExit(PointerEventData e) => Image.sprite = Normal;
+            private bool _over, _lit;
+            public void OnPointerEnter(PointerEventData e) => _over = true;
+            public void OnPointerExit(PointerEventData e) => _over = false;
+
+            // After every Update: the pad's highlight mode and InputMode have settled by then, on the frame the chooser opens too.
+            private void LateUpdate()
+            {
+                // (`-boardmutant hiddenhover`: a hidden pointer hovers too, as it was.)
+                bool lit = _over && (InputMode.Pointer || BoardView.DebugStage1Mutant == "hiddenhover");
+                if (lit == _lit) return;
+                _lit = lit;
+                Image.sprite = lit ? Hover : Normal;
+                if (lit) Entered?.Invoke();
+            }
         }
 
         private void OnDestroy()
