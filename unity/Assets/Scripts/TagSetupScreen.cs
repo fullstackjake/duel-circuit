@@ -66,7 +66,7 @@ namespace YgoCampaign.Game
             Typography.Strong(Ui.Text(Ui.Box(_root, 900, 470, 120, 80), "VS", TextRole.Display, Color.white));
             Ui.BoxButton(_root, 110, 920, 240, 64, "Back", () => { Close(); Back?.Invoke(); }, TextRole.Subhead);
             Ui.BoxButton(_root, 1010, 920, 340, 64, "Random opponents", () => { Randomize(2); Randomize(3); Show(); }, TextRole.Subhead);
-            var start = Ui.BoxButton(_root, 1370, 920, 440, 64, "Start Tag Duel", () => { Close(); Start?.Invoke(_lineup); }, TextRole.Heading);
+            var start = Ui.BoxButton(_root, 1370, 920, 440, 64, "Start Tag Duel", StartTag, TextRole.Heading);
             start.targetGraphic.color = Ui.Hex("#B8432F");
             _start = (RectTransform)start.transform;
             _status = Ui.Text(Ui.Box(_root, 110, 1000, 1700, 40), "", TextRole.Small, new Color(0.8f, 0.83f, 0.9f), TextAnchor.MiddleLeft);
@@ -134,6 +134,33 @@ namespace YgoCampaign.Game
 
         public void Close() => _root.gameObject.SetActive(false);
 
+        /// <summary>Start Tag Duel: the lineup drawn (one who may not be named is replaced and drawn first, and nothing starts).</summary>
+        private void StartTag()
+        {
+            if (SettleLineup("tagstart")) { Show(); return; }
+            Close();
+            Start?.Invoke(_lineup);
+        }
+
+        /// <summary>
+        /// The remembered lineup, checked against this save: a seat left on a duelist it may not name (one picked before a Start
+        /// over) goes to a duelist open in free play who isn't in another seat. True when a seat changed.
+        /// </summary>
+        /// <param name="at">For checks: the `-secretsmutant` that switches this one place off (freepick: all of them, Free Duel's too).</param>
+        private bool SettleLineup(string at)
+        {
+            if (CampaignState.SecretsMutant("freepick") || CampaignState.SecretsMutant(at)) return false;
+            bool changed = false;
+            for (int slot = 0; slot < 4; slot++)
+            {
+                int c = _lineup.Characters[slot];
+                if (c < 0 || PickerData.Named(_roster[c].Id)) continue;
+                Randomize(slot);
+                changed |= _lineup.Characters[slot] != c;
+            }
+            return changed;
+        }
+
         private void Randomize(int slot)
         {
             var free = new List<int>();
@@ -177,11 +204,13 @@ namespace YgoCampaign.Game
         private DuelistPickerData Data() => new DuelistPickerData
         {
             Roster = _roster, Offered = _isFree, Met = PickerData.Met, DeckTitle = PickerData.DeckTitle, Stars = PickerData.Stars, BanlistOf = PickerData.BanlistOf,
+            Named = id => CampaignState.SecretsMutant("ownertag") || PickerData.Named(id),
         };
 
         private void Show()
         {
             using var navy = UiTheme.Hold(Palette.Classic, "tag-setup-seats"); // this screen stays navy in every palette for now (JAK-214)
+            SettleLineup("tagdraw");
             for (int i = _slots.childCount - 1; i >= 0; i--) Destroy(_slots.GetChild(i).gameObject);
             for (int slot = 0; slot < 4; slot++)
             {
@@ -237,7 +266,7 @@ namespace YgoCampaign.Game
 
         /// <summary>For automated checks: the lineup and starting it.</summary>
         public TagLineup DebugLineup => _lineup;
-        public void DebugStart() { Close(); Start?.Invoke(_lineup); }
+        public void DebugStart() => StartTag();
         /// <summary>For automated checks: each seat's quote as drawn ("" for none), after redrawing the lineup as it stands.</summary>
         public string[] DebugQuotes() { Show(); return (string[])_quotes.Clone(); }
         private readonly string[] _quotes = { "", "", "", "" };

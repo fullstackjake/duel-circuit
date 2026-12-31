@@ -3269,7 +3269,7 @@ namespace YgoCampaign.Game
 
             var cat = _campaign.Spreads;
             Report($"spreads.txt: {cat.All.Count} spreads, {cat.Problems.Count} problems ({string.Join("; ", cat.Problems.Take(3))}); the Album shows its shelf ({album.DebugSpreadsOn})",
-                cat.All.Count == 10 && cat.Problems.Count == 0 && album.DebugSpreadsOn); // JAK-45: the 8 launch spreads and the-road; JAK-60: office-hours, hidden
+                cat.All.Count == 11 && cat.Problems.Count == 0 && album.DebugSpreadsOn); // JAK-45: the 8 launch spreads and the-road; JAK-60: office-hours and the-shoebox, hidden
 
             _campaign.Start(CampaignState.Starters[0]);
             var p = _campaign.Profile!;

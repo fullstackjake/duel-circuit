@@ -16,7 +16,7 @@ namespace YgoCampaign.Game
     /// <summary>
     /// `-padcheck`'s Campaign rows M1 to M11 (JAK-77, C4c Part 2; docs/dev/PICKERS-CONTROLLER-SPEC-2026-12-03.md E.10.4, E.10.7): the
     /// hub's panels framed (New game, the Locker, Gus's bounty board, a bond trade), the hub's B, Kit's bus, a road result, the
-    /// Weekend Cup, the tooltips' stops, the hub's tour with no panel up (M11) and, in the Cursor style, the pad's B on the Weekend Cup (M10); in the Highlight style with the check's test gamepad; shots of four of them at
+    /// Weekend Cup, the tooltips' stops, the hub's tour with no panel up (M11), the alley's old bell (M16) and, in the Cursor style, the pad's B on the Weekend Cup (M10); in the Highlight style with the check's test gamepad; shots of four of them at
     /// 1920x1080 and 1280x800. `-padrows campaign` runs only these (and row 99); `-padmutant m:&lt;name&gt;` switches one Campaign
     /// behaviour off (CampaignScreen.DebugPadMutant, WeekendScreen.DebugPadMutant). The rows change the run's scratch save (the
     /// Library and the Road open, the Weekend Cup entered, a poster hung, spare copies for a trade): it is copied first and put
@@ -28,7 +28,7 @@ namespace YgoCampaign.Game
         private static readonly (string name, string row)[] PadCampaignMutantNames =
         {
             ("m:panels", "M1, M2, M3"), ("m:start", "M2"), ("m:hubback", "M4"), ("m:road", "M5, M6"), ("m:weekend", "M7"), ("m:weekendback", "M7"), ("m:stops", "M8, M11, M12"), ("m:cursorback", "M10"),
-            ("m:unused", "M13"), ("m:keepscroll", "M14"), ("m:noteback", "M15"), ("m:notelayer", "M15"),
+            ("m:unused", "M13"), ("m:keepscroll", "M14"), ("m:noteback", "M15"), ("m:notelayer", "M15"), ("m:bell", "M16"),
         };
 
         partial void PadRowsCampaign(PadEditorKit k, ref IEnumerator? rows)
@@ -671,6 +671,57 @@ namespace YgoCampaign.Game
                     report($"M15. the day's note over the Locker: its OK an item ({item}), framed ({framed}); A dismissed it ({byA}), the Locker kept ({lockerKept}); "
                            + $"Back rebound to X: B dismissed the note ({byB}), the Locker kept ({lockerAfterB}); B again closed the Locker ({lockerClosed}); ControllerBack {Acts() - a0} times",
                         item && framed && byA && lockerKept && byB && lockerAfterB && lockerClosed && Acts() == a0);
+                    yield return Clean();
+                }
+
+                // ---- M16 (JAK-60). The alley's old bell: Left of the chalkboard's row, Right the row again, A rings it ---------------------
+                {
+                    var alley = _campaign.AlleyData.Tables;
+                    bool finale = profile.Seen.Contains(Story.FinaleEvent), alleyOpen = profile.AlleyOpen;
+                    var tables = profile.AlleyTables.ToDictionary(t => t.Key, t => t.Value);
+                    profile.AlleyOpen = true;
+                    foreach (var t in alley) profile.AlleyTables[t.Id] = new AlleyTableState { Cleared = true };
+                    profile.Seen.Add(Story.FinaleEvent);
+                    if (ours == "m:bell") CampaignState.DebugSecretsMutant = "bellpad"; // (-secretscheck's name for the same rule)
+                    try
+                    {
+                        yield return OpenHub();
+                        _campaignScreen.DebugShowAlley(alley.Count + 1);
+                        yield return Frames(4);
+                        _campaignScreen.DebugScrollToBoard();
+                        yield return Frames(2);
+                        yield return FrameOn(_campaignScreen.DebugBoardRow);
+                        bool onRow = PadFocus.Current != null && PadFocus.Current == _campaignScreen.DebugBoardRow;
+                        yield return k.Move(GamepadButton.DpadLeft);
+                        bool onBell = PadFocus.Current != null && PadFocus.Current == _campaignScreen.DebugBell;
+                        float err = k.FrameError();
+                        yield return k.Shot("bell");
+                        int rings = _campaignScreen.DebugBellRings;
+                        yield return Press(GamepadButton.South);
+                        yield return Frames(3);
+                        int rang = _campaignScreen.DebugBellRings - rings;
+                        yield return Clean();
+                        _campaign.PendingUnlocks.Clear();
+                        _campaign.TakeQueuedStory();
+                        yield return OpenHub();
+                        _campaignScreen.DebugShowAlley(alley.Count + 1);
+                        yield return Frames(4);
+                        _campaignScreen.DebugScrollToBoard();
+                        yield return Frames(2);
+                        yield return FrameOn(_campaignScreen.DebugBell);
+                        yield return k.Move(GamepadButton.DpadRight);
+                        bool back = PadFocus.Current != null && PadFocus.Current == _campaignScreen.DebugBoardRow;
+                        report($"M16. the alley's bell: from the chalkboard's row ({onRow}) Left frames it ({onBell}, off by {(err == float.MaxValue ? "no frame" : err.ToString("0.0"))} px); A rings it {rang} time; Right is the row again ({back})",
+                            onRow && onBell && err <= 3f && rang == 1 && back);
+                    }
+                    finally
+                    {
+                        CampaignState.DebugSecretsMutant = "";
+                        profile.AlleyOpen = alleyOpen;
+                        profile.AlleyTables.Clear();
+                        foreach (var t in tables) profile.AlleyTables[t.Key] = t.Value;
+                        if (!finale) profile.Seen.Remove(Story.FinaleEvent);
+                    }
                     yield return Clean();
                 }
 

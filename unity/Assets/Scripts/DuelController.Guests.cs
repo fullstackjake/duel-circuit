@@ -23,13 +23,26 @@ namespace YgoCampaign.Game
         /// <summary>The guest duel being played: the guest, whether it's a tag duel, and your partner's id in one.</summary>
         private (Guest guest, bool tag, string partner)? _guestDuel;
 
+        /// <summary>The hover on a guest's row on a day they don't come by.</summary>
+        private const string GuestAwayTip = "She drives the Monday run. Close up after a duel to move the day on.";
+
+        /// <summary>
+        /// Null, or when a guest who only comes by on some days is next here ("Mondays · in 3 days"): campaign/calendar.txt's
+        /// guest:&lt;id&gt; event; never without a running calendar. Asked before a duel starts, never as one ends: a duel begun
+        /// on their day counts, though it may have ended it.
+        /// </summary>
+        /// <param name="at">For checks: the `-secretsmutant` that switches this one place off (dayversus, dayduel, daystart, dayboard; guestday: all).</param>
+        private string? GuestBlocked(Guest g, string at = "guestday") =>
+            CampaignState.SecretsMutant("guestday") || CampaignState.SecretsMutant(at) ? null : _campaign.Calendar?.StartBlocked("guest:" + g.Character.Id);
+
         /// <param name="tagLockedFor">A guest whose Tag duel was just pressed while it's still locked: their row says why.</param>
-        private void ShowGuests(int tagLockedFor = -1)
+        private void ShowGuests(Guest? tagLockedFor = null)
         {
             var profile = _campaign.Profile;
             if (profile == null) return;
-            var guests = _campaign.Guests.All;
-            var rows = guests.Select((g, i) =>
+            // The rows and their buttons go by this one list: a hidden guest is in it only once found.
+            var guests = _campaign.Guests.Listed(_campaign.Circuits, profile);
+            var rows = guests.Select(g =>
             {
                 bool open = GuestList.IsUnlocked(g, _campaign.Circuits, profile);
                 bool tagOpen = GuestList.IsTagUnlocked(g, _campaign.Circuits, profile);
@@ -39,26 +52,31 @@ namespace YgoCampaign.Game
                 bool prizeLeft = GuestList.PrizeDue(g, profile);
                 // The tag duel waits for the first Tag Cup (where tag duels are taught and you pick your partner).
                 var tagLock = open && !tagOpen
-                    ? (i == tagLockedFor ? $" · <color={UiTheme.Current.WarnHex}>Tag duel locked: {GuestList.TagUnlockText(g, _campaign.Circuits, profile)}</color>"
-                        : $" · Tag duel: {GuestList.TagUnlockText(g, _campaign.Circuits, profile)}")
+                    ? (g == tagLockedFor ? $"<color={UiTheme.Current.WarnHex}>Tag duel locked: {GuestList.TagUnlockText(g, _campaign.Circuits, profile)}</color>"
+                        : $"Tag duel: {GuestList.TagUnlockText(g, _campaign.Circuits, profile)}")
                     : "";
                 // Several decks, one a duel: the next one (moved on by each win) and where it sits in the turn.
-                var next = g.Decks.Count > 1 ? $" · next: {DeckTitle(GuestList.DeckFor(g, profile))} ({GuestList.DeckIndex(g, profile) + 1} of {g.Decks.Count})" : "";
+                var next = g.Decks.Count > 1 ? $"next: {DeckTitle(GuestList.DeckFor(g, profile))} ({GuestList.DeckIndex(g, profile) + 1} of {g.Decks.Count})" : "";
                 var decks = g.Decks.Count > 1
                     ? $"Plays {CountWord(g.Decks.Count)} decks, one a duel: {string.Join(", ", g.Decks.Select(DeckTitle))}"
                     : $"Plays {DeckTitle(g.Deck)}";
+                var beaten = $"Beaten {wins}x: they can partner you in tag duels";
+                // Every win pays the rematch rate: no first-win prize to name, so nothing before a win.
+                var standing = g.RateRematch ? (wins > 0 ? beaten : "") : prizeLeft ? $"First win: +{g.Prize:N0} DP" : beaten;
+                var away = open ? GuestBlocked(g) : null;
                 return new CampaignScenes.GuestRow
                 {
                     Id = g.Character.Id, Name = g.Character.DisplayName, Blurb = g.Blurb, Unlocked = open, TagLocked = open && !tagOpen, HasTag = g.HasTag,
                     Decks = decks + (g.HasTag ? $" · in a tag duel with {g.Partner.Name} ({DeckTitle(g.PartnerDeck)})" : " · no tag duel")
                             + (open ? GuestStrength(g, profile) : ""), // the partner's short name leaves room for the stars (1140 px at 16 px)
-                    Status = (!open ? $"Locked: {GuestList.UnlockText(g, profile)}"
-                        : (!prizeLeft ? $"Beaten {wins}x: they can partner you in tag duels" : $"First win: +{g.Prize:N0} DP") + next) + (g.HasTag ? tagLock : ""),
+                    Status = !open ? $"Locked: {GuestList.UnlockText(g, profile)}"
+                        : away ?? string.Join(" · ", new[] { standing, next, g.HasTag ? tagLock : "" }.Where(s => s.Length > 0)),
+                    AwayTip = away != null ? GuestAwayTip : "",
                 };
             }).ToList();
             // A locked tag duel stays on this screen and says what opens it.
             _scenes.ShowGuests(rows, i => GuestVersus(guests[i], false),
-                i => { if (GuestList.IsTagUnlocked(guests[i], _campaign.Circuits, profile)) GuestVersus(guests[i], true); else ShowGuests(i); },
+                i => { if (GuestList.IsTagUnlocked(guests[i], _campaign.Circuits, profile)) GuestVersus(guests[i], true); else ShowGuests(guests[i]); },
                 () => _campaignScreen.Open(),
                 scout: i => _scenes.ShowScoutReport(GuestScouts(guests[i], profile), () => ShowGuests(), over: true));
         }
@@ -110,8 +128,10 @@ namespace YgoCampaign.Game
         private void GuestVersus(Guest g, bool tag, bool cycled = false)
         {
             var profile = _campaign.Profile!;
+            // Not their day (the results' Rematch comes here too): back to the guests, whose row says when.
+            if (GuestBlocked(g, "dayversus") != null) { ShowGuests(); return; }
             // A tag duel before its milestone (a rematch, say): back to the guests, saying what opens it.
-            if (tag && !GuestList.IsTagUnlocked(g, _campaign.Circuits, profile)) { ShowGuests(_campaign.Guests.All.ToList().IndexOf(g)); return; }
+            if (tag && !GuestList.IsTagUnlocked(g, _campaign.Circuits, profile)) { ShowGuests(g); return; }
             // A guest's first meeting (guest:<id>): its scene, then this versus (only when the story has one for them).
             var meeting = Story.GuestEvent(g.Character.Id);
             if (!cycled && _story.Pending(profile, new[] { meeting }).Count > 0)
@@ -159,6 +179,7 @@ namespace YgoCampaign.Game
             void Start(Action duel)
             {
                 if (!ready) { GuestVersus(g, tag, cycled: true); return; }
+                if (GuestBlocked(g, "dayduel") != null) { ShowGuests(); return; } // (before the duel is live in the save)
                 seed++;
                 duel();
             }
@@ -217,6 +238,14 @@ namespace YgoCampaign.Game
         private void StartGuestDuel(Guest g, bool tag, string partnerId, int circuit)
         {
             var profile = _campaign.Profile!;
+            if (GuestBlocked(g, "daystart") != null)
+            {
+                // The versus made it live at Duel!: a duel that never starts isn't one you left.
+                _campaign.EndLiveDuel();
+                _campaign.Save();
+                ShowGuests();
+                return;
+            }
             _loanerCircuit = circuit;
             var yours = TakeVersusDeck();
             _paused = false;
@@ -263,10 +292,18 @@ namespace YgoCampaign.Game
             var line = winner == 0 ? gd.guest.Character.LoseLine : winner == 1 ? gd.guest.Character.WinLine : "";
             // A Yata-lock ending says who's locked (you, the guest, or a team), as a round's or a cup's result does.
             if (_runner?.Result.Reason == DuelRunner.ReasonYataLock && winner is 0 or 1) line = YataLockLine(them, !gd.tag ? "" : _partners.Length > 0 ? _partners[0].Name : "your partner");
-            _view.SetResult(winner == 2 ? "Draw!" : winner == 0 ? "You win!" : $"{them} win{(gd.tag ? "" : "s")}!", line, $"{reward.Summary}   ·   {_campaign.Profile.Dp:N0} DP");
-            _view.AppendLog($"Campaign: {reward.Summary}.");
+            _view.SetResult(winner == 2 ? "Draw!" : winner == 0 ? "You win!" : $"{them} win{(gd.tag ? "" : "s")}!", line, $"{GuestSummary(gd.guest, reward)}   ·   {_campaign.Profile.Dp:N0} DP");
+            _view.AppendLog($"Campaign: {GuestSummary(gd.guest, reward)}.");
             return true;
         }
+
+        /// <summary>A guest whose every win pays the rematch rate, beaten for the first time: paid as a rematch, but it wasn't one.</summary>
+        private bool FirstAtRematchRate(Guest g, DuelReward reward) =>
+            reward.Repeat && g.RateRematch && !CampaignState.SecretsMutant("firstwin") && _campaign.Profile?.WinsAgainst(g.Character.Id) == 1;
+
+        /// <summary>The reward's line on the banner and in the log: the engine's, without its "(rematch)" on such a first win.</summary>
+        private string GuestSummary(Guest g, DuelReward reward) =>
+            FirstAtRematchRate(g, reward) ? reward.Summary.Replace(" (rematch)", "") : reward.Summary;
 
         /// <summary>After a guest duel: its scenes (its card unlocks') queued, then the results in 2 s (DuelController.Results).</summary>
         private void BeginGuestResults((Guest guest, bool tag, string partner) gd, DuelReward reward, int winner)
@@ -298,7 +335,9 @@ namespace YgoCampaign.Game
             {
                 bool lent = GuestLoaner(gd.tag);
                 // A rematch's own words (WinLabel); a first or prize win reads "Win", its prize on its own line.
-                r.Earnings.Add((reward.Repeat ? WinLabel(reward, lent) : lent ? "Win (half: loaner deck)" : "Win", reward.Dp - (reward.FirstWin ? g.Prize : 0)));
+                // (A guest whose every win pays the rematch rate: the first of them wasn't a rematch.)
+                bool again = reward.Repeat && !FirstAtRematchRate(g, reward);
+                r.Earnings.Add((again ? WinLabel(reward, lent) : lent ? "Win (half: loaner deck)" : "Win", reward.Dp - (reward.FirstWin ? g.Prize : 0)));
                 if (reward.FirstWin) r.Earnings.Add(($"First win against {g.Character.Name}", g.Prize));
             }
             else r.Earnings.Add((winner == 1 ? LossLabel(reward) : "Draw", reward.Dp));

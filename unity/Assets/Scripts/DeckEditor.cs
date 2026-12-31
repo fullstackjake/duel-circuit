@@ -2962,13 +2962,16 @@ namespace YgoCampaign.Game
 
         /// <summary>The campaign: whether you've met a duelist (beaten or faced, by id), for the bot Picker's MET group; null: nobody.</summary>
         public Func<string, bool>? MetDuelist;
-        /// <summary>Whether the bot Picker may offer a character, by id (CampaignState.MayShow); null: everyone. Stub (R3): not read yet.</summary>
+        /// <summary>Whether the bot Picker may offer a character, by id (CampaignState.MayShow); null: everyone.</summary>
         public Func<string, bool>? MayShow;
 
-        /// <summary>What the bot test's Pickers show: the whole roster (as the arrows stepped), the decks' titles, stars and ban lists.</summary>
+        private bool OffersBot(int index) => MayShow?.Invoke(_roster[index].Id) ?? true;
+
+        /// <summary>What the bot test's Pickers show: everyone who may be named (<see cref="MayShow"/>), the decks' titles, stars and ban lists.</summary>
         private DuelistPickerData OpponentPickerData() => new DuelistPickerData
         {
-            Roster = _roster, Offered = _ => true, Met = id => MetDuelist?.Invoke(id) == true, DeckTitle = DeckTitle,
+            Roster = _roster, Offered = OffersBot, Met = id => MetDuelist?.Invoke(id) == true, DeckTitle = DeckTitle,
+            Named = id => CampaignState.SecretsMutant("ownereditor") || (MayShow?.Invoke(id) ?? true),
             Stars = d => DeckRatings != null ? DeckStrength.StarsFor(DeckRatings, d) : 0,
             BanlistOf = d => _library.Contains(d) ? _library.Load(d).Note("banlist") : "",
         };
@@ -3008,6 +3011,9 @@ namespace YgoCampaign.Game
         private void ShowOpponent()
         {
             var decks = OpponentDecks;
+            // The bot shown may not be one this save can name (the first by id, or one picked on another save): the first who is.
+            if (_roster.Count > 0 && !OffersBot(_opponentIndex))
+                _opponentIndex = Enumerable.Range(0, _roster.Count).Where(OffersBot).DefaultIfEmpty(0).First();
             _opponentDeckIndex = Mathf.Clamp(_opponentDeckIndex, 0, Math.Max(0, decks.Count - 1));
             Ui.Plain(_opponentLabel, _roster.Count == 0 ? "Balanced bot" : $"{_roster[_opponentIndex].Name}");
             Ui.Plain(_opponentDeckLabel, decks.Count == 0 ? "(no decks)" : $"with {DeckTitle(decks[_opponentDeckIndex])}");

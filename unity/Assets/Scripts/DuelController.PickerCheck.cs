@@ -1324,7 +1324,7 @@ namespace YgoCampaign.Game
             var bot0 = _editor.DebugOpponent;
             if (botBox is Vector2 bb) yield return Click(bb);
             yield return Frames(4);
-            bool botGroups = Groups().SequenceEqual(new[] { "MET", "EVERYONE ELSE" }) && Items().Count == _roster.Count && Ticked() == _roster[bot0.bot].Name;
+            bool botGroups = Groups().SequenceEqual(new[] { "MET", "EVERYONE ELSE" }) && Items().Count == _roster.Count(p => _campaign.MayShow(p.Id)) && Ticked() == _roster[bot0.bot].Name;
             var botPickName = ItemsOf("EVERYONE ELSE").FirstOrDefault(n => n != _roster[bot0.bot].Name && _roster.Any(p => p.Name == n && p.Decks.Any(_library.Contains))) ?? "";
             var botAt = Picker.DebugRowOnScreen(botPickName);
             if (botAt == null && botPickName.Length > 0)

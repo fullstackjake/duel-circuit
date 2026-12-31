@@ -762,17 +762,18 @@ namespace YgoCampaign.Game
             Ui.Pane(panel, T.Panel);
             Typography.Strong(Ui.Text(Ui.Box(panel, 40, 18, 600, 50), "Locker", TextRole.Title, T.Text, TextAnchor.MiddleLeft));
             // Tabs once there's more than the posters: the poster on your plate, the mat on your side (the Library open), your title (one
-            // owned, from Gus's Scorebook: CAREER-SPEC 9.5), your cards' back (one owned: the Road's, or a secret's, which nothing names before).
+            // owned, from Gus's Scorebook: CAREER-SPEC 9.5), your cards' back and your mat's tint
+            // (one owned: the Road's, or a secret's, which nothing names before).
             var tabs = new List<(string label, int tab)> { ("Posters", LockerPosters) };
             if (profile.LibraryOpen) tabs.Add(("Mats", LockerMats));
             if (_state.Career.TitlesOwned(profile).Count > 0) tabs.Add(("Titles", LockerTitles));
-            if (LockerBackItems(profile).Count > 0 || CampaignState.SecretsMutant("backtab")) tabs.Add(("Backs", LockerBacks));
+            if (LockerBackItems(profile).Count > 0 || LockerTintItems(profile).Count > 0 || CampaignState.SecretsMutant("backtab")) tabs.Add(("Backs", LockerBacks));
             if (!tabs.Any(t => t.tab == _lockerTab)) _lockerTab = LockerPosters;
             _lockerDrawnTab = _lockerTab;
             bool titles = _lockerTab == LockerTitles, mats = _lockerTab == LockerMats, backs = _lockerTab == LockerBacks;
             _lockerNote = Ui.Text(Ui.Box(panel, 40, 66, 1240, 30), titles
                     ? "A title from Gus's Scorebook, by your name on your plate in a one-on-one duel."
-                    : backs ? "A card back for your deck."
+                    : backs ? LockerTintItems(profile).Count > 0 ? "Card backs for your deck, and tints for your half of the mat." : "A card back for your deck."
                     : mats
                     ? $"The mat on your half of the duel board; your opponent brings their own. A cleared Library cup sells its era's mat: {Cosmetics.MatPrice:N0} DP."
                     : "Your plate shows this in a duel, where your opponent has a portrait. Clearing a band pins a new poster.", TextRole.Small,
@@ -795,6 +796,7 @@ namespace YgoCampaign.Game
                 return;
             }
             _lockerBackRows.Clear();
+            _lockerTintRows.Clear();
             if (backs)
             {
                 BackGrid(panel, profile);
@@ -1026,13 +1028,30 @@ namespace YgoCampaign.Game
             return Souvenirs.Catalogue(_state.Road, state).Where(s => s.Kind == "back" && s.Owned).ToList();
         }
 
-        /// <summary>The Backs tab: "None" (the game's own back) first, then every back you own; a click wears it in your duels.</summary>
+        /// <summary>The tab's tint tiles as last drawn (name, worn), "None" first; none without a tint. For checks.</summary>
+        private readonly List<(string text, bool worn)> _lockerTintRows = new List<(string, bool)>();
+
+        /// <summary>The mat tints you own, in road.txt's order; only those, as with the backs.</summary>
+        private List<Souvenir> LockerTintItems(Profile profile) => CampaignState.SecretsMutant("tinttab") ? new List<Souvenir>()
+            : Souvenirs.Catalogue(_state.Road, profile.Road).Where(s => s.Kind == "tint" && s.Owned).ToList();
+
+        /// <summary>
+        /// The Backs tab: "None" (the game's own back) first, then every back you own; a click wears it in your duels. Under them, once
+        /// you own a tint, the same for your half of the mat: a "None" of its own, then the tints.
+        /// </summary>
         private void BackGrid(RectTransform panel, Profile profile)
         {
             var T = UiTheme.Current;
             var items = new List<Souvenir?> { null };
             items.AddRange(LockerBackItems(profile));
-            var worn = profile.Road.Equipped.TryGetValue("back", out var on) && items.Any(s => s?.Id == on) ? on : "";
+            string Worn(string slot, List<Souvenir?> of) => profile.Road.Equipped.TryGetValue(slot, out var on) && of.Any(s => s?.Id == on) ? on : "";
+            var tints = new List<Souvenir?>();
+            if (LockerTintItems(profile) is { Count: > 0 } owned)
+            {
+                tints.Add(null);
+                tints.AddRange(owned);
+            }
+            int backLines = (items.Count + 4) / 5, tintLines = (tints.Count + 4) / 5;
             var viewport = Ui.Box(panel, 30, 104, 1270, 700);
             Ui.Image(viewport, T.Scrim.WithAlpha(0.001f));
             viewport.gameObject.AddComponent<RectMask2D>();
@@ -1040,40 +1059,55 @@ namespace YgoCampaign.Game
             grid.anchorMin = new Vector2(0, 1);
             grid.anchorMax = new Vector2(1, 1);
             grid.pivot = new Vector2(0.5f, 1);
-            grid.sizeDelta = new Vector2(0, 16 + (items.Count + 4) / 5 * 292);
+            grid.sizeDelta = new Vector2(0, 16 + (backLines + tintLines) * 292);
             var scroll = viewport.gameObject.AddComponent<ScrollRect>();
             scroll.viewport = viewport;
             scroll.content = grid;
             scroll.horizontal = false;
             scroll.movementType = ScrollRect.MovementType.Clamped;
             scroll.scrollSensitivity = 40;
+            BackTiles(grid, 0, "back", items, Worn("back", items), _lockerBackRows);
+            BackTiles(grid, backLines, "tint", tints, Worn("tint", tints), _lockerTintRows);
+        }
+
+        /// <summary>One slot's tiles, five a line from <paramref name="line"/> on ("back" or "tint"; null: "None"); a click wears that one.</summary>
+        private void BackTiles(RectTransform grid, int line, string slot, List<Souvenir?> items, string worn, List<(string text, bool worn)> rows)
+        {
+            var T = UiTheme.Current;
             for (int i = 0; i < items.Count; i++)
             {
                 var item = items[i];
                 bool chosen = (item?.Id ?? "") == worn;
-                float tx = 10 + (i % 5) * 250, ty = 8 + (i / 5) * 292;
+                float tx = 10 + (i % 5) * 250, ty = 8 + (line + i / 5) * 292;
                 if (chosen) Ui.Image(Ui.Box(grid, tx - 4, ty - 4, 244, 284), T.Highlight).raycastTarget = false;
                 var tile = Ui.Box(grid, tx, ty, 236, 276);
-                tile.name = "BackTile";
+                tile.name = slot == "back" ? "BackTile" : "TintTile";
                 Ui.Image(tile, chosen ? T.GoldWash : T.Inset);
-                if (chosen) _lockerChosen = tile;
+                if (chosen && slot == "back") _lockerChosen = tile;
                 // (A back is 200 x 290: 131 x 190 here.)
-                if (item == null) CardView.DrawBack(Ui.Box(tile, 52.5f, 14, 131, 190)).raycastTarget = false;
-                else RoadArt.Thumb(tile, 8, 14, 220, 190, item, _state.Road, dim: false);
+                if (item != null) RoadArt.Thumb(tile, 8, 14, 220, 190, item, _state.Road, dim: false);
+                else if (slot == "back") CardView.DrawBack(Ui.Box(tile, 52.5f, 14, 131, 190)).raycastTarget = false;
+                else
+                {
+                    // The mat a tint's own tile shows under its wash.
+                    var mat = Ui.Box(tile, 8, 14, 220, 190).gameObject.AddComponent<RawImage>();
+                    mat.texture = MatPreview("");
+                    mat.raycastTarget = false;
+                }
                 var name = Ui.Text(Ui.Box(tile, 8, 210, 220, 30), item?.Name ?? "None", TextRole.Body, T.Text);
                 Typography.Strong(name);
                 Ui.OneLine(name, UiTheme.Floor);
                 if (chosen) Ui.Text(Ui.Box(tile, 8, 242, 220, 26), "Worn", TextRole.Caption, T.Gold);
-                _lockerBackRows.Add((name.text, chosen));
+                rows.Add((name.text, chosen));
                 var id = item?.Id;
-                Ui.Clickable(tile, () => WearBack(id), style: HoverStyle.Tile);
+                Ui.Clickable(tile, () => WearSouvenir(slot, id), style: HoverStyle.Tile);
             }
         }
 
-        /// <summary>A Backs tile clicked: your cards wear that back from your next duel (null: the game's own), saved.</summary>
-        private void WearBack(string? id)
+        /// <summary>A Backs tile clicked: your cards wear that back, or your half of the mat that tint, from your next duel (null: the game's own), saved.</summary>
+        private void WearSouvenir(string slot, string? id)
         {
-            if (!Souvenirs.Equip(_state.Profile!.Road, _state.Road, "back", id)) return;
+            if (!Souvenirs.Equip(_state.Profile!.Road, _state.Road, slot, id)) return;
             _state.Save();
             ShowLocker();
         }
@@ -1092,7 +1126,15 @@ namespace YgoCampaign.Game
         }
 
         /// <summary>For checks: the Backs tile with this name, as a click on it does.</summary>
-        public void DebugWearBack(string name) => WearBack(LockerBackItems(_state.Profile!).FirstOrDefault(s => s.Name == name)?.Id);
+        public void DebugWearBack(string name) => WearSouvenir("back", LockerBackItems(_state.Profile!).FirstOrDefault(s => s.Name == name)?.Id);
+
+        /// <summary>For checks: the tab's tint tiles as last drawn (name, worn); none without a tint.</summary>
+        public List<(string text, bool worn)> DebugLockerTints() => _lockerTintRows.ToList();
+
+        /// <summary>For checks: the tint tile with this name, as a click on it does.</summary>
+        public void DebugWearTint(string name) => WearSouvenir("tint", LockerTintItems(_state.Profile!).FirstOrDefault(s => s.Name == name)?.Id);
+        /// <summary>For checks: the Locker's line as shown.</summary>
+        internal string DebugLockerNote => _lockerNote != null ? _lockerNote.text : "";
 
         // ---- The Locker's Titles tab (Gus's Scorebook, CAREER-SPEC 9.5) -------------------------------------------------
 
