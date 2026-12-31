@@ -423,7 +423,8 @@ namespace YgoCampaign.Game
                 if (allowed < 3) Badge(view.transform, allowed == 0 ? "X" : allowed.ToString(), allowed == 0 ? Ui.Hex("#D9433F") : Ui.Hex("#E3A21A"));
                 KindLetter(view.transform, info.Code); // M / S / T / E in the top-right corner (DeckEditor.Deck; EDITOR-REDESIGN-SPEC 4.7)
                 int ownCount = OwnedCards?.Count(Banlist.BaseCode(info.Code, _cards)) ?? 3;
-                if (_favorites.Contains(Banlist.BaseCode(info.Code, _cards)))
+                // (No stars in a capsule: favorites are off there, and yours say nothing about the pile. JAK-123.)
+                if ((!InCapsule || CapsuleMutant("ed:star")) && _favorites.Contains(Banlist.BaseCode(info.Code, _cards)))
                 {
                     // 22x22, 2 px left of the kind letter's 18x20 chip (which sits 2 px in from the top-right corner).
                     var star = Ui.Placed("Favorite", view.transform, new Vector2(ResultCard.x / 2 - 2 - 18 - 2 - 11, ResultCard.y / 2 - 2 - 11), new Vector2(22, 22)).gameObject.AddComponent<RawImage>();

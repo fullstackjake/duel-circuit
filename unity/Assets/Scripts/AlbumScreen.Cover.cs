@@ -97,6 +97,14 @@ namespace YgoCampaign.Game
             RefreshPips();
         }
 
+        /// <summary>For checks: the worn cover's open frame drawn this many times more, one over the other (0: as it is).</summary>
+        internal void DebugCoverCopies(int extra)
+        {
+            _frameCover = "";
+            ApplyCover();
+            for (int i = 0; i < extra; i++) CoverView.Build(_coverBack, WornLook, CoverFace.OpenFrame);
+        }
+
         /// <summary>One 12 px ink roundel per landed stamp, in its voice's ink, down the spine from y 24 (ART 4.3).</summary>
         private void RefreshPips()
         {
@@ -500,7 +508,7 @@ namespace YgoCampaign.Game
                 return _momentNow += Mathf.Min(Time.unscaledDeltaTime, LongestMomentStep);
             }
         }
-        private const float LongestMomentStep = 0.05f;
+        internal const float LongestMomentStep = 0.05f;
         private float _momentNow;
         private int _momentFrame = -1;
         /// <summary>For `-albummutant oldclock` (JAK-227): the moments run on the real clock, so a long frame skips them.</summary>
@@ -647,8 +655,12 @@ namespace YgoCampaign.Game
 
         private bool _closedSwung;
 
+        /// <summary>For `-albummutant stuckcover` (JAK-207): the closed cover never opens by itself.</summary>
+        internal static bool DebugStuckCover;
+
         private void AnimateClosed()
         {
+            if (DebugStuckCover) return;
             // The clock starts the frame after the one that opened it; a long frame counted later can't skip it (MomentNow).
             if (_closedStart < 0) { if (Time.frameCount <= _closedFrame) return; _closedStart = MomentNow; }
             float t = MomentNow - _closedStart;

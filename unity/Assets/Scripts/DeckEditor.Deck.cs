@@ -38,7 +38,14 @@ namespace YgoCampaign.Game
         // The problems block (4.2): a ScrollRect whose content holds the text and the problem links.
         private RectTransform _problemsView = null!, _problemsContent = null!;
         private ScrollRect _problemsScroll = null!;
-        private const float ProblemsBar = 10, ProblemsGap = 6, ProblemsHeight = 76;
+        private const float ProblemsBar = 10, ProblemsGap = 6;
+        /// <summary>
+        /// The charts' and the problems block's places as built, and the Side Deck's band above them (its header, its zone and the
+        /// gap): a capsule deck has no Side Deck, so both move up by it and the block grows by it (DeckEditor.Capsule, CapsuleSideBand).
+        /// </summary>
+        private const float ChartsTop = 872, ProblemsTop = 964, ProblemsBuilt = 76, SideBand = 132;
+        /// <summary>The problems block's height now.</summary>
+        private float ProblemsHeight => _problemsView.sizeDelta.y;
 
         /// <summary>The levels chart's key (4.13), or null when it isn't drawn.</summary>
         private Text? _levelsKey;
@@ -65,12 +72,12 @@ namespace YgoCampaign.Game
             _legalClick = Ui.Clickable(_legalChip, ClickLegalChip);
 
             _cardsLayer = Box(_root, 0, 0, 1920, 1080);
-            _charts = Box(_root, 410, 872, 980, 88);
+            _charts = Box(_root, 410, ChartsTop, 980, 88);
             Ui.Pane(_charts, T.Panel);
 
             // The problems and analysis block (410,964,980x76): it scrolls (wheel, the right stick, its scrollbar), the problem
             // links in its content so they scroll with their lines.
-            _problemsView = Box(_root, 410, 964, 980, ProblemsHeight);
+            _problemsView = Box(_root, 410, ProblemsTop, 980, ProblemsBuilt);
             _problemsView.name = "ProblemsBlock";
             Ui.Image(_problemsView, new Color(0, 0, 0, 0.001f)); // something to catch the wheel
             _problemsView.gameObject.AddComponent<RectMask2D>();
