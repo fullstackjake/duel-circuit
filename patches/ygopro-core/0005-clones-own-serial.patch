@@ -1,0 +1,457 @@
+diff --git a/card.cpp b/card.cpp
+index 12928b9..d3cb863 100644
+--- a/card.cpp
++++ b/card.cpp
+@@ -1698,34 +1698,38 @@ int32_t card::add_effect(effect* peffect) {
+ 	if (peffect->type & EFFECT_TYPE_SINGLE) {
+ 		if((peffect->code == EFFECT_SET_ATTACK || peffect->code == EFFECT_SET_BASE_ATTACK) && !peffect->is_flag(EFFECT_FLAG_SINGLE_RANGE)) {
+ 			for(auto it = single_effect.begin(); it != single_effect.end();) {
+-				auto rm = it++;
+-				if((rm->second->code == EFFECT_SET_ATTACK || rm->second->code == EFFECT_SET_ATTACK_FINAL || rm->second->code == EFFECT_SET_BASE_ATTACK)
+-						&& !rm->second->is_flag(EFFECT_FLAG_SINGLE_RANGE))
+-					remove_effect(rm->second);
++				if((it->second->code == EFFECT_SET_ATTACK || it->second->code == EFFECT_SET_ATTACK_FINAL || it->second->code == EFFECT_SET_BASE_ATTACK)
++						&& !it->second->is_flag(EFFECT_FLAG_SINGLE_RANGE))
++					it = remove_effect_and_next(single_effect, it);
++				else
++					++it;
+ 			}
+ 		}
+ 		if(peffect->code == EFFECT_SET_ATTACK_FINAL && !peffect->is_flag(EFFECT_FLAG_SINGLE_RANGE)) {
+ 			for(auto it = single_effect.begin(); it != single_effect.end();) {
+-				auto rm = it++;
+-				if((rm->second->code == EFFECT_UPDATE_ATTACK || rm->second->code == EFFECT_SET_ATTACK
+-								|| rm->second->code == EFFECT_SET_ATTACK_FINAL) && !rm->second->is_flag(EFFECT_FLAG_SINGLE_RANGE))
+-					remove_effect(rm->second);
++				if((it->second->code == EFFECT_UPDATE_ATTACK || it->second->code == EFFECT_SET_ATTACK
++								|| it->second->code == EFFECT_SET_ATTACK_FINAL) && !it->second->is_flag(EFFECT_FLAG_SINGLE_RANGE))
++					it = remove_effect_and_next(single_effect, it);
++				else
++					++it;
+ 			}
+ 		}
+ 		if((peffect->code == EFFECT_SET_DEFENSE || peffect->code == EFFECT_SET_BASE_DEFENSE) && !peffect->is_flag(EFFECT_FLAG_SINGLE_RANGE)) {
+ 			for(auto it = single_effect.begin(); it != single_effect.end();) {
+-				auto rm = it++;
+-				if((rm->second->code == EFFECT_SET_DEFENSE || rm->second->code == EFFECT_SET_DEFENSE_FINAL || rm->second->code == EFFECT_SET_BASE_DEFENSE)
+-								&& !rm->second->is_flag(EFFECT_FLAG_SINGLE_RANGE))
+-					remove_effect(rm->second);
++				if((it->second->code == EFFECT_SET_DEFENSE || it->second->code == EFFECT_SET_DEFENSE_FINAL || it->second->code == EFFECT_SET_BASE_DEFENSE)
++								&& !it->second->is_flag(EFFECT_FLAG_SINGLE_RANGE))
++					it = remove_effect_and_next(single_effect, it);
++				else
++					++it;
+ 			}
+ 		}
+ 		if(peffect->code == EFFECT_SET_DEFENSE_FINAL && !peffect->is_flag(EFFECT_FLAG_SINGLE_RANGE)) {
+ 			for(auto it = single_effect.begin(); it != single_effect.end();) {
+-				auto rm = it++;
+-				if((rm->second->code == EFFECT_UPDATE_DEFENSE || rm->second->code == EFFECT_SET_DEFENSE
+-								|| rm->second->code == EFFECT_SET_DEFENSE_FINAL) && !rm->second->is_flag(EFFECT_FLAG_SINGLE_RANGE))
+-					remove_effect(rm->second);
++				if((it->second->code == EFFECT_UPDATE_DEFENSE || it->second->code == EFFECT_SET_DEFENSE
++								|| it->second->code == EFFECT_SET_DEFENSE_FINAL) && !it->second->is_flag(EFFECT_FLAG_SINGLE_RANGE))
++					it = remove_effect_and_next(single_effect, it);
++				else
++					++it;
+ 			}
+ 		}
+ 		eit = single_effect.emplace(peffect->code, peffect);
+@@ -1816,6 +1820,19 @@ void card::remove_effect(effect* peffect) {
+ 		return;
+ 	remove_effect(peffect, it->second);
+ }
++// Duel Circuit: removes the effect at `it`, for a walk over one of this card's containers, and returns where the walk goes on.
++// Not an iterator held meanwhile: removing the last of a replaced card's effects runs its own script again, and what that
++// registers can remove others, the next one too.
++card::effect_container::iterator card::remove_effect_and_next(effect_container& container, effect_container::iterator it) {
++	const auto code = it->first;
++	effect* peffect = it->second;
++	effect* next = ++it != container.end() ? it->second : nullptr;
++	remove_effect(peffect);
++	if(!next)
++		return container.end();
++	auto index = indexer.find(next);
++	return index != indexer.end() ? index->second : container.lower_bound(code);
++}
+ void card::remove_effect(effect* peffect, effect_container::iterator it) {
+ 	card_set check_target = { this };
+ 	if (peffect->type & EFFECT_TYPE_SINGLE) {
+@@ -1930,17 +1947,29 @@ int32_t card::copy_effect(uint32_t code, uint32_t reset, uint32_t count) {
+ 	}
+ 	return pduel->game_field->infos.copy_id - 1;
+ }
++// Duel Circuit: the indexer's effects, copied, because removing one can remove others (a grant effect takes the effects it
++// granted with it) or register new ones. In the order they were made; without DUEL_CLONES_OWN_SERIAL in the indexer's own
++// order, which replays from before that flag were played in.
++effect_set card::indexed_effects() const {
++	effect_set eset;
++	eset.reserve(indexer.size());
++	for(const auto& indexed : indexer)
++		eset.push_back(indexed.first);
++	if(pduel->game_field->is_flag(DUEL_CLONES_OWN_SERIAL))
++		std::sort(eset.begin(), eset.end(), effect_sort_by_serial());
++	return eset;
++}
+ int32_t card::replace_effect(uint32_t code, uint32_t reset, uint32_t count, bool recreating) {
+ 	if(pduel->read_card(code).type & TYPE_NORMAL)
+ 		return -1;
+ 	if(is_status(STATUS_EFFECT_REPLACED))
+ 		set_status(STATUS_EFFECT_REPLACED, FALSE);
+-	for(auto i = indexer.begin(); i != indexer.end();) {
+-		auto rm = i++;
+-		effect* peffect = rm->first;
+-		auto it = rm->second;
++	for(auto& peffect : indexed_effects()) {
++		auto it = indexer.find(peffect);
++		if(it == indexer.end()) // removed along with one before it
++			continue;
+ 		if (peffect->is_flag(EFFECT_FLAG_INITIAL | EFFECT_FLAG_COPY_INHERIT))
+-			remove_effect(peffect, it);
++			remove_effect(peffect, it->second);
+ 	}
+ 	uint32_t cr = pduel->game_field->core.copy_reset;
+ 	uint8_t crc = pduel->game_field->core.copy_reset_count;
+@@ -2055,12 +2084,12 @@ void card::reset(uint32_t id, uint32_t reset_type) {
+ 			}
+ 		}
+ 	}
+-	for (auto i = indexer.begin(); i != indexer.end();) {
+-		auto rm = i++;
+-		effect* peffect = rm->first;
+-		auto it = rm->second;
++	for(auto& peffect : indexed_effects()) {
++		auto it = indexer.find(peffect);
++		if(it == indexer.end()) // removed along with one before it
++			continue;
+ 		if (peffect->reset(id, reset_type))
+-			remove_effect(peffect, it);
++			remove_effect(peffect, it->second);
+ 	}
+ }
+ void card::reset_effect_count() {
+@@ -2381,10 +2410,11 @@ void card::clear_card_target() {
+ 				pduel->game_field->add_to_disable_check_list(pcard);
+ 		}
+ 		for(auto it = pcard->single_effect.begin(); it != pcard->single_effect.end();) {
+-			auto rm = it++;
+-			effect* peffect = rm->second;
++			effect* peffect = it->second;
+ 			if((peffect->owner == this) && peffect->is_flag(EFFECT_FLAG_OWNER_RELATE))
+-				pcard->remove_effect(peffect, rm);
++				it = pcard->remove_effect_and_next(pcard->single_effect, it);
++			else
++				++it;
+ 		}
+ 	}
+ 	effect_target_owner.clear();
+@@ -2522,8 +2552,7 @@ void card::filter_immune_effect() {
+ // 1. put all cards in the target of peffect into effects.disable_check_set, effects.disable_check_list
+ // 2. add equiping_target of peffect into effects.disable_check_set, effects.disable_check_list
+ void card::filter_disable_related_cards() {
+-	for (auto& it : indexer) {
+-		effect* peffect = it.first;
++	for(auto& peffect : indexed_effects()) {
+ 		if (peffect->is_disable_related()) {
+ 			if (peffect->type & EFFECT_TYPE_FIELD)
+ 				pduel->game_field->update_disable_check_list(peffect);
+diff --git a/card.h b/card.h
+index 08a358c..6f18600 100644
+--- a/card.h
++++ b/card.h
+@@ -265,6 +265,7 @@ public:
+ 	int32_t add_effect(effect* peffect);
+ 	void remove_effect(effect* peffect);
+ 	void remove_effect(effect* peffect, effect_container::iterator it);
++	effect_container::iterator remove_effect_and_next(effect_container& container, effect_container::iterator it);
+ 	int32_t copy_effect(uint32_t code, uint32_t reset, uint32_t count);
+ 	int32_t replace_effect(uint32_t code, uint32_t reset, uint32_t count, bool recreating = false);
+ 	void reset(uint32_t id, uint32_t reset_type);
+@@ -299,6 +300,7 @@ public:
+ 	void filter_single_continuous_effect(int32_t code, effect_set* eset, uint8_t sort = TRUE);
+ 	void filter_immune_effect();
+ 	void filter_disable_related_cards();
++	effect_set indexed_effects() const;
+ 	int32_t filter_summon_procedure(uint8_t playerid, effect_set* eset, uint8_t ignore_count, uint8_t min_tribute, uint32_t zone);
+ 	int32_t check_summon_procedure(effect* peffect, uint8_t playerid, uint8_t ignore_count, uint8_t min_tribute, uint32_t zone);
+ 	int32_t filter_set_procedure(uint8_t playerid, effect_set* eset, uint8_t ignore_count, uint8_t min_tribute, uint32_t zone);
+diff --git a/effect.cpp b/effect.cpp
+index 9f6efb1..2b3a13e 100644
+--- a/effect.cpp
++++ b/effect.cpp
+@@ -719,8 +719,13 @@ int32_t effect::get_speed() {
+ effect* effect::clone(int32_t majestic) {
+ 	effect* ceffect = pduel->new_effect();
+ 	int32_t ref = ceffect->ref_handle;
++	const auto own_serial = ceffect->serial;
+ 	*ceffect = *this;
+ 	ceffect->ref_handle = ref;
++	// Duel Circuit: with the original's serial, the sets ordered by serial take a clone for its original and leave it out: it
++	// never ends with the turn or the chain and never gets its uses back. Replays from before this flag were played that way.
++	if(pduel->game_field->is_flag(DUEL_CLONES_OWN_SERIAL))
++		ceffect->serial = own_serial;
+ 	ceffect->handler = nullptr;
+ 	if(condition)
+ 		ceffect->condition = pduel->lua->clone_lua_ref(condition);
+@@ -738,7 +743,8 @@ effect* effect::clone(int32_t majestic) {
+ 		if(value && !is_flag(EFFECT_FLAG_FUNC_VALUE))
+ 			ceffect->value = value;
+ 		ceffect->label = label;
+-		if(label_object)
++		// Duel Circuit: the copy above has a reference of its own. With the original's, deleting either effect ends the other's label.
++		if(label_object && !pduel->game_field->is_flag(DUEL_CLONES_OWN_SERIAL))
+ 			ceffect->label_object = label_object;
+ 		if(s_range)
+ 			ceffect->s_range = s_range;
+diff --git a/field.cpp b/field.cpp
+index ccccb7a..8f964b7 100644
+--- a/field.cpp
++++ b/field.cpp
+@@ -1000,8 +1000,7 @@ void field::shuffle(uint8_t playerid, uint8_t location) {
+ 		if(location == LOCATION_HAND) {
+ 			core.shuffle_hand_check[playerid] = false;
+ 			for(auto& pcard : to_shuffle) {
+-				for(auto& i : pcard->indexer) {
+-					effect* peffect = i.first;
++				for(auto& peffect : pcard->indexed_effects()) {
+ 					if(peffect->is_flag(EFFECT_FLAG_CLIENT_HINT) && !peffect->is_flag(EFFECT_FLAG_PLAYER_TARGET)) {
+ 						auto _message = pduel->new_message(MSG_CARD_HINT);
+ 						_message->write(pcard->get_info_location());
+@@ -1433,16 +1432,21 @@ void field::remove_effect(effect* peffect) {
+ 		}
+ 	}
+ }
++// Duel Circuit: removing an effect can remove others from the set being walked (a grant effect takes the effects it granted with
++// it), the next one too. So the walk below, and those of reset_phase and reset_chain, look their place up again after each
++// removal. The next effect is still there to compare with: removed effects are deleted when the next turn begins.
+ void field::remove_oath_effect(effect* reason_effect) {
+ 	for(auto oeit = effects.oath.begin(); oeit != effects.oath.end();) {
+ 		auto rm = oeit++;
+ 		if(rm->second == reason_effect) {
+ 			effect* peffect = rm->first;
++			effect* next = oeit != effects.oath.end() ? oeit->first : nullptr;
+ 			effects.oath.erase(rm);
+ 			if(peffect->is_flag(EFFECT_FLAG_FIELD_ONLY))
+ 				remove_effect(peffect);
+ 			else
+ 				peffect->handler->remove_effect(peffect);
++			oeit = next ? effects.oath.lower_bound(next) : effects.oath.end();
+ 		}
+ 	}
+ }
+@@ -1453,12 +1457,14 @@ void field::release_oath_relation(effect* reason_effect) {
+ }
+ void field::reset_phase(uint32_t phase) {
+ 	for(auto eit = effects.pheff.begin(); eit != effects.pheff.end();) {
+-		auto rm = eit++;
+-		if((*rm)->reset(phase, RESET_PHASE)) {
+-			if((*rm)->is_flag(EFFECT_FLAG_FIELD_ONLY))
+-				remove_effect((*rm));
++		effect* peffect = *eit++;
++		if(peffect->reset(phase, RESET_PHASE)) {
++			effect* next = eit != effects.pheff.end() ? *eit : nullptr;
++			if(peffect->is_flag(EFFECT_FLAG_FIELD_ONLY))
++				remove_effect(peffect);
+ 			else
+-				(*rm)->handler->remove_effect((*rm));
++				peffect->handler->remove_effect(peffect);
++			eit = next ? effects.pheff.lower_bound(next) : effects.pheff.end();
+ 		}
+ 	}
+ }
+@@ -1468,11 +1474,13 @@ void field::reset_chain() {
+ 	core.chain_limit_p.clear();
+ 	core.effect_count_code_chain.clear();
+ 	for(auto eit = effects.cheff.begin(); eit != effects.cheff.end();) {
+-		auto rm = eit++;
+-		if((*rm)->is_flag(EFFECT_FLAG_FIELD_ONLY))
+-			remove_effect((*rm));
++		effect* peffect = *eit++;
++		effect* next = eit != effects.cheff.end() ? *eit : nullptr;
++		if(peffect->is_flag(EFFECT_FLAG_FIELD_ONLY))
++			remove_effect(peffect);
+ 		else
+-			(*rm)->handler->remove_effect((*rm));
++			peffect->handler->remove_effect(peffect);
++		eit = next ? effects.cheff.lower_bound(next) : effects.cheff.end();
+ 	}
+ }
+ processor::effect_count_map& field::get_count_map(uint8_t flag) {
+@@ -2202,7 +2210,11 @@ void field::adjust_self_destroy_set() {
+ }
+ void field::erase_grant_effect(effect* peffect) {
+ 	auto eit = effects.grant_effect.find(peffect);
+-	for(auto& it : eit->second)
++	// Duel Circuit: the cards in order, not by memory address (without DUEL_CLONES_OWN_SERIAL as they come, see indexed_effects).
++	std::vector<std::pair<card*, effect*>> granted(eit->second.begin(), eit->second.end());
++	if(is_flag(DUEL_CLONES_OWN_SERIAL))
++		std::sort(granted.begin(), granted.end(), [](const auto& a, const auto& b) { return card_sort()(a.first, b.first); });
++	for(auto& it : granted)
+ 		it.first->remove_effect(it.second);
+ 	effects.grant_effect.erase(eit);
+ }
+diff --git a/field.h b/field.h
+index f24f7b2..c065c2f 100644
+--- a/field.h
++++ b/field.h
+@@ -197,7 +197,7 @@ using return_card_code = return_card_generic<std::pair<uint32_t, uint32_t>>;
+ struct processor {
+ 	using option_vector = std::vector<uint64_t>;
+ 	using processor_list = std::list<processor_unit>;
+-	using delayed_effect_collection = std::set<std::pair<effect*, tevent>>;
++	using delayed_effect_collection = std::list<std::pair<effect*, tevent>>;
+ 	using effect_count_map = std::unordered_map<uint64_t, uint32_t>;
+ 	struct chain_limit_t {
+ 		chain_limit_t(int32_t f, int32_t p): function(f), player(p) {}
+@@ -580,6 +580,7 @@ public:
+ 	int32_t check_event_c(effect* peffect, uint8_t playerid, int32_t neglect_con, int32_t neglect_cost, int32_t copy_info, tevent* pe = nullptr);
+ 	int32_t check_hint_timing(effect* peffect);
+ 	int32_t process_instant_event();
++	void add_delayed_quick(effect* peffect, const tevent& e);
+ 	int32_t process_single_event();
+ 	int32_t process_single_event(effect* peffect, const tevent& e, chain_list& tp, chain_list& ntp);
+ 	void calculate_battle_damage(effect** pdamchange, card** preason_card, std::array<bool, 2>* battle_destroyed);
+diff --git a/ocgapi_constants.h b/ocgapi_constants.h
+index 098a3e3..f4a98aa 100644
+--- a/ocgapi_constants.h
++++ b/ocgapi_constants.h
+@@ -375,6 +375,11 @@
+ #define PHASE_MAIN2         0x100
+ #define PHASE_END           0x200
+ 
++/* Duel Circuit: a cloned effect (Effect.Clone) is an effect of its own to the sets that end effects with the turn or the
++   chain and give them their uses back, and nothing takes an effect made later for one that has ended (not upstream). Off
++   only for replays recorded before the flag. */
++#define DUEL_CLONES_OWN_SERIAL 0x2000000000000000ULL
++
+ /* Duel Options */
+ #define DUEL_TEST_MODE         0x01
+ #define DUEL_ATTACK_FIRST_TURN 0x02
+diff --git a/processor.cpp b/processor.cpp
+index 0dfb2bb..34f331a 100644
+--- a/processor.cpp
++++ b/processor.cpp
+@@ -8,6 +8,7 @@
+ #include <array>
+ #include <iterator> //std::next
+ #include <set>
++#include <unordered_set>
+ #include <utility> //std::make_pair, std::exchange, std::move, std::swap
+ #include "duel.h"
+ #include "effect.h"
+@@ -1166,7 +1167,9 @@ bool field::process(Processors::QuickEffect& arg) {
+ 		if(core.select_chains.size() && returns.at<int32_t>(0) != -1) {
+ 			auto newchain = std::next(core.select_chains.begin(), returns.at<int32_t>(0));
+ 			effect* peffect = newchain->triggering_effect;
+-			core.delayed_quick.erase(std::make_pair(peffect, newchain->evt));
++			core.delayed_quick.remove_if([used = std::make_pair(peffect, newchain->evt)](const auto& waiting) {
++				return !(waiting < used) && !(used < waiting);
++			});
+ 			core.new_chains.splice(core.new_chains.end(), core.select_chains, newchain);
+ 			peffect->get_handler()->set_status(STATUS_CHAINING, TRUE);
+ 			peffect->dec_count(priority);
+@@ -1197,6 +1200,18 @@ bool field::process(Processors::QuickEffect& arg) {
+ 	}*/
+ 	return TRUE;
+ }
++// Duel Circuit: a quick effect waits once for each event it can answer. By effect, and an effect's events as they happened: the
++// player is asked in this order. Without DUEL_CLONES_OWN_SERIAL in the order of their memory addresses, as before.
++void field::add_delayed_quick(effect* peffect, const tevent& e) {
++	auto& waiting = core.delayed_quick_tmp;
++	auto added = std::make_pair(peffect, e);
++	auto same = [&added](const auto& other) { return !(other < added) && !(added < other); };
++	if(std::any_of(waiting.begin(), waiting.end(), same))
++		return;
++	const bool by_serial = is_flag(DUEL_CLONES_OWN_SERIAL);
++	auto after = [&](const auto& other) { return by_serial ? peffect->serial < other.first->serial : added < other; };
++	waiting.insert(std::find_if(waiting.begin(), waiting.end(), after), std::move(added));
++}
+ int32_t field::process_instant_event() {
+ 	auto check_simul = [&just_sent=core.just_sent_cards](effect* peffect, card* phandler) {
+ 		return (peffect->flag[1] & EFFECT_FLAG2_CHECK_SIMULTANEOUS) != 0 && just_sent.find(phandler) != just_sent.end();
+@@ -1328,7 +1343,7 @@ int32_t field::process_instant_event() {
+ 			effect* peffect = eit->second;
+ 			++eit;
+ 			if(peffect->is_flag(EFFECT_FLAG_DELAY) && peffect->is_condition_check(peffect->get_handler()->current.controler, ev))
+-				core.delayed_quick_tmp.emplace(peffect, ev);
++				add_delayed_quick(peffect, ev);
+ 		}
+ 	}
+ 	while(tp.size()) {
+@@ -3287,10 +3302,54 @@ bool field::process(Processors::Turn& arg) {
+ 	case 0: {
+ 		//Pre Draw
+ 		core.used_event.clear();
+-		for(auto& peffect : core.reseted_effects) {
+-			pduel->delete_effect(peffect);
++		// Duel Circuit: a new effect can get the address of one deleted here, and must not be taken for it. The effects a card names
++		// as the reason of its last move stay until it names another, and those of the events still listed (the turn's last ones,
++		// until the Draw Phase ends) until the next turn; relations to the others end. A grant effect forgets the effects it granted
++		// that ended before it, and an oath effect the one it belongs to. Without DUEL_CLONES_OWN_SERIAL as before: old replays.
++		// The triggers the opening draw left are over: step 2 drops them without a look. So are tributes chosen and never made.
++		std::unordered_set<effect*> reasons;
++		if(is_flag(DUEL_CLONES_OWN_SERIAL)) {
++			core.new_fchain.clear();
++			core.new_ochain.clear();
++			core.quick_f_chain.clear();
++			core.delayed_quick_tmp.clear();
++			core.dec_count_reserve.clear();
++		}
++		if(is_flag(DUEL_CLONES_OWN_SERIAL) && !core.reseted_effects.empty()) {
++			for(auto& pcard : pduel->cards)
++				reasons.insert({ pcard->current.reason_effect, pcard->previous.reason_effect, pcard->temp.reason_effect, pcard->unique_effect });
++			for(auto* events : { &core.point_event, &core.instant_event, &core.delayed_activate_event, &core.full_event }) {
++				for(auto& ev : *events)
++					reasons.insert(ev.reason_effect);
++			}
++			const std::unordered_set<effect*> reseted(core.reseted_effects.begin(), core.reseted_effects.end());
++			for(auto& pcard : pduel->cards) {
++				for(auto it = pcard->relate_effect.begin(); it != pcard->relate_effect.end();) {
++					if(reseted.count(it->first) && !reasons.count(it->first))
++						it = pcard->relate_effect.erase(it);
++					else
++						++it;
++				}
++			}
++			for(auto& grant : effects.grant_effect.unsorted) {
++				for(auto& granted : grant.second) {
++					if(reseted.count(granted.second))
++						granted.second = nullptr;
++				}
++			}
++			for(auto& oath : effects.oath) {
++				if(reseted.count(oath.second))
++					oath.second = nullptr;
++			}
++		}
++		for(auto eit = core.reseted_effects.begin(); eit != core.reseted_effects.end();) {
++			if(reasons.count(*eit)) {
++				++eit;
++				continue;
++			}
++			pduel->delete_effect(*eit);
++			eit = core.reseted_effects.erase(eit);
+ 		}
+-		core.reseted_effects.clear();
+ 		core.effect_count_code.clear();
+ 		for(uint8_t p = 0; p < 2; ++p) {
+ 			for(auto& pcard : player[p].list_mzone) {
+@@ -4832,12 +4891,12 @@ bool field::process(Processors::Adjust& arg) {
+ 						if(!pcard || !pcard->is_affected_by_effect(EFFECT_REMOVE_BRAINWASHING))
+ 							continue;
+ 						//the opposite of pcard->check_control_effect()
+-						auto pr = pcard->single_effect.equal_range(EFFECT_SET_CONTROL);
+-						for(auto eit = pr.first; eit != pr.second;) {
+-							effect* peffect = eit->second;
+-							++eit;
+-							if(!peffect->condition)
+-								peffect->handler->remove_effect(peffect);
++						auto& single_effect = pcard->single_effect;
++						for(auto eit = single_effect.lower_bound(EFFECT_SET_CONTROL); eit != single_effect.end() && eit->first == EFFECT_SET_CONTROL;) {
++							if(!eit->second->condition)
++								eit = pcard->remove_effect_and_next(single_effect, eit);
++							else
++								++eit;
+ 						}
+ 						if(p != pcard->owner && pcard->is_capable_change_control())
+ 							core.control_adjust_set[p].insert(pcard);

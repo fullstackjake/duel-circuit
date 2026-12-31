@@ -115,10 +115,19 @@ namespace Ygo.Engine
         public const ulong ShuffleAfterDeckLook = 0x4000000000000000UL;
 
         /// <summary>
-        /// Current Master Rule (MR5): what modern TCG/OCG play uses, plus <see cref="ShuffleAfterDeckLook"/>; the flags every
-        /// new duel starts from.
+        /// A cloned effect (Effect.Clone) is an effect of its own: it ends with the turn or the chain, and gets its uses back,
+        /// like the one it was cloned from. Duel Circuit's own patch to the core (patches/ygopro-core/0005, JAK-235), mending
+        /// what 0002 broke. In <see cref="ModeMR5"/>, so every new duel has it; a replay keeps the flags it was recorded with,
+        /// so older replays play back as they were. A core without the patch ignores it.
         /// </summary>
-        public const ulong ModeMR5 = PZone | EMZone | FsxMMZone | TrapMonstersNotUseZone | TriggerOnlyInLocation | ShuffleAfterDeckLook;
+        public const ulong ClonesOwnSerial = 0x2000000000000000UL;
+
+        /// <summary>
+        /// Current Master Rule (MR5): what modern TCG/OCG play uses, plus <see cref="ShuffleAfterDeckLook"/> and
+        /// <see cref="ClonesOwnSerial"/>; the flags every new duel starts from.
+        /// </summary>
+        public const ulong ModeMR5 = PZone | EMZone | FsxMMZone | TrapMonstersNotUseZone | TriggerOnlyInLocation | ShuffleAfterDeckLook
+                                     | ClonesOwnSerial;
 
         /// <summary>
         /// Player 1 takes the first turn. Duel Circuit's own patch to the core (patches/ygopro-core, built by
