@@ -76,8 +76,9 @@ and the harness run the same duel code.
 4. Duel snapshots: a duel made in its own memory arena (`OCG_CreateDuelInArena`) can be saved and restored in place,
    for the CPU's fast lookahead (JAK-122).
 5. `DUEL_CLONES_OWN_SERIAL`: a cloned effect ends with the turn, and can be used again, like any other. Patch 2 broke that
-   (JAK-235). With the flag, a card's effects are also walked in the order they were made, not by memory address, and a new
-   effect is never taken for a deleted one whose address it got. With or without it, ending an effect that takes others
+   (JAK-235). With the flag, a card's effects are also walked in the order they were made, and a quick effect answers waiting
+   events in the order they happened, not by memory address; a new effect is never taken for a deleted one whose address
+   it got; and an effect copied with `Duel.MajesticCopy` has a label of its own. With or without it, ending an effect that takes others
    with it (a grant effect) no longer reads freed memory.
 
 Patches 1, 3 and 5 are behind duel flags (`DuelFlags` in `Constants.cs`). Every new duel gets 3 and 5; a replay keeps the

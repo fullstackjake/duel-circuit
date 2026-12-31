@@ -28,6 +28,11 @@ public static partial class RepeatTest
         ("related", "a card related to an effect that has ended isn't related to any of 200 newer ones (to the first while it lasts, to the newer ones)", StaleRelation),
         ("again", "a replaced card whose own effects come back while its ATK is being set ends with that ATK (ATK: before, set)", OwnEffectsBack),
         ("reason", "a card still knows the effect that sent it to the Graveyard on the turn before, a clone that has ended", GoneReason),
+        ("event", "an event raised as the turn ends still names its effect in the Draw Phase, though that has ended (seen, value, the effect's event)", GoneEventReason),
+        ("order", "a quick effect that waits for six events answers them as they happened (each on a chain, which resolves from the last)", WaitingOrder),
+        ("majestic", "a copied effect leaves the original its label when the copy ends (the original's label: before, copied, after)", CopiedLabel),
+        ("opening", "a quick effect left waiting by the opening draw, which has ended, is dropped before the first turn's own events (what they said)", OpeningLeftover),
+        ("tribute", "a Tribute chosen and never made doesn't use the effect that allowed it a turn later, when it has ended (what was said, the cards shown as used)", TributeNotMade),
     };
 
     private static int StagedRows()
@@ -75,6 +80,15 @@ public static partial class RepeatTest
         private readonly Func<int, string> _look;
         private int _turn, _ended;
 
+        /// <summary>The card whose optional effects are used.</summary>
+        public uint Uses = Moissa;
+
+        /// <summary>How many cards the core has shown as the one whose effect is used.</summary>
+        public int Shown;
+
+        /// <summary>Runs before the duel starts.</summary>
+        public string Before { init => Duel.RunLua("before", value); }
+
         public Stage(ICardDataProvider cards, IScriptProvider scripts, Func<int, string> look, Func<int, uint> plays, bool arena, params PlacedCard[] placed)
         {
             var filler = new Deck { Name = "filler" };
@@ -88,7 +102,11 @@ public static partial class RepeatTest
             (_look, _plays) = (look, plays);
             _runner = new DuelRunner(Duel, this, this, new ResponseLog());
             _runner.MessageReceived += context.Observe;
-            _runner.MessageReceived += m => { if (m[0] == Msg.NewTurn) _turn++; };
+            _runner.MessageReceived += m =>
+            {
+                if (m[0] == Msg.NewTurn) _turn++;
+                if (m[0] == Msg.Hint && m[1] == 10) Shown++; // HINT_CARD
+            };
         }
 
         /// <summary>Plays until the Main Phase of the turn given is over. `look` runs (and says something) at each Main Phase prompt.</summary>
@@ -99,8 +117,8 @@ public static partial class RepeatTest
 
         public byte[]? Respond(Prompt prompt, int attempt)
         {
-            // Every optional effect of Moissa Knight's is used; the bot answers what else is asked.
-            if (prompt is ChainPrompt chain) return BitConverter.GetBytes(Math.Max(chain.Forced ? 0 : -1, chain.Chains.FindIndex(c => c.Card.Code == Moissa)));
+            // Every optional effect of Moissa Knight's (or the card set) is used; the bot answers what else is asked.
+            if (prompt is ChainPrompt chain) return BitConverter.GetBytes(Math.Max(chain.Forced ? 0 : -1, chain.Chains.FindIndex(c => c.Card.Code == Uses)));
             if (prompt is not IdlePrompt idle) return _bot.Respond(prompt, attempt);
             Duel.RunLua("look", _look(_turn));
             int at = idle.Activatable.FindIndex(c => c.Card.Code == _plays(_turn));
@@ -254,5 +272,72 @@ local h=g:Clone() h:SetLabel(1) Duel.RegisterEffect(g,0) Duel.RegisterEffect(h,0
             : @"local r=staged_a:GetReasonEffect() Debug.Message(staged_a:IsLocation(LOCATION_GRAVE) and r and r:GetHandler():GetCode() or 'nothing')", _ => 0, false,
             new PlacedCard(0, Monster, Location.MZone), new PlacedCard(1, LavaGolem, Location.MZone));
         return Saw(stage, 2, x => x.Single() == $"{LavaGolem}");
+    }
+
+    private static (bool, string) GoneEventReason(ICardDataProvider cards, IScriptProvider scripts)
+    {
+        using var stage = new Stage(cards, scripts, turn => turn == 1 ? @"local b=Duel.GetFieldCard(0,LOCATION_MZONE,0)
+local g=Effect.CreateEffect(b) g:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS) g:SetCode(EVENT_TURN_END)
+g:SetOperation(function(e) if e:GetLabel()==1 then Duel.RaiseEvent(b,EVENT_CUSTOM+7,e,0,0,0,5) e:Reset() end end)
+local h=g:Clone() h:SetLabel(1) Duel.RegisterEffect(g,0) Duel.RegisterEffect(h,0)
+local w=Effect.CreateEffect(b) w:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS) w:SetCode(EVENT_PHASE_START+PHASE_DRAW)
+w:SetOperation(function() local made={} for i=1,60 do made[i]=Effect.CreateEffect(b) end local seen,_,_,value,by=Duel.CheckEvent(EVENT_CUSTOM+7,true)
+Debug.Message(tostring(seen)..' '..tostring(value)..' '..(type(by)=='Effect' and by:GetCode()==EVENT_TURN_END and 'turn end' or 'another')) end) Duel.RegisterEffect(w,0)" : "", _ => 0, true,
+            new PlacedCard(0, Monster, Location.MZone));
+        return Saw(stage, 2, x => string.Join(",", x) == "true 5 turn end");
+    }
+
+    private static (bool, string) WaitingOrder(ICardDataProvider cards, IScriptProvider scripts)
+    {
+        // Groups are freed from the last to the first in between, so the events' own aren't in memory in the order they were made.
+        using var stage = new Stage(cards, scripts, turn => turn == 1 ? @"local b=Duel.GetFieldCard(0,LOCATION_MZONE,0) local keep={}
+for i=1,300 do keep[i]=Group.CreateGroup() end
+local q=Effect.CreateEffect(b) q:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_QUICK_O) q:SetCode(EVENT_CUSTOM+9) q:SetProperty(EFFECT_FLAG_DELAY) q:SetRange(LOCATION_MZONE)
+q:SetTarget(function(e,tp,eg,ep,ev,re,r,rp,chk) if chk==0 then return true end end)
+q:SetOperation(function(e,tp,eg,ep,ev) Debug.Message(ev) end) b:RegisterEffect(q,true)
+local t=Effect.CreateEffect(b) t:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_TRIGGER_F) t:SetCode(EVENT_PHASE+PHASE_STANDBY) t:SetRange(LOCATION_MZONE) t:SetCountLimit(1)
+t:SetOperation(function(e,tp) for i=1,6 do for k=(6-i)*50+1,(6-i)*50+50 do keep[k]=nil end for j=1,40000 do local junk={{}} end Duel.RaiseEvent(b,EVENT_CUSTOM+9,e,0,0,0,i) end end) b:RegisterEffect(t,true)" : "", _ => 0, true,
+            new PlacedCard(0, LavaGolem, Location.MZone)) { Uses = LavaGolem };
+        return Saw(stage, 2, x => string.Join(",", x) == "6,5,4,3,2,1");
+    }
+
+    private static (bool, string) CopiedLabel(ICardDataProvider cards, IScriptProvider scripts)
+    {
+        // The copy ends with the turn. What is made on turn 2 gets its label's place.
+        const string label = "\nDebug.Message(staged_m:GetLabelObject()==staged_l and 'its own' or 'another')";
+        using var stage = new Stage(cards, scripts, turn => turn == 1 ? $@"local a,b=Duel.GetFieldCard(0,LOCATION_MZONE,0),Duel.GetFieldCard(1,LOCATION_MZONE,0) staged_a=a
+c{LavaGolem}.initial_effect=function(c) staged_l=Effect.CreateEffect(c)
+staged_m=Effect.CreateEffect(c) staged_m:SetType(EFFECT_TYPE_SINGLE) staged_m:SetProperty(EFFECT_FLAG_CANNOT_DISABLE,EFFECT_FLAG2_MAJESTIC_MUST_COPY) staged_m:SetCode(12345)
+staged_m:SetLabelObject(staged_l) c:RegisterEffect(staged_m) end
+b:ReplaceEffect({LavaGolem},0)" + label + "\nDuel.MajesticCopy(a,b)" + label
+            : "staged_made={} for i=1,60 do staged_made[i]=Effect.CreateEffect(staged_a) end" + label, _ => 0, false,
+            new PlacedCard(0, Monster, Location.MZone), new PlacedCard(1, Monster, Location.MZone), new PlacedCard(1, LavaGolem, Location.Grave));
+        return Saw(stage, 2, x => string.Join(",", x) == "its own,its own,its own");
+    }
+
+    private static (bool, string) OpeningLeftover(ICardDataProvider cards, IScriptProvider scripts)
+    {
+        // The first turn's event adds an effect made later beside the one that is gone, and the two are put in order. A core that
+        // still has the first one there reads freed memory, which only AddressSanitizer shows.
+        using var stage = new Stage(cards, scripts, _ => "", _ => 0, false) { Before = @"
+local function waits() local q=Effect.GlobalEffect() q:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_QUICK_O) q:SetCode(EVENT_CUSTOM+9) q:SetProperty(EFFECT_FLAG_DELAY) Duel.RegisterEffect(q,0) return q end
+local q=waits() waits()
+local function on(code,f) local s=Effect.GlobalEffect() s:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS) s:SetCode(code) s:SetOperation(f) Duel.RegisterEffect(s,0) end
+on(EVENT_STARTUP,function(e) Debug.Message('start') Duel.RaiseEvent(Group.CreateGroup(),EVENT_CUSTOM+9,e,0,0,0,1) q:Reset() end)
+on(EVENT_PHASE_START+PHASE_DRAW,function(e) Debug.Message('turn') Duel.RaiseEvent(Group.CreateGroup(),EVENT_CUSTOM+9,e,0,0,0,2) end)" };
+        return Saw(stage, 1, x => string.Join(",", x) == "start,turn");
+    }
+
+    private static (bool, string) TributeNotMade(ICardDataProvider cards, IScriptProvider scripts)
+    {
+        using var stage = new Stage(cards, scripts, turn => turn == 1 ? @"local b,c=Duel.GetFieldCard(0,LOCATION_MZONE,0),Duel.GetFieldCard(1,LOCATION_MZONE,0)
+local e=Effect.CreateEffect(b) e:SetType(EFFECT_TYPE_FIELD) e:SetCode(EFFECT_EXTRA_RELEASE_NONSUM) e:SetProperty(EFFECT_FLAG_SET_AVAILABLE+EFFECT_FLAG_IGNORE_IMMUNE)
+e:SetTargetRange(0,LOCATION_MZONE) e:SetValue(1) e:SetReset(RESET_PHASE+PHASE_END) Duel.RegisterEffect(e,0)
+local x=Effect.CreateEffect(b) x:SetType(EFFECT_TYPE_FIELD+EFFECT_TYPE_CONTINUOUS) x:SetCode(EVENT_PHASE+PHASE_END) x:SetCountLimit(1)
+x:SetOperation(function() if Duel.GetTurnCount()==1 then Debug.Message('chosen '..#Duel.SelectReleaseGroup(0,function(k) return k==c end,1,1,nil))
+elseif Duel.GetTurnCount()==2 then Debug.Message('another made '..Duel.Release(b,REASON_EFFECT)) end end) Duel.RegisterEffect(x,0)" : "", _ => 0, false,
+            new PlacedCard(0, Monster, Location.MZone), new PlacedCard(1, Monster, Location.MZone));
+        var (ok, saw) = Saw(stage, 3, x => string.Join(",", x) == "chosen 1,another made 1");
+        return (ok && stage.Shown == 0, $"{saw}; {stage.Shown} shown");
     }
 }
