@@ -103,6 +103,7 @@ All were there before this ticket. The ordinary editor keeps its words and stars
 | Sort's and Clear deck's tooltips named the Side Deck | "Main and Extra" while the session lasts (`CapsuleTips`) | E22, `ed:tips` |
 | Result tiles wore the star of your own favorites | No stars on the pile (`DeckEditor.Search.cs`) | E23, `ed:star` |
 | A throw on opening or closing left the pad's hint line on the next screen | `DropPadLegend` runs in `Close`'s finally and in `OpenCapsule`'s catch, before the closed callback | E24, `ed:line` |
+| A search that found nothing said "Looking in: Owned only." under a button saying "Your pile" (owner, 2026-12-31: "fix the "Owned only" wording too") | "Looking in: Your pile." (`ShowNoMatch`) | E25, `ed:scope` |
 
 ## Left alone
 

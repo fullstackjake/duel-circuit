@@ -639,7 +639,7 @@ namespace YgoCampaign.Game
             var scope = _scope switch
             {
                 ScopeFavorites => "Favorites",
-                ScopeOwned => "Owned only",
+                ScopeOwned => InCapsule && !CapsuleMutant("ed:scope") ? "Your pile" : "Owned only", // (the scope button's words: JAK-123)
                 ScopeSeen => "Seen in duels",
                 ScopeViewed => "Recently viewed",
                 _ => "",
