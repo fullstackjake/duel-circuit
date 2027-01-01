@@ -558,6 +558,7 @@ The same as the design's three figures.
 - **D2. A poster for winning Old Timers' Night.** Yes, ink only, no DP / no: the prize, the token and the scene only.
 - **D3. The champion lap's decks.** The same six in every lap / stronger ones in a champion lap. The same decks fit the story, but a player with a top deck then wins 80 to 95% of the matches. Stronger ones need a new roster and another study.
 - **D4. How hard the cup is when it first opens.** Keep the chosen roster / use the easier roster / open the cup later. CPUs always play at full strength, so the only levers are which decks they bring and when the cup opens.
+  **Decided (owner, 2027-01-01): keep the chosen roster.** Measured after shipping, 40 games an option, the best pairing wins 50% of match 1, 25% of match 2 and 42% of match 3.
 
   | Option | Match 1 | Match 2 | Match 3 | All three at the first try | Duels to finish |
   |---|---|---|---|---|---|
