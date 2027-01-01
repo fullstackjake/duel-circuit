@@ -148,6 +148,7 @@ public static class WallStudy
             var beaten = RecipesBy(after).Select(r => r.Owner).GroupBy(p => p.Id).Select(g => g.First())
                 .Where(p => p.Decks.Count > 0 && deckFiles.ContainsKey(p.Decks[0]) && !TagPartners.IsShopRegular(p) && !exclude.Contains(p.Id)).ToList();
             var partners = new List<(string label, Personality who, string deck)> { ("Gus+zombies", Seated(gus), "zombies") };
+            if (exclude.Contains(gus.Id)) partners.Clear();   // (Old Timers' Night 3: Gus sits across the table)
             partners.AddRange(beaten.Where(p => p.Id != gus.Id).OrderByDescending(p => Elo(p.Decks[0])).Take(partnerCount)
                 .Select(p => ($"{p.Name}+{p.Decks[0]}", Seated(p), p.Decks[0])));
             // The champion lap's likeliest partner: the beaten duelist (not Kit) whose champion deck rates highest, with that deck.
