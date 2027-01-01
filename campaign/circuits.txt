@@ -430,9 +430,11 @@ ngfinalline: Your file is open on my desk. I added a column for this lap. It rea
 # and blocks nothing. Your partner is any duelist you've beaten, with their own deck.
 #   tagcup: <name>     after: <circuit name>     blurb:     prize:
 #   tag: <character> <deck> + <character> <deck>   (their lead first)
-#   hidden: secret:<id>        optional: neither listed nor open until that secret (a hidden entry in accomplishments.txt) is
-#                              found, and then only after its "after" circuit. Found or not, the cup is never a source: no
-#                              recipes, pack prices, champion decks or meetings come from it. Any other value keeps it hidden
+#   hidden: secret:<id>        optional: not listed until that secret (a hidden entry in accomplishments.txt) is found, and
+#                              open only once its "after" circuit is cleared too. Found or not, the cup is never a source: no
+#                              recipes, pack prices, champion decks or meetings come from it (a win there counts only against
+#                              someone you've already beaten elsewhere). Any other value, or an id that is no secret, keeps
+#                              it hidden for good, and the game logs it
 # A save keeps a cup's wins by its position and its prize by its name: add a new cup last, and never rename one.
 
 tagcup: Card Shop Tag Night

@@ -17,6 +17,8 @@
 #                            | guest:<id> (a guest in guests.txt)
 #                            A named target wins over "*". Weekdays: its unwon matches start only on those days.
 #                            Anything not named by an event is a single duel and costs 1.
+#                            A tagcup: name that circuits.txt doesn't have drops that one event, with a note in the log. Any
+#                            other mistake in this file turns the calendar off.
 #   only: <weekday>[,...] | product:<id>   a counter product sold only those days
 #   product: <id> | <kind> | <name> | <limit a day>   kind: tournament (the latest tournament set dated by the shop year)
 #
