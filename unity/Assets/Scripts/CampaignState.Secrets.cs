@@ -33,7 +33,13 @@ namespace YgoCampaign.Game
         /// dayduel (the versus's Duel!), daystart (the duel after its toss) and dayboard (the board's Rematch); firstwin (her first win
         /// reads as a rematch); ownerfree, ownertag and ownereditor (a deck's owner column names her: in Free
         /// Duel, in Tag setup, in the editor); freepick (free play keeps her as the remembered opponent) and one of its places each:
-        /// freedraw, freestart, freerematch, tagdraw and tagstart.
+        /// freedraw, freestart, freerematch, tagdraw and tagstart. Stage R4's (docs/dev/SECRETS-R4-SPEC-2026-12-30.md 3.6): cupleak (the
+        /// map, the day's tooltip and its circuit's clear name a hidden Tag Cup before its secret), cupcount (the results and the Scorebook
+        /// count it), cupnews (that clear never names it), cupside (it takes the other cup's side of the map), cupword (the Found card and the Scorebook say nothing of it),
+        /// unbindcups (a cup behind no secret isn't refused), freshnote (the Tournament Pack's page never hints), freshgate (it always
+        /// does), wondays (the day chip lists no days won), wonstale (it lists last week's until the next duel),
+        /// cuptwice (a clear that also finds the cup's secret names it beside the Found card), cupdays (the Found card says Sundays whatever
+        /// the calendar), cupthe (the New circuit card says "the Old Timers' Night") and tiplong (a full week's tooltip runs off the screen).
         /// </summary>
         public static string DebugSecretsMutant = "";
 
@@ -51,6 +57,10 @@ namespace YgoCampaign.Game
         /// </summary>
         private void BindSecrets()
         {
+            // The hidden Tag Cups, before anything else: this call is what keeps a cup behind no secret of the data off every save (a mod
+            // may have removed the secret, or the whole file), so it must run without accomplishments.txt too, and before a save is read.
+            if (!SecretsMutant("unbindcups"))
+                foreach (var problem in Circuits.HiddenCupProblems(Career)) UnityEngine.Debug.LogWarning($"circuits.txt: {problem}");
             if (!SecretsMutant("unbindvoice")) Voice.SecretFound = id => Profile != null && Secrets.Found(Profile, id);
             if (ReferenceEquals(Career, Accomplishments.Empty)) return;
             var facts = new SecretFacts();
@@ -87,6 +97,15 @@ namespace YgoCampaign.Game
 
         private IReadOnlyList<IReadOnlyList<uint>> BoxMains() =>
             StarterNames().Concat(_library.StructureNames).Distinct().Select(name => (IReadOnlyList<uint>)BaseCodes(_library.Load(name).Main)).ToList();
+
+        /// <summary>For checks: <see cref="BindSecrets"/> again, as at launch; <paramref name="noFile"/>: as if campaign/accomplishments.txt were missing.</summary>
+        public void DebugBindSecrets(bool noFile = false)
+        {
+            var career = Career;
+            if (noFile) Career = Accomplishments.Empty;
+            try { BindSecrets(); }
+            finally { Career = career; }
+        }
 
         /// <summary>For checks: the signature card the secrets' finisher rule compares with, through the bound facts (0: none, or unbound).</summary>
         public uint DebugSecretSignature(string character) => Career.Facts.SignatureOf(character);
@@ -160,6 +179,26 @@ namespace YgoCampaign.Game
         private Guest? SecretGuest(AccDef d) =>
             SecretsMutant("guestword") ? null : Guests.All.FirstOrDefault(g => g.Unlock.Trim() == "secret:" + d.Id);
 
+        /// <summary>The hidden Tag Cup a secret opens ("hidden: secret:&lt;id&gt;" in circuits.txt), or null.</summary>
+        private TagCup? SecretCup(AccDef d) =>
+            SecretsMutant("cupword") ? null : Circuits.TagCups.FirstOrDefault(t => t.HiddenUntil == d.Id);
+
+        /// <summary>Whether <paramref name="reward"/>'s own duel found the secret that opens this hidden Tag Cup: its Found card names the cup, so its results don't.</summary>
+        public bool FoundWith(TagCup cup, DuelReward reward) =>
+            !SecretsMutant("cuptwice") && cup.Hidden && ReferenceEquals(_careerReward, reward) && LastCareer?.Finds.Any(f => f.Def.Id == cup.HiddenUntil) == true;
+
+        /// <summary>
+        /// The Found card's line for the Tag Cup a secret opened: "A new Tag Cup, on Sundays: Old Timers' Night", its days as
+        /// calendar.txt's event for it has them; without them while the calendar is off or the cup plays any day.
+        /// </summary>
+        private string SecretCupLine(TagCup cup)
+        {
+            var days = (Calendar == null ? null : Schedule.EventFor(CalendarEvents.TagCup(cup))?.Days)?.Distinct().OrderBy(d => d).Select(d => GameCalendar.DayName(d) + "s").ToList() ?? new List<string>();
+            if (SecretsMutant("cupdays")) days = new List<string> { "Sundays" };
+            if (days.Count == 0 || days.Count == 7) return $"A new Tag Cup: {cup.Name}";
+            return $"A new Tag Cup, on {(days.Count == 1 ? days[0] : string.Join(", ", days.Take(days.Count - 1)) + " and " + days[days.Count - 1])}: {cup.Name}";
+        }
+
         // ---- The seal and the Found card ---------------------------------------------------------------------------------
 
         private static IReadOnlyList<AccEarned> _lastFinds = Array.Empty<AccEarned>();
@@ -175,7 +214,8 @@ namespace YgoCampaign.Game
 
         /// <summary>
         /// One card for a result's finds; null when there are none. One find: Gus's note, then what it gave. Several: their names
-        /// (three at most, then "and 1 more in your Scorebook").
+        /// (three at most, then "and 1 more in your Scorebook"). A find that opens a Tag Cup says so on either: its story comes with
+        /// another's most times. The card draws four lines, so more than three finds with a cup name two.
         /// </summary>
         public UnlockCard? SecretCard(CareerResult result)
         {
@@ -191,15 +231,19 @@ namespace YgoCampaign.Game
             foreach (var find in finds)
                 if (card.Copy == null && find.Rewards.Any(r => r.Kind == "keepsake") && SecretKeepsake(find.Def) is CardCopy copy)
                     (card.Copy, card.Code, card.Rarity) = (copy, copy.Code, copy.Rarity);
+            var cups = finds.Select(f => SecretCup(f.Def)).OfType<TagCup>().Select(SecretCupLine).ToList();
             if (finds.Count == 1)
             {
                 if (finds[0].Def.HiddenHint.Length > 0) card.Lines.Add(finds[0].Def.HiddenHint);
                 if (SecretGuest(finds[0].Def) != null) card.Lines.Add("A new guest, on Mondays");
+                card.Lines.AddRange(cups);
                 card.Lines.AddRange(finds[0].Rewards.Select(r => SecretGave(finds[0].Def, r)).Where(l => l.Length > 0));
                 return card;
             }
-            card.Lines.AddRange(finds.Take(3).Select(f => f.Def.Name));
-            if (finds.Count > 3) card.Lines.Add($"and {finds.Count - 3} more in your Scorebook");
+            int named = finds.Count > 3 && cups.Count > 0 ? 2 : 3;
+            card.Lines.AddRange(finds.Take(named).Select(f => f.Def.Name));
+            if (finds.Count > named) card.Lines.Add($"and {finds.Count - named} more in your Scorebook");
+            card.Lines.AddRange(cups);
             return card;
         }
 
@@ -230,10 +274,11 @@ namespace YgoCampaign.Game
         /// <summary>Who speaks first in each story scene (its id to a character's), for the Found card's words; set by LoadCareer.</summary>
         private Dictionary<string, string> _sceneSpeakers = new Dictionary<string, string>();
 
-        /// <summary>What a secret gave, in a word ("Guest" for one a guest waits on, else "Keepsake", "Poster", "Title", "Card back", "Recipe", "Mat tint", "Card Token", "Scene": the first that fits).</summary>
+        /// <summary>What a secret gave, in a word ("Guest" for one a guest waits on, "Tag Cup" for one that opens a cup, else "Keepsake", "Poster", "Title", "Card back", "Recipe", "Mat tint", "Card Token", "Scene": the first that fits).</summary>
         public string SecretRewardWord(AccDef d)
         {
             if (SecretGuest(d) != null) return "Guest";
+            if (SecretCup(d) != null) return "Tag Cup";
             var kinds = new HashSet<string>(d.Pays.SelectMany(g => g).Select(r => r.Kind));
             if (SecretsMutant("rewardword")) kinds.ExceptWith(new[] { "back", "recipe" });
             return kinds.Contains("keepsake") ? "Keepsake" : kinds.Contains("poster") ? "Poster" : kinds.Contains("title") ? "Title"

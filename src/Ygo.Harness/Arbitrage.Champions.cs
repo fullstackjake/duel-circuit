@@ -10,8 +10,8 @@ public static partial class Arbitrage
     /// Circuits.Record / RecordTag and Profile.NewGamePlus(circuits), every save past the top level (no level-up DP or tokens):
     /// C1 the early farm (clear the Beginner Circuit, New Game+, clear it again) run 50 times: circuit.prize never moves after the
     /// first clear, and each lap pays exactly 3 x ChampionWinDp; C2 a full first lap, then three champion laps: each earns at most
-    /// <see cref="ChampionLapCeiling"/> DP of circuit + tag + circuit.prize + tag.prize (prizes 0), exactly 47 clear tokens (the
-    /// first lap's count), and DP moves only through those ledger kinds; C3 no sink is touched (DpSpent never changes) and the
+    /// <see cref="ChampionLapCeiling"/> DP of circuit + tag + circuit.prize + tag.prize (prizes 0), exactly 48 clear tokens (the
+    /// first lap's count, 47 before the hidden Tag Cup), with the hidden cup exactly 1,125 DP and 1 token over the same lap without it (SECRETS-R4-SPEC 3.4, X5b), and DP moves only through those ledger kinds; C3 no sink is touched (DpSpent never changes) and the
     /// ledger balances (Dp - start == the earned totals) after every lap. Returns the loops that fail.
     /// </summary>
     private static int ChampionLoops(List<Personality> roster, Circuits circuits)
@@ -50,7 +50,7 @@ public static partial class Arbitrage
         // C2/C3. A first lap, then three champion laps.
         var champ = new Profile { Exp = Top };
         int start = champ.Dp, earned0 = AllEarned(champ);
-        int PlayLap(Profile p)
+        int PlayLap(Profile p, Circuits circuits)
         {
             int tokens0 = p.Tokens;
             for (int c = 0; c < circuits.All.Count; c++)
@@ -59,8 +59,12 @@ public static partial class Arbitrage
                 for (int m = 0; m < circuits.TagCups[t].Matches.Count; m++) circuits.RecordTag(p, t, m, 0);
             return p.Tokens - tokens0;
         }
+        // The same save's twin, in a campaign with no hidden cup.
+        var ordinary = new Circuits(circuits.All, circuits.TagCups.Where(t => !t.Hidden).ToList());
+        var twin = new Profile { Exp = Top };
+        PlayLap(twin, ordinary);
         int firstPaid0 = Paid(champ);
-        int firstTokens = PlayLap(champ);
+        int firstTokens = PlayLap(champ, circuits);
         int firstLap = Paid(champ) - firstPaid0;
         Console.WriteLine($"  info first lap: {firstLap:N0} DP of circuit + tag + prizes, {firstTokens} clear tokens; champion mark {champ.Unlocks.Contains(Circuits.ChampionKey)}");
         int spentBefore = champ.DpSpent.Values.Sum();
@@ -68,16 +72,20 @@ public static partial class Arbitrage
         {
             champ.NewGamePlus(circuits);
             int paid0 = Paid(champ), prize0 = Earned(champ, Ledger.Prize(Ledger.Circuit)) + Earned(champ, Ledger.Prize(Ledger.Tag)), other0 = AllEarned(champ) - paid0;
-            int tokens = PlayLap(champ);
+            int tokens = PlayLap(champ, circuits);
             int paid = Paid(champ) - paid0;
             int prizes = Earned(champ, Ledger.Prize(Ledger.Circuit)) + Earned(champ, Ledger.Prize(Ledger.Tag)) - prize0;
             int other = AllEarned(champ) - paid0 - paid - other0;
             bool balanced = champ.Dp - start == AllEarned(champ) - earned0 - (champ.DpSpent.Values.Sum() - 0);
             Verdict($"C2 champion lap {lap} (cycle {champ.Cycle}, champion lap {Circuits.IsChampionLap(champ)}): {paid:N0} DP of circuit + tag + prizes (at most {ChampionLapCeiling:N0}; "
-                    + $"prizes {prizes:N0}, other kinds {other:N0}), {tokens} clear tokens (want 47, the first lap's {firstTokens})",
-                Circuits.IsChampionLap(champ) && paid <= ChampionLapCeiling && paid > 0 && prizes == 0 && other == 0 && tokens == 47 && firstTokens == 47);
+                    + $"prizes {prizes:N0}, other kinds {other:N0}), {tokens} clear tokens (want 48, the first lap's {firstTokens})",
+                Circuits.IsChampionLap(champ) && paid <= ChampionLapCeiling && paid > 0 && prizes == 0 && other == 0 && tokens == 48 && firstTokens == 48);
             Verdict($"C3 champion lap {lap}: no sink touched (DP spent {champ.DpSpent.Values.Sum() - spentBefore:N0}); the ledger balances ({balanced})",
                 champ.DpSpent.Values.Sum() == spentBefore && balanced);
+            twin.NewGamePlus(ordinary);
+            int twinPaid0 = Paid(twin), twinTokens = PlayLap(twin, ordinary), twinPaid = Paid(twin) - twinPaid0;
+            Verdict($"X5b champion lap {lap}: {paid:N0} DP (want 49,060) and {tokens} tokens with Old Timers' Night, {twinPaid:N0} and {twinTokens} without it: {paid - twinPaid:N0} DP (want 1,125) and {tokens - twinTokens} token (want 1) more",
+                paid == 49_060 && paid - twinPaid == 1_125 && tokens - twinTokens == 1);
         }
         return bad;
     }

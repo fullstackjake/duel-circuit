@@ -16,7 +16,8 @@ namespace YgoCampaign.Game
 {
     /// <summary>
     /// `-secretscheck &lt;folder&gt;` (absolute; with -mods &lt;a fresh empty folder&gt;; docs/dev/SECRETS-R1-SPEC-2026-12-29.md 3.6, rows 1-8, and 9-15; docs/dev/SECRETS-R2-SPEC-2026-12-30.md 3.6, rows 16-23;
-    /// docs/dev/SECRETS-R3-SPEC-2026-12-30.md 3.6, rows 24-31, and 32-33 from its review): the
+    /// docs/dev/SECRETS-R3-SPEC-2026-12-30.md 3.6, rows 24-31, and 32-33 from its review;
+    /// docs/dev/SECRETS-R4-SPEC-2026-12-30.md 3.6, rows 34-37, its 32-35): the
     /// duel secrets in the game, on scratch saves: the seal, the Found card, the scenes, the book, the Locker, the keepsake's words,
     /// the Album's hidden spread, the F12 page, three window sizes, two palettes, the Road's and the Capsule's result lines, the
     /// bindings the engine's rules read, a real duel's context, the finisher chip's words, the turn cap and the
@@ -25,9 +26,10 @@ namespace YgoCampaign.Game
     /// and the words for a back and a recipe; then stage R3: the alley's bell (mouse and pad), the lessons passed twice (played),
     /// Gus's Pick bought on a Monday, the Road's postcard, Bryony hidden and then a Monday guest, what the new rules read, the
     /// mat's tint in the Locker, event secrets in the Scorebook, and free play's pickers and remembered opponent, which never
-    /// name her before she's beaten. The duels of rows 1 to 3 are recorded with
+    /// name her before she's beaten; then stage R4: Old Timers' Night nowhere before its secret (nor ever behind a broken "hidden:" line),
+    /// its card, node, day and duel, the Tournament Pack page's hint with a pack bought and played, and the day chip's days won. The duels of rows 1 to 3 are recorded with
     /// hand-made stats and shown through the real results path (BeginCampaignResults); rows 6, 11, 14, 16, 17, 18, 21, 28, 29,
-    /// 30 and 33 play real duels to your first decision (all but 6 then end them there, through the real settle).
+    /// 30, 33, 35 and 36 play real duels to your first decision (all but 6 then end them there, through the real settle).
     /// `-secretsmutant &lt;name&gt;` (<see cref="SecretsMutants"/>) switches one rule off, so its own row must fail; an unknown name
     /// fails the run. Lines: "secrets check: ok/FAIL &lt;row&gt;. ...".
     /// </summary>
@@ -45,6 +47,8 @@ namespace YgoCampaign.Game
             ("unbindyear", 29), ("unbindsigs", 29), ("extradeck", 29), ("scouted", 29), ("tinttab", 30), ("eventgroup", 31), ("guestword", 31),
             ("ownerfree", 32), ("ownertag", 32), ("ownereditor", 32),
             ("freepick", 33), ("freedraw", 33), ("freestart", 33), ("tagdraw", 33), ("tagstart", 33), ("freerematch", 33), ("neverfound", 28),
+            ("cupleak", 34), ("cupcount", 34), ("unbindcups", 34), ("cupside", 35), ("cupnews", 35), ("cupword", 35), ("freshnote", 36), ("freshgate", 36), ("wondays", 37), ("wonstale", 37),
+            ("cuptwice", 35), ("cupdays", 35), ("cupthe", 35), ("tiplong", 37),
         };
 
         /// <summary>The seal's tooltip, all that the results say of a find.</summary>
@@ -130,7 +134,7 @@ namespace YgoCampaign.Game
             const string noSignature = " has no signature card";
             var unread = acc.Problems.Where(x => x.EndsWith(noSignature) && _campaign.Unlocks.SignatureOf(x.Substring(0, x.Length - noSignature.Length).Split(' ').Last()) != 0).ToList();
             int problems = acc.Problems.Count - unread.Count;
-            Report(0, $"accomplishments.txt loads with {all.Count} secrets among {acc.All.Count} entries, {problems} problems", all.Count == 37 && problems == 0);
+            Report(0, $"accomplishments.txt loads with {all.Count} secrets among {acc.All.Count} entries, {problems} problems", all.Count == 40 && problems == 0);
 
             // ---- Saves, duels and what the screens show -------------------------------------------------------------------------
 
@@ -352,7 +356,7 @@ namespace YgoCampaign.Game
                 var secretTitles = acc.Titles.Where(t => acc.SecretOnly("title", t.Id)).ToList();
                 var leaked = secretTitles.Where(t => t.Id != "one-to-spare" && after.Any(c => c.text.Contains(t.Text))).Select(t => t.Text).ToList();
                 Report(2, $"One to Spare's title: before {before.Any(c => c.text.Contains("One to Spare"))}, after {after.Any(c => c.owned && c.text == "One to Spare")}; other secret titles named: [{string.Join(", ", leaked)}] of {secretTitles.Count - 1}",
-                    !before.Any(c => secretTitles.Any(t => c.text.Contains(t.Text))) && after.Any(c => c.owned && c.text == "One to Spare") && leaked.Count == 0 && secretTitles.Count == 11);
+                    !before.Any(c => secretTitles.Any(t => c.text.Contains(t.Text))) && after.Any(c => c.owned && c.text == "One to Spare") && leaked.Count == 0 && secretTitles.Count == 12);
             }
 
             // ---- 3. Two at once; then the same duel again ------------------------------------------------------------------------------
@@ -2402,6 +2406,602 @@ namespace YgoCampaign.Game
                     lastCareer >= 0 && events.All(e => e > lastCareer) && line && headers0.Count > 0 && headers1.SequenceEqual(headers0));
             }
 
+            // ---- Stage R4 (docs/dev/SECRETS-R4-SPEC-2026-12-30.md 3.6): what its rows share ------------------------------------------------------
+            const string oldTimers = "Old Timers' Night";
+            int hiddenCup = circuits.TagCups.ToList().FindIndex(t => t.Hidden);
+            var night34 = circuits.TagCups[hiddenCup];
+            int golden = night34.After, goldenLast = circuits.All[golden].Matches.Count - 1;
+            string otherCup = circuits.TagCups.First(t => !t.Hidden && t.After == golden).Name;
+            void Earn(Profile p, params string[] ids) { foreach (var id in ids) p.Career.Earned[id] = new AccRecord { Id = id, Times = 1, First = "2026-12-30" }; }
+            // Every listed accomplishment earned already, so a win's find comes alone (row 2 is where a listed one comes with it).
+            void EarnListed(Profile p)
+            {
+                foreach (var d in acc.All.Where(d => !d.Hidden && (d.Scope == AccScope.Duel || d.Scope == AccScope.Career)))
+                    p.Career.Earned[d.Id] = new AccRecord { Id = d.Id, Times = d.Tiers.Count > 0 ? 0 : 1, Tier = d.Tiers.Count, First = "2026-12-30" };
+            }
+            // Every circuit before this match won, and everyone in them beaten.
+            void WonUpTo(Profile p, int circuit, int match)
+            {
+                for (int c = 0; c <= circuit; c++)
+                    for (int m = 0; m < circuits.All[c].Matches.Count && (c < circuit || m < match); m++)
+                    {
+                        p.MatchWins[Profile.MatchKey(c, m)] = 1;
+                        p.Wins[circuits.All[c].Matches[m].Character.Id] = 1;
+                    }
+                _campaign.Save();
+            }
+            // A circuit match won, to its results (as Win, at any match).
+            IEnumerator WinAt(int circuit, int match)
+            {
+                var p = _campaign.Profile!;
+                var stats = Stats();
+                CampaignScenes.DebugSkipUnlockCards = false;
+                int shop = circuits.ShopYear(p);
+                var reward = circuits.Record(p, circuit, match, 0);
+                _campaign.AfterDuel(reward, circuits.All[circuit].Band, stats.Tally, false, false, new CareerDuelContext
+                {
+                    Mode = CareerMode.Circuit, End = DuelEnd.Natural, Winner = 0, Opponent = circuits.All[circuit].Matches[match].Character.Id, Reward = reward, DeckName = p.Deck,
+                }, stats);
+                _campaign.Save();
+                _campaignScreen.Close();
+                _campaignMatch = (circuit, match);
+                _pickDeck[0] = p.Deck;
+                BeginCampaignResults(circuit, match, reward, shop, 0, false, stats.Tally);
+                yield return Until(() => _scenes.IsOpen && _scenes.Buttons.ContainsKey("Continue"), 6);
+                _scenes.DebugFinishCountUp();
+                _campaignMatch = null;
+                yield return Frames(4);
+            }
+            // A Tag Cup match won, to its results (the tag branch of a duel's end, without the duel).
+            IEnumerator WinTag(int cup, int match)
+            {
+                var p = _campaign.Profile!;
+                var stats = Stats();
+                CampaignScenes.DebugSkipUnlockCards = false;
+                bool unwon = CalendarEvents.TagUnwon(p, circuits, cup, match);
+                var reward = circuits.RecordTag(p, cup, match, 0);
+                _campaign.AfterDuel(reward, "", stats.Tally, false, true, new CareerDuelContext
+                {
+                    Mode = CareerMode.Tag, End = DuelEnd.Natural, Winner = 0, Tag = true, Opponent = circuits.TagCups[cup].Matches[match].lead.Character.Id, Partner = "goat-control", Reward = reward, DeckName = p.Deck,
+                }, stats, dayEvent: CalendarEvents.ForTag(circuits, cup, unwon));
+                _campaign.Save();
+                _campaignScreen.Close();
+                BeginTagResults(cup, match, reward, 0, "goat-control", stats.Tally);
+                yield return Until(() => _scenes.IsOpen && _scenes.Buttons.ContainsKey("Continue"), 6);
+                _scenes.DebugFinishCountUp();
+                yield return Frames(4);
+            }
+            // The map's nodes as drawn: (name, a Tag Cup's, the node). A hidden or shut screen has none.
+            List<(string name, bool tag, RectTransform node)> MapNodes() => _campaignScreen.GetComponentsInChildren<RectTransform>(false).Where(t => t.name == "NameTag")
+                .Select(t => (RectTransform)t.parent)
+                .Select(n => (Plain(n.Find("Name")?.GetComponentInChildren<Text>()?.text ?? ""), n.Find("Number")?.GetComponentInChildren<Text>()?.text == "TAG", n)).ToList();
+            IEnumerator OpenMap()
+            {
+                _scenes.Close();
+                _campaign.PendingUnlocks.Clear();
+                _campaign.TakeQueuedStory();
+                _campaignScreen.Open();
+                _campaignScreen.DebugShowCircuits();
+                yield return Frames(4);
+            }
+            string ChipTip() => _campaignScreen.DebugDayChip?.DebugTip ?? "(no chip)";
+            IEnumerator ShowChipTip()
+            {
+                TermTooltip.Hide();
+                if (_campaignScreen.DebugDayChip is CalendarChip chip && chip.GetComponent<TipOnHover>() is TipOnHover tip)
+                {
+                    Canvas.ForceUpdateCanvases();
+                    var canvas = chip.GetComponentInParent<Canvas>()?.rootCanvas;
+                    var cam = canvas != null && canvas.renderMode != RenderMode.ScreenSpaceOverlay ? canvas.worldCamera : null;
+                    TermTooltip.Show(tip, tip.Title, tip.Body, RectTransformUtility.WorldToScreenPoint(cam, SecretsRect(chip.Box).center), cam);
+                }
+                yield return Frames(3);
+            }
+            // "x of y" beside the Scorebook's "Tag Cups cleared".
+            IEnumerator BookCups(Action<string> said)
+            {
+                _campaignScreen.Close();
+                _scorebook.Open(ScorebookScreen.TabCareer);
+                _scorebook.DebugOpenGroups(true);
+                yield return Frames(3);
+                var m = Regex.Match(Plain(_scorebook.DebugText()), @"(\d+ of \d+)\nTag Cups cleared\b");
+                said(m.Success ? m.Groups[1].Value : "(not said)");
+                _scorebook.DebugOpenGroups(false);
+                _scorebook.Close();
+            }
+
+            // ---- 34. Old Timers' Night before its secret: nowhere; and a cup behind no secret stays nowhere for good --------------------------------
+            {
+                var p = NewSave();
+                try
+                {
+                    WonUpTo(p, golden, goldenLast);
+                    OnDay(5, 10);
+                    yield return WinAt(golden, goldenLast);
+                    var news = _scenes.LastResults?.Unlocks.Where(l => l.StartsWith("New Tag Cup: ")).ToList() ?? new List<string>();
+                    yield return Shot("r4-golden-cleared-unfound");
+                    Report(34, $"{circuits.All[golden].Name} cleared, the secret unfound: [{string.Join(" | ", news)}]", circuits.IsCleared(golden, p) && news.Count == 1 && news[0].Contains(otherCup));
+                    yield return ToSecretCard();
+                    yield return Onward();
+
+                    OnDay(6, 11);
+                    yield return OpenMap();
+                    var tags = MapNodes().Where(n => n.tag).Select(n => n.name).ToList();
+                    string tip = ChipTip();
+                    Report(34, $"the map draws {MapNodes().Count} nodes, {tags.Count} of them Tag Cups [{string.Join(", ", tags)}]", tags.Count == 7 && MapNodes().Count == circuits.All.Count + 7 && !tags.Contains(oldTimers));
+                    Report(34, $"on a Sunday the day's tooltip doesn't name it: \"{tip.Replace("\n", " / ")}\"", tip.StartsWith("Sunday") && !tip.Contains("Old Timers"));
+
+                    for (int m = 0; m < circuits.TagCups[0].Matches.Count - 1; m++) p.MatchWins[Circuits.TagKey(0, m)] = 1;
+                    yield return WinTag(0, circuits.TagCups[0].Matches.Count - 1);
+                    string record = Plain(_scenes.LastResults?.Record ?? "(no results)"), book = "";
+                    _scenes.Close();
+                    yield return BookCups(s => book = s);
+                    Report(34, $"a Tag Cup cleared: the results say \"{record}\", the Scorebook \"{book}\"", record == "Tag Cups cleared: 1 of 7" && book == "1 of 7");
+                    bool poster = LockerShowsPoster("old-timers");
+                    _campaignScreen.DebugCloseLocker();
+                    Report(34, $"its poster is in the Locker {poster}", !poster);
+
+                    // The cup is no source: its decks cost what their other places say, and no recipe is its own.
+                    var decks = night34.Matches.SelectMany(m => new[] { m.lead, m.partner }).ToList();
+                    var want = new Dictionary<string, int> { ["kozmo"] = 1500, ["radiant-typhoon"] = 1500, ["k9-vanquish-soul"] = 2500, ["kashtira"] = 2500, ["chaos-ritual"] = 2500, ["eldlich"] = 2500 };
+                    var prices = decks.ToDictionary(m => m.Deck, m => RecipeShop.PackPriceFor(m.Deck, circuits));
+                    _campaignScreen.Close();
+                    _recipeBook.Open();
+                    yield return Frames(3);
+                    var keys = _recipeBook.DebugRecipes.Select(r => r.Key).ToList();
+                    _recipeBook.Close();
+                    var own = decks.Select(m => RecipeBook.Key(m.Character.Id, m.Deck)).Where(k => keys.Contains(k) || RecipeBook.All(circuits).Any(r => r.Key == k)).ToList();
+                    Report(34, $"its decks' packs cost [{string.Join(", ", prices.Select(x => $"{x.Key} {x.Value:N0}"))}]; {RecipeBook.All(circuits).Count} recipes, of its own [{string.Join(", ", own)}]",
+                        prices.Count == 6 && prices.All(x => want.TryGetValue(x.Key, out int w) && w == x.Value) && RecipeBook.All(circuits).Count == 104 && own.Count == 0);
+
+                    // A mod's broken "hidden:" line (an entry that is no secret), then no accomplishments.txt at all, on a save that earned everything.
+                    Earn(p, acc.All.Select(d => d.Id).ToArray());
+                    _campaign.Save();
+                    var warned = new List<string>();
+                    void Hear(string text, string trace, LogType type) { if (type == LogType.Warning && text.StartsWith("circuits.txt: ")) warned.Add(text); }
+                    string real = night34.HiddenUntil;
+                    var shown = new List<string>();
+                    Application.logMessageReceived += Hear;
+                    try
+                    {
+                        foreach (var (what, until, noFile) in new[] { ("its own secret", real, false), ("\"secret:trapsmith\"", "trapsmith", false), ("no accomplishments.txt", real, true) })
+                        {
+                            night34.HiddenUntil = until;
+                            warned.Clear();
+                            _campaign.DebugBindSecrets(noFile);
+                            yield return OpenMap();
+                            bool drawn = MapNodes().Any(n => n.name == oldTimers), ok = drawn == (what == "its own secret") && warned.Count == (drawn ? 0 : 1) && warned.All(w => w.Contains(oldTimers));
+                            shown.Add($"{what}: on the map {drawn}, logged [{string.Join("; ", warned)}]{(ok ? "" : " WRONG")}");
+                        }
+                    }
+                    finally
+                    {
+                        Application.logMessageReceived -= Hear;
+                        night34.HiddenUntil = real;
+                        _campaign.DebugBindSecrets();
+                    }
+                    Report(34, $"on a save that earned everything, behind {string.Join("; ", shown)}", shown.Count == 3 && shown.All(s => !s.EndsWith("WRONG")));
+                }
+                finally { CampaignState.WeekdayOverride = null; }
+                _campaignScreen.Close();
+            }
+
+            // ---- 35. The fourth story's win opens it: the card, both scenes, the node's place, Saturday refused, a real Sunday duel ----------------------
+            {
+                var p = NewSave();
+                try
+                {
+                    WonUpTo(p, golden, goldenLast + 1);
+                    p.Wins["goat-control"] = 1;
+                    EarnListed(p);
+                    Earn(p, "fortress", "first-page", "throwback");
+                    OnDay(5, 10);
+                    var stats = Stats();
+                    stats.Tally.Turns = 30;
+                    yield return Win(stats, against: "goat-control");
+                    yield return ToSecretCard();
+                    var card = SecretShown();
+                    string cupLine = $"A new Tag Cup, on Sundays: {oldTimers}";
+                    var over = new List<string>();
+                    foreach (var (w, h) in new[] { (1280, 720), (1920, 1080) })
+                    {
+                        Screen.SetResolution(TourW(w, h), TourH(w, h), FullScreenMode.Windowed);
+                        yield return new WaitForSecondsRealtime(1.2f);
+                        yield return Shot($"r4-found-two-{h}");
+                        Fits(over, $"{h} card", GetComponentsInChildren<RectTransform>(false).FirstOrDefault(t => t.name == "UnlockCard"));
+                    }
+                    bool drawnLine = GetComponentsInChildren<Text>(false).Any(t => Under(t.transform, "UnlockCard") && Plain(t.text).Split('\n').Contains(cupLine));
+                    Report(35, $"the win that finds the fourth story: the card {CardWords(card)}, the cup's line drawn {drawnLine}; over: [{string.Join("; ", over)}]",
+                        card != null && card.Title == "Found 2" && card.Lines.SequenceEqual(new[] { "Four Hours", oldTimers, cupLine }) && drawnLine && over.Count == 0);
+                    yield return Onward();
+                    Report(35, $"then both scenes: [{string.Join(", ", played)}]", (played.Contains("wren-four-hours") && played.Contains("gus-old-timers")) || mutant == "scene");
+
+                    // Its days are the calendar's: two of them, every day, none running.
+                    var daily = _campaign.Schedule.EventFor(CalendarEvents.TagCup(night34))!;
+                    var said35 = new List<string>();
+                    string CupLine() => _campaign.SecretCard(MadeFinds("old-timers"))?.Lines.FirstOrDefault(l => l.StartsWith("A new Tag Cup")) ?? "(none)";
+                    var days35 = daily.Days;
+                    try
+                    {
+                        daily.Days = new[] { 4, 6 };
+                        said35.Add(CupLine());
+                        daily.Days = Array.Empty<int>();
+                        said35.Add(CupLine());
+                        daily.Days = days35;
+                        _campaign.DebugSchedule("off");
+                        said35.Add(CupLine());
+                    }
+                    finally
+                    {
+                        daily.Days = days35;
+                        _campaign.DebugSchedule("nochallenges");
+                    }
+                    said35.Add(CupLine());
+                    Report(35, $"the card's line with its event on Fridays and Sundays, on any day, with the calendar off, and as shipped: [{string.Join("] [", said35)}]",
+                        said35.SequenceEqual(new[] { $"A new Tag Cup, on Fridays and Sundays: {oldTimers}", $"A new Tag Cup: {oldTimers}", $"A new Tag Cup: {oldTimers}", cupLine }));
+
+                    // The line on a card of one find and of four (a card draws four lines); the word in the Scorebook.
+                    var one = _campaign.SecretCard(MadeFinds("old-timers"));
+                    var four = _campaign.SecretCard(MadeFinds("patience-weapon", "fortress", "thousand-cuts", "old-timers"));
+                    if (four != null) _scenes.ShowUnlockCards(new List<UnlockCard> { four }, () => { });
+                    yield return Frames(2);
+                    yield return Until(() => !_scenes.DebugCardEntering, 2);
+                    yield return Shot("r4-found-four");
+                    bool fourDrawn = GetComponentsInChildren<Text>(false).Any(t => Under(t.transform, "UnlockCard") && Plain(t.text).Split('\n').Contains(cupLine));
+                    for (int guard = 0; guard < 5 && _scenes.UnlockShowing; guard++) { _scenes.DebugSkipAll(); yield return Frames(2); }
+                    _scenes.Close();
+                    _campaignScreen.Close();
+                    _scorebook.Open(ScorebookScreen.TabList, "old-timers");
+                    yield return Frames(3);
+                    var row = _scorebook.GetComponentsInChildren<TipOnHover>(false).FirstOrDefault(t => t.name == "SecretRow" && t.Title == oldTimers);
+                    bool word = row != null && row.GetComponentsInChildren<Text>(false).Any(t => Plain(t.text) == "Tag Cup");
+                    yield return Shot("r4-book-row");
+                    _scorebook.Close();
+                    string book = "";
+                    yield return BookCups(s => book = s);
+                    Report(35, $"alone its card reads {CardWords(one)}; with three others {CardWords(four)}, the cup's line drawn {fourDrawn}; in the Scorebook \"Tag Cup\" {word}, Tag Cups \"{book}\"",
+                        one != null && one.Lines.Contains(cupLine) && fourDrawn && word && book == "0 of 8");
+
+                    // Its place: clear of the other cup, every circuit and their labels, inside the map.
+                    var places = new List<string>();
+                    bool apart = true;
+                    foreach (var (w, h) in new[] { (1280, 720), (1920, 1080) })
+                    {
+                        Screen.SetResolution(TourW(w, h), TourH(w, h), FullScreenMode.Windowed);
+                        yield return new WaitForSecondsRealtime(1.2f);
+                        yield return OpenMap();
+                        var nodes = MapNodes();
+                        var mine = nodes.FirstOrDefault(n => n.name == oldTimers).node;
+                        if (mine == null) { places.Add($"{h}: no node"); apart = false; continue; }
+                        // Scrolled so the picture shows it.
+                        var scroll = mine.GetComponentInParent<ScrollRect>();
+                        float spare = scroll.content.rect.height - scroll.viewport.rect.height, down = scroll.content.rect.yMax - scroll.content.InverseTransformPoint(mine.position).y;
+                        if (spare > 0) scroll.verticalNormalizedPosition = 1 - Mathf.Clamp01((down - scroll.viewport.rect.height / 2) / spare);
+                        yield return Frames(3);
+                        yield return Shot($"r4-map-{h}");
+                        Canvas.ForceUpdateCanvases();
+                        List<(string part, Rect at)> Parts(RectTransform node) => new[] { "Rim", "Number", "NameTag", "crown", "lock" }
+                            .Select(part => (part, node.Find(part) as RectTransform)).Where(x => x.Item2 != null).Select(x => (x.part, SecretsRect(x.Item2!))).ToList();
+                        var map = SecretsRect(scroll.content);
+                        var hits = new List<string>();
+                        foreach (var (part, at) in Parts(mine))
+                        {
+                            if (at.xMin < map.xMin || at.xMax > map.xMax) hits.Add($"{part} leaves the map");
+                            foreach (var other in nodes.Where(n => n.node != mine))
+                                foreach (var (theirs, box) in Parts(other.node))
+                                    if (at.Overlaps(box)) hits.Add($"{part} on {other.name}'s {theirs}");
+                        }
+                        bool open = mine.Find("lock") == null, compared = Parts(mine).Count >= 3 && nodes.Any(n => n.tag && n.name == otherCup) && nodes.Count == circuits.All.Count + 8;
+                        places.Add($"{h}: open {open}, {nodes.Count - 1} nodes compared, touching [{string.Join(", ", hits)}]");
+                        apart &= open && compared && hits.Count == 0;
+                    }
+                    Report(35, $"its node on the map, {string.Join("; ", places)}", apart);
+
+                    // Saturday: its day named, no duel. Sunday: the day's tooltip, then a real duel from its own page.
+                    OnDay(5, 10);
+                    _campaignScreen.DebugShowTagCup(hiddenCup);
+                    yield return Frames(3);
+                    _campaignScreen.DebugPickPartner("goat-control");
+                    yield return Frames(3);
+                    yield return Shot("r4-cup-saturday");
+                    var off = _campaignScreen.DebugOffDayRows.ToList();
+                    int serial = _duelSerial;
+                    string said = Plain(_campaignScreen.DebugTryTagDuel(hiddenCup, 0) ?? "(it started)");
+                    Report(35, $"on Saturday its rows say [{string.Join(", ", off)}], and Duel \"{said}\"", off.Count == 3 && off.All(o => o.Contains("Sundays")) && said.StartsWith($"{oldTimers} plays on Sundays") && serial == _duelSerial);
+                    OnDay(6, 11);
+                    yield return OpenMap();
+                    string tip = ChipTip();
+                    yield return ShowChipTip();
+                    yield return Shot("r4-tip-sunday");
+                    TermTooltip.Hide();
+                    Report(35, $"on Sunday the tooltip: \"{tip.Replace("\n", " / ")}\"", tip.Split('\n').Contains($"{oldTimers} is on all day: start it before your time runs out") && !tip.Contains("is tonight"));
+                    _campaignScreen.DebugShowTagCup(hiddenCup);
+                    yield return Frames(3);
+                    string partner = _campaignScreen.DebugPickPartner("goat-control").partner;
+                    yield return Shot("r4-cup-sunday");
+                    string started = "";
+                    int spent = -1, day = Cal().State.Day;
+                    IEnumerator Spent() { spent = Cal().State.Spent; yield break; }
+                    yield return RealWin(() => started = Plain(_campaignScreen.DebugTryTagDuel(hiddenCup, 0) ?? ""), 0, "r4-old-timers", during: Spent);
+                    Report(35, $"on Sunday a real duel from its page (live {live}, partner {partner}{(started.Length > 0 ? $", the screen said \"{started}\"" : "")}): {last?.Mode} against {last?.Opponent}, the day's time {spent} -> {Cal().State.Spent}, \"{Plain(_scenes.LastResults?.Record ?? "")}\"",
+                        live && last is { Mode: CareerMode.Tag, Winner: 0 } && last.Opponent == night34.Matches[0].lead.Character.Id && spent == 0 && Cal().State.Spent == 2 && Cal().State.Day == day
+                        && p.MatchWins.ContainsKey(Circuits.TagKey(hiddenCup, 0)) && Plain(_scenes.LastResults?.Record ?? "") == "Tag Cups cleared: 0 of 8");
+                    _scenes.Close();
+                    _paused = true;
+                    UpdateControls();
+
+                    // Found first, the circuit cleared later: locked on the map, then named at the clear.
+                    p = NewSave();
+                    WonUpTo(p, golden, goldenLast);
+                    Earn(p, "fortress", "first-page", "throwback", "four-hours", "old-timers");
+                    OnDay(5, 10);
+                    yield return OpenMap();
+                    var early = MapNodes().FirstOrDefault(n => n.name == oldTimers).node;
+                    bool locked = early != null && early.Find("lock") != null;
+                    yield return WinAt(golden, goldenLast);
+                    var news = _scenes.LastResults?.Unlocks.Where(l => l.StartsWith("New Tag Cup: ")).ToList() ?? new List<string>();
+                    var circuit = _scenes.LastResults?.Cards.FirstOrDefault(c => c.Kind == UnlockKind.Circuit);
+                    int at35 = circuit?.Lines.FindIndex(l => l.Contains(oldTimers)) ?? -1;
+                    if (_scenes.Buttons.TryGetValue("Continue", out var go)) go();
+                    yield return Until(() => _scenes.UnlockShowing, 2);
+                    for (int guard = 0; guard < 20 && _scenes.UnlockShowing && _scenes.DebugCard?.Kind != UnlockKind.Circuit; guard++) { _scenes.DebugNext(); yield return Frames(2); }
+                    yield return Until(() => !_scenes.DebugCardEntering, 2);
+                    yield return Shot("r4-golden-cleared-found");
+                    string also = circuit == null ? "(no card)" : string.Join(" | ", circuit.Lines);
+                    Report(35, $"the circuit's card reads [{also}]", circuit != null && circuit.Lines.Count <= 4 && circuit.Lines.Contains($"Also open: the {otherCup}. Team up with a duelist you've beaten.")
+                        && circuit.Lines.Contains($"Also open: {oldTimers}. Team up with a duelist you've beaten."));
+                    Report(35, $"found first: on the map, locked {locked}; then {circuits.All[golden].Name}'s clear says [{string.Join(" | ", news)}], on the circuit's card as line {at35 + 1}",
+                        locked && news.Count == 2 && news.Any(l => l.StartsWith($"New Tag Cup: {oldTimers}.")) && at35 >= 0 && at35 < 4);
+                    yield return Onward();
+
+                    // One win that both clears the circuit and finds the secret (its four stories known): only the Found card names the cup.
+                    p = NewSave();
+                    WonUpTo(p, golden, goldenLast);
+                    EarnListed(p);
+                    Earn(p, "fortress", "first-page", "throwback", "four-hours");
+                    OnDay(5, 10);
+                    yield return WinAt(golden, goldenLast);
+                    var both = _scenes.LastResults?.Unlocks.Where(l => l.StartsWith("New Tag Cup: ")).ToList() ?? new List<string>();
+                    var cards35 = _scenes.LastResults?.Cards.ToList() ?? new List<UnlockCard>();
+                    yield return ToSecretCard();
+                    yield return Shot("r4-clear-and-find");
+                    var found35 = SecretShown();
+                    int named35 = cards35.Count(c => c.Kind != UnlockKind.Secret && c.Lines.Any(l => l.Contains(oldTimers)));
+                    Report(35, $"cleared and found by one win: the results say [{string.Join(" | ", both)}], {named35} other cards name it, the Found card {CardWords(found35)}",
+                        Secrets.Found(p, "old-timers") && both.Count == 1 && both[0].Contains(otherCup) && named35 == 0 && found35?.Lines.Contains(cupLine) == true);
+                    yield return Onward();
+                }
+                finally { CampaignState.WeekdayOverride = null; }
+                _campaignScreen.Close();
+                _paused = true;
+                UpdateControls();
+            }
+
+            // ---- 36. Fresh Off the Counter: the note on the Tournament Pack's page, then a pack bought, played and won with in the Weekend Cup ------------
+            {
+                var p = NewSave();
+                foreach (var lesson in ChainLessons.All) p.Seen.Add(lesson.SeenKey);
+                DebugSetDp(p, 200_000);
+                string made = "";
+                try
+                {
+                    string note = ShopScreen.FreshNote;
+                    // The product's page, or another set's; whether it says the note.
+                    IEnumerator Page(PackSet? set, Action<bool> says)
+                    {
+                        _campaignScreen.Close();
+                        if (!_shop.IsOpen) _shop.Open();
+                        yield return Frames(4);
+                        if ((set ?? _shop.DebugProduct) is PackSet s) _shop.DebugSelectSet(s);
+                        yield return Frames(3);
+                        says(_shop.DebugDetailText().Split('\n').Contains(note));
+                    }
+                    bool shut = true, open = false, other = true, after = true;
+                    OnDay(5, 10);
+                    yield return Page(null, s => shut = s);
+                    bool wasShut = !_campaign.CupOpen;
+                    _shop.Close();
+                    WonUpTo(p, 1, circuits.All[1].Matches.Count);
+                    yield return Page(null, s => open = s);
+                    var product = _shop.DebugProduct;
+                    var over = new List<string>();
+                    foreach (var (w, h) in new[] { (1280, 720), (1920, 1080) })
+                    {
+                        Screen.SetResolution(TourW(w, h), TourH(w, h), FullScreenMode.Windowed);
+                        yield return new WaitForSecondsRealtime(1.2f);
+                        yield return Page(null, _ => { });
+                        yield return Shot($"r4-pack-page-{h}");
+                        Canvas.ForceUpdateCanvases();
+                        var buttons = _shop.DebugRoot.GetComponentsInChildren<Button>(false).Where(b => Plain(b.GetComponentInChildren<Text>()?.text ?? "").StartsWith("Buy a pack")).ToList();
+                        var lines = _shop.DebugRoot.GetComponentsInChildren<Text>(false).Where(t => t.GetComponentInParent<Button>() == null && t.text.Length > 0).ToList();
+                        if (buttons.Count != 1) over.Add($"{h}: {buttons.Count} Buy buttons");
+                        foreach (var b in buttons)
+                            foreach (var t in lines.Where(t => LettersRect(t).Overlaps(SecretsRect((RectTransform)b.transform)))) over.Add($"{h}: \"{Plain(t.text).Substring(0, Math.Min(30, Plain(t.text).Length))}\" on the button");
+                        if (lines.FirstOrDefault(t => Plain(t.text) == note) is Text drawn)
+                            foreach (var t in lines.Where(t => t != drawn && LettersRect(t).Overlaps(LettersRect(drawn)))) over.Add($"{h}: the note on \"{Plain(t.text).Substring(0, Math.Min(30, Plain(t.text).Length))}\"");
+                    }
+                    var different = _shop.DebugShelves?.OnSale.FirstOrDefault(s => product != null && s.Info.Code != product.Info.Code && !ImportShelf.IsImport(s) && !SelectionPacks.IsHousePack(s));
+                    yield return Page(different, s => other = s);
+                    Report(36, $"Saturday, {product?.Info.Name ?? "(no product)"}'s page says the note: before the Weekend Cup is open ({wasShut}) {shut}, once open ({_campaign.CupOpen}) {open}, {different?.Info.Name}'s page {other}; over: [{string.Join("; ", over)}]",
+                        product != null && different != null && wasShut && !shut && _campaign.CupOpen && open && !other && over.Count == 0);
+
+                    // A pack through its button, one of its cards into the deck, then the first round, a real duel.
+                    int dp = p.Dp, copies = p.Collection.All.Count();
+                    yield return Page(null, _ => { });
+                    var buy = _shop.DebugRoot.GetComponentsInChildren<Button>(false).FirstOrDefault(b => Plain(b.GetComponentInChildren<Text>()?.text ?? "").StartsWith("Buy a pack"));
+                    buy?.onClick.Invoke();
+                    yield return new WaitForSecondsRealtime(0.3f);
+                    yield return _shop.DebugRevealAll();
+                    _shop.DebugBackToShop();
+                    yield return Frames(3);
+                    int paid = dp - p.Dp;
+                    _shop.Close();
+                    var room = _campaign.CupDivisions().FirstOrDefault();
+                    var pulled = p.Collection.All.Where(c => product != null && c.Set.Length > 0 && PrintingIndex.SetPrefix(c.Set) == product.Info.Code).Select(c => c.Code).Distinct().ToList();
+                    uint played36 = 0;
+                    foreach (var code in room == null ? new List<uint>() : pulled)
+                    {
+                        var deck = _library.Load(p.Deck);
+                        deck.Name = "Secrets Check Fresh";
+                        deck.Campaign = true;
+                        deck.Main[0] = code;
+                        _library.Save(deck);
+                        made = deck.Name;
+                        if (_campaign.CupDeckProblem(room!, made) != null) continue;
+                        played36 = code;
+                        break;
+                    }
+                    if (played36 != 0) p.Deck = made;
+                    bool titled0 = LockerTitles().Any(t => t.owned && t.text == "Fresh Off the Counter");
+                    _campaignScreen.DebugCloseLocker();
+                    _campaignScreen.Close();
+                    string why = room == null ? "no room" : _campaign.CupEnterBlocked(room, p.Deck) ?? "";
+                    bool entered = room != null && played36 != 0 && _campaign.EnterCup(room, p.Deck) != null, before = Secrets.Found(p, "counter-fresh");
+                    if (entered) yield return RealWin(StartCupDuel, 0, "r4-weekend");
+                    bool found = Secrets.Found(p, "counter-fresh");
+                    Report(36, $"a pack bought ({paid:N0} DP, {p.Collection.All.Count() - copies} cards, {pulled.Count} of the set), one of them in the deck {played36 != 0}, entered the {room?.Name} {entered}{(why.Length > 0 ? $" (\"{why}\")" : "")}; a real round (live {live}, {last?.Mode}, winner {last?.Winner}): found before {before}, after {found}, {sealsNow} seal",
+                        paid > 0 && entered && live && last is { Mode: CareerMode.Weekend, Winner: 0 } && !before && found && sealsNow == 1);
+                    _scenes.Close();
+                    _campaign.PendingUnlocks.Clear();
+                    _campaign.TakeQueuedStory();
+                    _paused = true;
+                    UpdateControls();
+                    bool titled1 = LockerTitles().Any(t => t.owned && t.text == "Fresh Off the Counter");
+                    yield return Shot("r4-locker-title");
+                    _campaignScreen.DebugCloseLocker();
+                    yield return Page(null, s => after = s);
+                    bool still = _shop.DebugProduct != null;
+                    _shop.Close();
+                    Report(36, $"its title in the Locker: before {titled0}, after {titled1}; the pack's page (there {still}) still says the note {after}", !titled0 && titled1 && still && !after);
+                }
+                finally
+                {
+                    CampaignState.WeekdayOverride = null;
+                    if (_shop.IsOpen) _shop.Close();
+                    if (made.Length > 0) _library.Delete(made);
+                }
+                TakeLook(Palette.Classic, Place.MainStreet);
+                _campaignScreen.Close();
+            }
+
+            // ---- 37. The day chip's days won; All Week Long; Old Timers' Night cleared --------------------------------------------------------------------
+            {
+                // (The days won are kept only while the calendar's challenges run, so this row plays under the file as shipped.)
+                _campaign.DebugSchedule("on");
+                var p = NewSave();
+                EarnListed(p);
+                try
+                {
+                    string Won() => ChipTip().Split('\n').FirstOrDefault(l => l.StartsWith("Won this week"))?.Replace('\u00A0', ' ') ?? "";
+                    // (Days as the save's own calendar counts them: a Monday, and the six after it.)
+                    int monday = Enumerable.Range(10, 7).First(d => (d + Cal().State.StartWeekday) % 7 == 0);
+                    var told = new List<string>();
+                    foreach (var (weekday, winner) in new[] { (0, 0), (1, 0), (2, 1), (3, 0) })
+                    {
+                        OnDay(weekday, monday + weekday);
+                        Settle(Stats(winner: winner, endLp: winner == 0 ? 5000 : 0), winner);
+                        yield return OpenMap();
+                        told.Add(Won());
+                    }
+                    OnDay(0, monday + 7);
+                    yield return OpenMap();
+                    told.Add(Won());
+                    Report(37, $"the tooltip after a win on Monday, a win on Tuesday, a loss on Wednesday, a win on Thursday, then on the next Monday: [{string.Join("] [", told)}]",
+                        told.SequenceEqual(new[] { "Won this week: Mon ✓", "Won this week: Mon ✓ · Tue ✓", "Won this week: Mon ✓ · Tue ✓", "Won this week: Mon ✓ · Tue ✓ · Thu ✓", "" }));
+
+                    for (int weekday = 0; weekday < 6; weekday++)
+                    {
+                        OnDay(weekday, monday + 7 + weekday);
+                        Settle(Stats(), 0);
+                    }
+                    bool sixth = Secrets.Found(p, "all-week");
+                    OnDay(6, monday + 13);
+                    _campaign.PendingUnlocks.Clear();
+                    _campaign.TakeQueuedStory();
+                    bool poster0 = LockerShowsPoster("all-week");
+                    _campaignScreen.DebugCloseLocker();
+                    yield return Win(Stats());
+                    yield return ToSecretCard();
+                    yield return Shot("r4-all-week-card");
+                    var card = SecretShown();
+                    yield return Onward();
+                    bool poster1 = LockerShowsPoster("all-week"), hung = _campaignScreen.DebugPickPoster("all-week") && Posters.Current(circuits, p)?.Id == "all-week";
+                    yield return LockerScrollTo("All Week Long");
+                    yield return Shot("r4-locker-all-week");
+                    _campaignScreen.DebugCloseLocker();
+                    yield return OpenMap();
+                    string seven = Won();
+                    Report(37, $"seven days won: found after six {sixth}, after the seventh the card {CardWords(card)}; its poster in the Locker {poster0} -> {poster1}, hung {hung}; the tooltip \"{seven}\"",
+                        !sixth && Secrets.Found(p, "all-week") && card != null && card.Title == "Found: All Week Long" && !poster0 && poster1 && hung
+                        && seven == "Won this week: Mon ✓ · Tue ✓ · Wed ✓ · Thu ✓ · Fri ✓ · Sat ✓ · Sun ✓");
+
+                    // Old Timers' Night open on that Sunday too: the tooltip at its longest; then its clear.
+                    WonUpTo(p, golden, goldenLast + 1);
+                    Earn(p, "fortress", "first-page", "throwback", "four-hours", "old-timers");
+                    p.Seen.Add("gus-old-timers");
+                    p.Seen.Remove("old-timers-clear");
+                    OnDay(6, monday + 13);
+                    List<string> offTip = new List<string>(), tipSizes = new List<string>();
+                    foreach (var (w, h) in new[] { (1280, 720), (1920, 1080) })
+                    {
+                        Screen.SetResolution(TourW(w, h), TourH(w, h), FullScreenMode.Windowed);
+                        yield return new WaitForSecondsRealtime(1.2f);
+                        yield return OpenMap();
+                        yield return ShowChipTip();
+                        yield return Shot($"r4-tip-longest-{h}");
+                        Canvas.ForceUpdateCanvases();
+                        var tipAt = TermTooltip.DebugRect;
+                        var panel = GetComponentsInChildren<RectTransform>(false).FirstOrDefault(t => t.name == "TermTooltip");
+                        Fits(offTip, $"{h} tooltip", panel);
+                        if (panel != null)
+                            foreach (var t in panel.GetComponentsInChildren<Text>(false))
+                            {
+                                var at = SecretsRect(t.rectTransform);
+                                if (at.xMin < tipAt.xMin || at.xMax > tipAt.xMax || at.yMin < tipAt.yMin || at.yMax > tipAt.yMax) offTip.Add($"{h}: \"{Plain(t.text).Split('\n')[0]}\" leaves the panel");
+                            }
+                        if (tipAt.width <= 0 || tipAt.xMin < 0 || tipAt.yMin < 0 || tipAt.xMax > Screen.width || tipAt.yMax > Screen.height) offTip.Add($"{h}: off the screen");
+                        tipSizes.Add($"{h}: {tipAt.xMin:0},{tipAt.yMin:0} to {tipAt.xMax:0},{tipAt.yMax:0} of {Screen.width}x{Screen.height}");
+                        TermTooltip.Hide();
+                    }
+                    Report(37, $"the tooltip at its longest, {string.Join("; ", tipSizes)}; off or cut: [{string.Join("; ", offTip)}]", offTip.Count == 0);
+                    var poster = Posters.Find("old-timers", p);
+                    bool waiting = LockerShowsPoster("old-timers") && poster != null && !Posters.IsUnlocked(poster, circuits, p);
+                    _campaignScreen.DebugCloseLocker();
+                    int lastMatch = night34.Matches.Count - 1;
+                    for (int m = 0; m < lastMatch; m++) p.MatchWins[Circuits.TagKey(hiddenCup, m)] = 1;
+                    var recipes0 = RecipeBook.All(circuits).Where(r => RecipeBook.IsUnlocked(r, circuits, p)).Select(r => r.Key).ToList();
+                    yield return WinTag(hiddenCup, lastMatch);
+                    yield return Shot("r4-old-timers-cleared");
+                    var r37 = _scenes.LastResults;
+                    var lines = r37?.Unlocks.ToList() ?? new List<string>();
+                    var recipes1 = RecipeBook.All(circuits).Where(r => RecipeBook.IsUnlocked(r, circuits, p)).Select(r => r.Key).ToList();
+                    bool sceneBefore = p.Seen.Contains("old-timers-clear");
+                    if (_scenes.Buttons.TryGetValue("Continue", out var go)) go();
+                    yield return Frames(4);
+                    for (int guard = 0; guard < 20 && _scenes.UnlockShowing; guard++) { _scenes.DebugSkipAll(); yield return Frames(2); }
+                    yield return Until(() => _storyScreen.IsOpen, 4);
+                    yield return Frames(3);
+                    bool playing = _storyScreen.IsOpen;
+                    yield return Shot("r4-clear-scene");
+                    yield return Onward();
+                    bool earned = poster != null && Posters.IsUnlocked(poster, circuits, p);
+                    LockerShowsPoster("old-timers");
+                    yield return Frames(4);
+                    yield return LockerScrollTo(oldTimers);
+                    yield return Shot("r4-locker-old-timers");
+                    _campaignScreen.DebugCloseLocker();
+                    Report(37, $"{oldTimers} cleared: [{string.Join(" | ", lines)}], \"{Plain(r37?.Record ?? "")}\"; recipes yours {recipes0.Count} -> {recipes1.Count}; a scene plays {playing}, its own seen {sceneBefore} -> {p.Seen.Contains("old-timers-clear")}; the poster waiting {waiting}, then earned {earned}",
+                        lines.Any(l => l.StartsWith($"{oldTimers} cleared!")) && !lines.Any(l => l.Contains("Recipe unlocked")) && recipes0.SequenceEqual(recipes1)
+                        && Plain(r37?.Record ?? "") == "Tag Cups cleared: 1 of 8" && playing && !sceneBefore && p.Seen.Contains("old-timers-clear") && waiting && earned);
+                }
+                finally
+                {
+                    CampaignState.WeekdayOverride = null;
+                    _campaign.DebugSchedule("nochallenges");
+                }
+                _campaignScreen.Close();
+            }
+
             // ---- What the rows read -------------------------------------------------------------------------------------------------------------
 
             // From a versus's door to your first decision (this button pressed at the toss, a toss you win or lose; "": no toss), then,
@@ -2499,7 +3099,7 @@ namespace YgoCampaign.Game
             IEnumerator LockerScrollTo(string name)
             {
                 yield return Frames(2);
-                var words = _campaignScreen.GetComponentsInChildren<Text>(false).FirstOrDefault(t => Plain(t.text) == name && t.GetComponentInParent<ScrollRect>() != null);
+                var words = _campaignScreen.GetComponentsInChildren<Text>(false).LastOrDefault(t => Plain(t.text) == name && t.GetComponentInParent<ScrollRect>() != null); // (the last: the map behind may name a cup the same)
                 var scroll = words != null ? words.GetComponentInParent<ScrollRect>() : null;
                 if (scroll == null) { Debug.Log($"secrets check: (no \"{name}\" tile in the Locker to scroll to)"); yield break; }
                 Canvas.ForceUpdateCanvases();

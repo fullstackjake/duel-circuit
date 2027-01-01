@@ -281,6 +281,7 @@ namespace YgoCampaign.Game
             }
             var problems = schedule.Problems.Concat(schedule.Check(Circuits, Library)).ToList();
             foreach (var problem in problems) UnityEngine.Debug.LogWarning($"calendar.txt: {problem}");
+            foreach (var note in schedule.Notes) UnityEngine.Debug.LogWarning($"calendar.txt: {note}"); // (an event dropped: the calendar stays on)
             if (problems.Count > 0 || schedule.IsEmpty)
             {
                 UnityEngine.Debug.LogWarning($"calendar: {problems.Count} problem(s) in campaign/calendar.txt: the calendar is off.");

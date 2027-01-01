@@ -2353,3 +2353,20 @@ old-gus: Read me your list, kid. I'll write it out. My hand, so nobody says you 
 old-gus: Cards go back in the box. The list stays up. Only part of a box I ever let out.
 hollis: He has never once let me pin anything up there. I have asked. In writing.
 old-gus: Your lists are about other people's decks. That one's about my box. Next box goes beside it.
+
+# Stage R4 (docs/dev/SECRETS-R4-WORDS-2026-12-30.md 4).
+scene: gus-old-timers
+when: accomplish:old-timers
+old-gus: You've heard the good ones now, kid. So I made some calls.
+old-gus: Wren, Hollis, Ines, Brask. Tink's no old timer, but she fixed my register. She gets a chair.
+old-gus: Sundays, two against two. Everybody brings the deck they keep at home. I've dusted mine off.
+ines: Last time, I kept the score. This time I'm playing.
+goat-control: Bring a friend. I'll bring the big thermos.
+
+scene: old-timers-clear
+when: cupclear:Old Timers' Night
+-: Nobody gets up. Wren tips the last of the thermos into a cup and slides it across to you.
+goat-control: Four hours would have been nicer. This will do.
+ines: I counted it twice. It's yours.
+old-gus: That's one for the stories, kid. You're in it. I'll tell it wrong, and Ines will correct me.
+old-gus: Same time next Sunday. That chair's yours now.

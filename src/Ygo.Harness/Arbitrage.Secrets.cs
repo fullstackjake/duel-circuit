@@ -7,7 +7,7 @@ using Ygo.Engine.DeckBuilding;
 namespace Ygo.Harness;
 
 /// <summary>
-/// The secrets' loops (JAK-60, docs/dev/SECRETS-R1-SPEC-2026-12-29.md 3.4: X1, X2/X3, X6; SECRETS-R2-SPEC-2026-12-30.md 3.4: X7, X8; SECRETS-R3-SPEC-2026-12-30.md 3.4: X9): finding or repeating a secret never pays DP.
+/// The secrets' loops (JAK-60, docs/dev/SECRETS-R1-SPEC-2026-12-29.md 3.4: X1, X2/X3, X6; SECRETS-R2-SPEC-2026-12-30.md 3.4: X7, X8; SECRETS-R3-SPEC-2026-12-30.md 3.4: X9; SECRETS-R4-SPEC-2026-12-30.md 3.4: X5, X5c, X5d; X5b is the Champion's Circuit's C2): finding or repeating a secret never pays DP.
 /// Returns the loops that fail.
 /// </summary>
 public static partial class Arbitrage
@@ -15,7 +15,7 @@ public static partial class Arbitrage
     public static int SecretsLoops(ICardDataProvider cards, string root, PrintingIndex printings, PackCatalog catalog,
         List<Personality> roster, Circuits circuits, Library library)
     {
-        Console.WriteLine("\nThe secrets (JAK-60; SECRETS-R1-SPEC, SECRETS-R2-SPEC and SECRETS-R3-SPEC 3.4): found, repeated, and the keepsake, Kit's recipe and the token cards on every path to DP:");
+        Console.WriteLine("\nThe secrets (JAK-60; SECRETS-R1-SPEC to SECRETS-R4-SPEC 3.4): found, repeated, and the keepsake, Kit's recipe and the token cards on every path to DP:");
         var scratch = Path.Combine(Path.GetTempPath(), "ygo-arb-secrets-" + Guid.NewGuid().ToString("N").Substring(0, 8));
         Directory.CreateDirectory(scratch);
         int bad = 0;
@@ -36,8 +36,8 @@ public static partial class Arbitrage
                 var wrong = pays.Where(x => !kinds.Contains(x.r.Kind)).Select(x => $"{x.Id} pays {x.r}")
                     .Concat(hidden.Where(d => d.Repeat.Count > 0).Select(d => $"{d.Id} repeats {string.Join(" ", d.Repeat)}")).ToList();
                 var tokens = pays.Where(x => x.r.Kind == "tokens").ToList();
-                Verdict($"X1 {hidden.Count} secrets (want 37): no DP, no repeat; tokens: {string.Join(", ", tokens.Select(x => $"{x.Id} {x.r}"))} (want two tokens:1)"
-                        + (wrong.Count > 0 ? "; " + string.Join("; ", wrong) : ""), hidden.Count == 37 && wrong.Count == 0 && tokens.Count == 2 && tokens.All(x => x.r.Amount == 1));
+                Verdict($"X1 {hidden.Count} secrets (want 40): no DP, no repeat; tokens: {string.Join(", ", tokens.Select(x => $"{x.Id} {x.r}"))} (want two tokens:1)"
+                        + (wrong.Count > 0 ? "; " + string.Join("; ", wrong) : ""), hidden.Count == 40 && wrong.Count == 0 && tokens.Count == 2 && tokens.All(x => x.r.Amount == 1));
             }
 
             // ---- X2, X3. All found, each met 100 times more, then New Game+ and again, against a twin with no secrets in its data ----
@@ -106,6 +106,8 @@ public static partial class Arbitrage
             TokenLoop(cards, printings, circuits, env, Verdict);
             // ---- X9. Bryony's Mondays, and the screen events ----
             BryonyLoop(circuits, env, Verdict);
+            // ---- X5. The hidden Tag Cup: what it pays, what it leaves alone, and the three finds ----
+            HiddenCupLoop(root, roster, circuits, env, Verdict);
         }
         finally
         {
@@ -174,6 +176,116 @@ public static partial class Arbitrage
             }
         Verdict($"X9 the four events raised 1,000 times each: {finds} finds (want 4), {save.Dp - dp0} DP, {save.Tokens - tokens} tokens, {save.DpEarned.Values.Sum()} DP in the ledger",
             finds == 4 && save.Dp == dp0 && save.Tokens == tokens && save.DpEarned.Values.Sum() == 0 && save.DpSpent.Values.Sum() == 0);
+    }
+
+    /// <summary>
+    /// X5: Old Timers' Night cleared once, again, rematched and cleared in three later laps, past the top level (no level-up DP);
+    /// X5c: every deck's recipe pack and house pack price with the cup in the data and without it; X5d: R4's three finds pay nothing.
+    /// </summary>
+    private static void HiddenCupLoop(string root, List<Personality> roster, Circuits circuits, SecretsTest.Env env, Action<string, bool> Verdict)
+    {
+        int cup = circuits.TagCups.ToList().FindIndex(t => t.Name == SecretsTest.OldTimersCup);
+        if (cup < 0) { Verdict($"X5 no {SecretsTest.OldTimersCup} in circuits.txt", false); return; }
+        int golden = circuits.All.ToList().FindIndex(c => c.Name == "Golden Age Championship");
+        int prizeSet = circuits.TagCups[cup].Prize;
+        Profile Ready(bool found)
+        {
+            var p = new Profile { Exp = 50_000_000 };
+            if (found) SecretsTest.MarkFound(p, "old-timers");
+            SecretsTest.Clear(p, circuits, golden);
+            return p;
+        }
+        int Prizes(Profile p) => p.DpEarned.GetValueOrDefault(Ledger.Prize(Ledger.Tag));
+        // The DP and tokens of one clear, three wins; with paidAgain, the broken rule: the save forgets that the prize was paid.
+        (int dp, int tokens, int prize) Clear(Profile p, bool paidAgain = false)
+        {
+            if (paidAgain) p.Unlocks.Remove(Circuits.TagPrizeKey(circuits.TagCups[cup]));
+            int dp = p.Dp, tokens = p.Tokens, prize = Prizes(p), earned = p.DpEarned.Values.Sum();
+            for (int m = 0; m < circuits.TagCups[cup].Matches.Count; m++) circuits.RecordTag(p, cup, m, 0);
+            if (p.Dp - dp != p.DpEarned.Values.Sum() - earned) throw new InvalidOperationException("the ledger doesn't balance");
+            return (p.Dp - dp, p.Tokens - tokens, Prizes(p) - prize);
+        }
+        // The first clear, 200 rematches, New Game+ and three laps more.
+        (string says, bool ok) Run(bool paidAgain)
+        {
+            var p = Ready(true);
+            var first = Clear(p);
+            bool ok = circuits.IsTagCupCleared(cup, p) && first == (7_100, 1, 3_800);
+            var again = Clear(p);
+            ok &= again == (450, 0, 0);
+            int low = int.MaxValue, high = 0, tokens = p.Tokens;
+            for (int i = 0; i < 200; i++)
+            {
+                int dp = p.Dp;
+                circuits.RecordTag(p, cup, i % 3, 0);
+                low = Math.Min(low, p.Dp - dp);
+                high = Math.Max(high, p.Dp - dp);
+            }
+            ok &= low == 150 && high == 150 && p.Tokens == tokens;
+            var laps = new List<string>();
+            for (int lap = 0; lap < 3; lap++)
+            {
+                p.NewGamePlus(circuits);
+                ok &= !circuits.IsTagCupOpen(cup, p);
+                SecretsTest.Clear(p, circuits, golden);
+                ok &= circuits.IsTagCupOpen(cup, p);
+                var paid = Clear(p, paidAgain);
+                ok &= paid == (1_125, 1, 0);
+                laps.Add($"{paid.dp:N0} + {paid.tokens} token");
+            }
+            return ($"first clear {first.dp:N0} DP ({first.prize:N0} prize) + {first.tokens} token, cleared again {again.dp:N0} ({again.prize:N0} prize) + {again.tokens}, 200 rematches {low:N0}-{high:N0} each, three later laps {string.Join(", ", laps)}", ok);
+        }
+        Verdict($"X5 {SecretsTest.OldTimersCup}: open with Golden Age cleared and the secret unfound {circuits.IsTagCupOpen(cup, Ready(false))} (want False), found {circuits.IsTagCupOpen(cup, Ready(true))} (want True)",
+            !circuits.IsTagCupOpen(cup, Ready(false)) && circuits.IsTagCupOpen(cup, Ready(true)));
+        var real = Run(false);
+        Verdict($"X5 {real.says} (want 7,100 with {prizeSet:N0} prize + 1; 450 + 0; 150; 1,125 + 1 each)", real.ok);
+        {
+            var lost = Ready(true);
+            int dp = lost.Dp;
+            circuits.RecordTag(lost, cup, 0, 1);
+            int loss = lost.Dp - dp;
+            dp = lost.Dp;
+            circuits.RecordTag(lost, cup, 0, 1, false, true);
+            int conceded = lost.Dp - dp;
+            var loaned = Ready(true);
+            dp = loaned.Dp;
+            for (int m = 0; m < 3; m++) circuits.RecordTag(loaned, cup, m, 0, true);
+            Verdict($"X5 a loss there {loss} (want 50), a concession {conceded} (want 0), the first clear with a loaner {loaned.Dp - dp:N0} (want 5,450)", loss == 50 && conceded == 0 && loaned.Dp - dp == 5_450);
+        }
+        var broken = Run(true);
+        Verdict($"X5 control: a prize paid every lap is caught: {broken.says}", !broken.ok);
+
+        // X5c. A cheaper pack would be DP too.
+        var decks = Directory.GetFiles(Path.Combine(root, "decks"), "*.ydk", SearchOption.AllDirectories).Select(f => Path.GetFileNameWithoutExtension(f)!).Distinct().OrderBy(d => d, StringComparer.Ordinal).ToList();
+        string text = SecretsTest.CircuitsText(root);
+        var without = Circuits.Parse(SecretsTest.WithoutCup(text), roster);
+        List<string> Moved(Circuits with) => decks
+            .Where(d => RecipeShop.PackPriceFor(d, with) != RecipeShop.PackPriceFor(d, without) || SelectionPacks.PriceFor(d, with) != SelectionPacks.PriceFor(d, without))
+            .Select(d => $"{d} {RecipeShop.PackPriceFor(d, without):N0} to {RecipeShop.PackPriceFor(d, with):N0} (house {SelectionPacks.PriceFor(d, without):N0} to {SelectionPacks.PriceFor(d, with):N0})").ToList();
+        var moved = Moved(circuits);
+        Verdict($"X5c {decks.Count} decks, their recipe pack and house pack prices with the cup and without it: {moved.Count} moved (want 0){(moved.Count > 0 ? ": " + string.Join(", ", moved) : "")}", decks.Count > 100 && moved.Count == 0);
+        // Last: it puts the cup's six on the process's list of who has a champion deck (all of them are on it already, from the circuits and the Library).
+        var open = Moved(Circuits.Parse(SecretsTest.CupLine(text), roster));
+        Verdict($"X5c control: the cup without its hidden: line moves {open.Count} (want 6), and is caught: {string.Join(", ", open)}", open.Count == 6);
+
+        // X5d. The finds themselves, and the duels that make them beside a twin whose data has no secrets.
+        var rows = new List<string>();
+        bool free = true;
+        foreach (var id in new[] { "counter-fresh", "all-week", "old-timers" })
+        {
+            var p = env.Camp.Save(0);
+            int dp = p.Dp, tokens = p.Tokens;
+            env.Data.FindNow(p, id);
+            bool found = Secrets.Found(p, id);
+            Profile a = env.Camp.Save(0), b = env.Camp.Save(0);
+            int dpA = a.Dp, tokensA = a.Tokens, dpB = b.Dp, tokensB = b.Tokens;
+            bool met = env.Meet(a, id).Finds.Any(e => e.Def.Id == id);
+            env.Meet(b, id, env.Listed);
+            int moreDp = a.Dp - dpA - (b.Dp - dpB), moreTokens = a.Tokens - tokensA - (b.Tokens - tokensB);
+            free &= found && met && p.Dp == dp && p.Tokens == tokens && moreDp == 0 && moreTokens == 0 && p.DpEarned.Values.Sum() == 0;
+            rows.Add($"{id} {p.Dp - dp} DP {p.Tokens - tokens} tokens, its duel {moreDp} DP {moreTokens} tokens over the twin's{(found && met ? "" : " NOT FOUND")}");
+        }
+        Verdict($"X5d {string.Join("; ", rows)}", free);
     }
 
     private static void KeepsakeLoop(ICardDataProvider cards, string root, PrintingIndex printings, PackCatalog catalog, List<Personality> roster, Library library,

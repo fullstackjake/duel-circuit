@@ -555,8 +555,10 @@ namespace YgoCampaign.Game
                 int cleared = circuits.ClearedCount(p);
                 rows.Add(Read("circuits", cleared, "Circuits cleared", $"{N(cleared)} of {N(circuits.All.Count)}"));
                 rows.Add(Read("matches", p.MatchWins.Count, "Matches won this cycle"));
-                int tag = Enumerable.Range(0, circuits.TagCups.Count).Count(i => circuits.IsTagCupCleared(i, p));
-                rows.Add(Read("tagcups", tag, "Tag Cups cleared", $"{N(tag)} of {N(circuits.TagCups.Count)}"));
+                // (A hidden cup still to be found is in neither number.)
+                var listed = CampaignState.SecretsMutant("cupcount") ? Enumerable.Range(0, circuits.TagCups.Count).ToList() : circuits.ListedTagCups(p);
+                int tag = listed.Count(i => circuits.IsTagCupCleared(i, p));
+                rows.Add(Read("tagcups", tag, "Tag Cups cleared", $"{N(tag)} of {N(listed.Count)}"));
                 // (A hidden guest still to be found is in neither number.)
                 var known = _state.Guests.Listed(circuits, p);
                 int guests = known.Count(g => p.HasBeaten(g.Character.Id));

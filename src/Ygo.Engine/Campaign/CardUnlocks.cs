@@ -287,7 +287,7 @@ namespace Ygo.Engine.Campaign
             }
             foreach (var p in _roster.Values) foreach (var d in p.Decks) Deck(p, d);
             foreach (var m in circuits.All.SelectMany(c => c.Matches)) Deck(m.Character, m.Deck);
-            foreach (var (lead, partner) in circuits.TagCups.SelectMany(t => t.Matches)) { Deck(lead.Character, lead.Deck); Deck(partner.Character, partner.Deck); }
+            foreach (var (lead, partner) in circuits.TagCups.Where(t => !t.Hidden).SelectMany(t => t.Matches)) { Deck(lead.Character, lead.Deck); Deck(partner.Character, partner.Deck); }
             if (guests != null)
                 foreach (var g in guests.All)
                 {
@@ -323,7 +323,7 @@ namespace Ygo.Engine.Campaign
         /// <summary>Characters with a signature line, by id (0: the name didn't resolve).</summary>
         public IReadOnlyDictionary<string, uint> Signatures => _signatures;
 
-        /// <summary>Every deck a character plays anywhere in the campaign.</summary>
+        /// <summary>Every deck a character plays anywhere in the campaign but a hidden Tag Cup (<see cref="TagCup.Hidden"/>).</summary>
         public IReadOnlyCollection<string> DecksOf(string id) => _deckNames.TryGetValue(id, out var s) ? s : (IReadOnlyCollection<string>)Array.Empty<string>();
 
         /// <summary>The cards (base codes, sorted) in any of a character's decks.</summary>
@@ -339,14 +339,14 @@ namespace Ygo.Engine.Campaign
 
         /// <summary>
         /// The circuit where you first meet a character: their first circuit match; else the circuit that opens their Tag
-        /// Cup; else, for a guest, the one their milestone comes in ("lessons": the first; "band:X": the first after
+        /// Cup (not a hidden one); else, for a guest, the one their milestone comes in ("lessons": the first; "band:X": the first after
         /// band X; "final": the last, the Every Era final coming after it). -1 when they're nowhere.
         /// </summary>
         public int MeetCircuit(string id)
         {
             for (int i = 0; i < _circuits.All.Count; i++)
                 if (_circuits.All[i].Matches.Any(m => m.Character.Id == id)) return i;
-            var cup = _circuits.TagCups.FirstOrDefault(t => t.Matches.Any(m => m.lead.Character.Id == id || m.partner.Character.Id == id));
+            var cup = _circuits.TagCups.FirstOrDefault(t => !t.Hidden && t.Matches.Any(m => m.lead.Character.Id == id || m.partner.Character.Id == id));
             if (cup != null) return cup.After;
             var guest = _guests?.All.FirstOrDefault(g => g.Character.Id == id || (g.HasTag && g.Partner.Id == id));
             if (guest == null) return -1;

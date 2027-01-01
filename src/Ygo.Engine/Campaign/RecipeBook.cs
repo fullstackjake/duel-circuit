@@ -88,7 +88,7 @@ namespace Ygo.Engine.Campaign
             return true;
         }
 
-        /// <summary>Every recipe, once each (by duelist and deck), in the order you meet them; not the <see cref="Gifts"/>.</summary>
+        /// <summary>Every recipe, once each (by duelist and deck), in the order you meet them; not the <see cref="Gifts"/>, and none from a hidden Tag Cup (<see cref="TagCup.Hidden"/>), found or not.</summary>
         public static List<Recipe> All(Circuits circuits)
         {
             var list = new List<Recipe>();
@@ -106,11 +106,11 @@ namespace Ygo.Engine.Campaign
                 for (int m = 0; m < circuit.Matches.Count; m++)
                     Add(circuit.Matches[m], c, $"{circuit.Name}, match {m + 1}", m == circuit.Matches.Count - 1);
             }
-            for (int t = 0; t < circuits.TagCups.Count; t++)
-                foreach (var (lead, partner) in circuits.TagCups[t].Matches)
+            foreach (var cup in circuits.TagCups.Where(t => !t.Hidden))
+                foreach (var (lead, partner) in cup.Matches)
                 {
-                    Add(lead, circuits.TagCups[t].After, circuits.TagCups[t].Name, false);
-                    Add(partner, circuits.TagCups[t].After, circuits.TagCups[t].Name, false);
+                    Add(lead, cup.After, cup.Name, false);
+                    Add(partner, cup.After, cup.Name, false);
                 }
             // Last, pairings from before a deck swap that no match or Tag Cup still plays.
             for (int c = 0; c < circuits.All.Count; c++)
@@ -137,7 +137,7 @@ namespace Ygo.Engine.Campaign
 
         /// <summary>
         /// This cycle's wins against <paramref name="owner"/> while they played <paramref name="deck"/> (circuits and Tag Cups, as played
-        /// on this save); with <paramref name="firstOnly"/>, 1 at the first such won match.
+        /// on this save; a hidden cup's wins don't count); with <paramref name="firstOnly"/>, 1 at the first such won match.
         /// </summary>
         private static int Wins(Circuits circuits, Profile profile, string owner, string deck, bool firstOnly = false)
         {
@@ -150,7 +150,7 @@ namespace Ygo.Engine.Campaign
                         wins += n;
                     }
             for (int t = 0; t < circuits.TagCups.Count; t++)
-                for (int m = 0; m < circuits.TagCups[t].Matches.Count; m++)
+                for (int m = 0; m < circuits.TagCups[t].Matches.Count && !circuits.TagCups[t].Hidden; m++)
                 {
                     if (!profile.MatchWins.TryGetValue(Circuits.TagKey(t, m), out var n)) continue;
                     var (lead, partner) = circuits.TagCups[t].Matches[m];
@@ -183,11 +183,12 @@ namespace Ygo.Engine.Campaign
             return recipe != null && !profile.Unlocks.Contains(FormerKey(recipe)) && !profile.Unlocks.Contains(KeptKey(recipe)) ? recipe : null;
         }
 
-        /// <summary>The recipes a Tag Cup win just unlocked (its two opponents' decks as played, when this was their first loss with them).</summary>
+        /// <summary>The recipes a Tag Cup win just unlocked (its two opponents' decks as played, when this was their first loss with them); none from a hidden cup.</summary>
         public static List<Recipe> JustUnlockedTag(Circuits circuits, Profile profile, int cup, int match)
         {
             var (lead, partner) = circuits.TagCups[cup].Matches[match];
             var found = new List<Recipe>();
+            if (circuits.TagCups[cup].Hidden) return found;
             foreach (var played in new[] { lead, partner })
             {
                 var deck = Circuits.DeckAsPlayed(profile, played);

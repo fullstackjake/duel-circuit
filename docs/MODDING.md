@@ -457,8 +457,19 @@ cards. Its opponents always play at full strength: don't weaken them.
 
 `campaign/calendar.txt` is read by `CalendarSchedule.Parse`. One fact to a line, `key: value`, fields split by `|`, `#`
 starts a comment, weekdays are `mon tue wed thu fri sat sun`. A bad line is named in `CalendarSchedule.Problems` (it never
-stops the game); `--calendar-test` fails on any problem. A missing file, or a file that fails `Check` against the circuits
-and the Library, keeps the week off. See [The week at Gus's](CAMPAIGN.md#the-week-at-guss) for how it plays.
+stops the game); `--calendar-test` fails on any problem. A missing file, a file with a problem, or one that fails `Check`
+against the circuits and the Library keeps the week off. See [The week at Gus's](CAMPAIGN.md#the-week-at-guss) for how it
+plays.
+
+**A Tag Cup that isn't there.** An `event:` line whose `tagcup:` name is not in `campaign/circuits.txt` is a note, not a problem.
+The game drops that event, logs it, and the rest of the week runs. So a mod can take a Tag Cup out, or bring an older
+`circuits.txt`, and keep the calendar. The log says:
+
+```
+calendar.txt: event back-room: no Tag Cup Back Room Doubles: the event is dropped
+```
+
+A `library:` name that doesn't exist is still a problem, and turns the week off.
 
 | Line | What it says |
 |---|---|
@@ -947,14 +958,15 @@ adds to them.
 | `partnerduels` | Tag duels with this partner, this one included. 0 outside a tag duel |
 | `on:<day>[,<day>]` | Today is one of these days (`mon` to `sun`). Never holds while the calendar is off. A duel that ends the day still counts for that day |
 | `firsttry` | Your first win of this match, with no loss before it. Never holds in a rematch, on the Road, in the Time Capsule or against a guest with `rate: rematch` |
+| `tpack` | You bought a Tournament Pack today, and your main or Extra Deck has a card you own a copy of from that pack's set. Last Call's Last Tournament Pack counts too. Any art of the card counts, and the copy needn't have come from today's pack. The Side Deck doesn't count. Never holds with a loaner |
 | `scouted` | You opened the opponent's scouting report today, on any screen (in a tag duel, either opponent's). Never holds while the calendar is off |
 | `deckage` | The shop's year minus the year the newest card in your main deck was first printed. A card with no known year makes it 0 |
 | `decksigs` | How many characters' signature cards are in your main and Extra Decks. Each counts once, however many copies |
 | `usedorplayed:code:<card id><op><n>` | You played that card, or used its effect, this many times this duel: the larger of the two counts. Any printing counts; the opponent's copies don't |
 
 `lostrun`, `endlp`, `lasthit`, `exact`, `theirs`, `decksize`, `mirror`, `deckrun`, `partnerduels`, `deckage`, `decksigs` and
-`usedorplayed:` take `>=`, `<=` or `==` and a number. `boss`, `boxdeck`, `starterdeck`, `gemfinish`, `ngplus`, `firsttry` and
-`scouted` are words on their own.
+`usedorplayed:` take `>=`, `<=` or `==` and a number. `boss`, `boxdeck`, `starterdeck`, `gemfinish`, `ngplus`, `firsttry`,
+`tpack` and `scouted` are words on their own.
 `boxdeck` and `starterdeck` compare the main deck only, so the Extra and Side Decks may differ. A `mirror` check never
 holds when either deck is unknown. Because a deck-out has a
 `lasthit` of 0, pair `lasthit<=1000` with `exact==1` or `lasthit>=1`.
@@ -1044,9 +1056,58 @@ there every day. The line needs a cost, but a guest duel always takes 1 time. Th
 and the Found card's "on Mondays" are fixed in code for Bryony, so another guest or day needs a code change there. The
 calendar doesn't check that the id is a guest's; `--secrets-test` does.
 
+**A Tag Cup a secret opens.** A Tag Cup in `campaign/circuits.txt` can wait on a secret. Add a `hidden:` line to its block:
+
+```
+tagcup: Back Room Doubles
+after: Rookie Cup
+hidden: secret:early-bird
+blurb: Two tables in the back. Bring a partner.
+prize: 500
+tag: tink gadgets + brask warriors
+tag: goat-control goat-control + hollis stall-burn
+tag: ines stall-burn + old-gus classic
+```
+
+Until the secret is found, the cup is nowhere: not on the map, in no "Tag Cups cleared" count, and in no news or tooltip. Once
+it is found, the cup is on the map, locked until its `after:` circuit is cleared. The secret's Found card names it, and the
+Scorebook's word for what the secret gave is "Tag Cup".
+
+A cup with a `hidden:` line is never a source of anything else, **even after its secret is found**:
+
+- It unlocks no recipes, and its decks don't change the price of any recipe pack or house pack.
+- Its decks don't count as its characters' decks for champion laps, signature cards or where you first meet someone.
+- A win there counts only against a duelist you have already beaten elsewhere. It never makes anyone "beaten", so a
+  character who plays only in this cup can't become your partner.
+- It still pays as any Tag Cup does: the DP, the first-clear prize and the Card Token.
+- One thing does carry over. A partner you have beaten three times can bring a deck they played in a match you won there,
+  as with any Tag Cup.
+
+**When the secret doesn't exist.** The cup stays hidden on every save, even one that has found everything. This covers a
+mistyped id, an entry with no `hidden:` line of its own, a value that isn't `secret:<id>`, and a mod with no
+`accomplishments.txt`. The game logs one warning for each such cup:
+
+```
+circuits.txt: Back Room Doubles: hidden: secret:early-brid names no secret
+```
+
+**Its days.** To hold the cup on some days, add an event to `campaign/calendar.txt`, as for any Tag Cup:
+
+```
+event: back-room | tagcup:Back Room Doubles | 2 | sat
+```
+
+The Found card takes its days from this line: "A new Tag Cup, on Saturdays: Back Room Doubles". With no weekdays, or with the
+calendar off, it says "A new Tag Cup: Back Room Doubles".
+
+- **Add a new cup after all the others, and never rename one.** A save keeps a cup's wins by its place in the file, and its prize
+  by its name.
+- Two cups can share an `after:` circuit. The second is drawn on the other side of the map, so don't give one circuit three.
+- The seats may play decks that aren't on their characters' `decks:` lines. In an ordinary Tag Cup the tests refuse that.
+
 **After you edit.** Run `--secrets-test`, `--arbitrage --only Secrets`, `--career-test` and `--campaign-test`, and
-`--calendar-test` after a change to `calendar.txt`. They pin the shipped secrets (37 of them, two paying a Card Token), the
-titles, posters and hint pools, and the calendar's events, so adding or changing one means changing the harness too
+`--calendar-test` after a change to `calendar.txt`. They pin the shipped secrets (40 of them, two paying a Card Token), the
+titles, posters and hint pools, the Tag Cups, and the calendar's events, so adding or changing one means changing the harness too
 (`SecretsTest.Table`).
 
 ### Shop hints and line numbers (data)

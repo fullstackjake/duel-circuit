@@ -101,7 +101,7 @@ namespace Ygo.Engine.Campaign
 
         /// <summary>
         /// Buys one pack: one left today and the DP for <paramref name="set"/>.Price, spent under <see cref="Ledger.TournamentPacks"/>,
-        /// counted ("calendarbought &lt;day&gt; &lt;n&gt; product:&lt;id&gt;"). The caller opens it with OpenPack(set, rng, set.Price, ...) and saves.
+        /// counted ("calendarbought &lt;day&gt; &lt;n&gt; product:&lt;id&gt;") and its set marked (<see cref="MarkFresh"/>). The caller opens it with OpenPack(set, rng, set.Price, ...) and saves.
         /// </summary>
         public bool Buy(Profile profile, GameCalendar calendar, CalendarProduct product, PackSet set)
         {
@@ -111,7 +111,37 @@ namespace Ygo.Engine.Campaign
             var thing = Thing(product);
             if (!state.Bought.TryGetValue(thing, out var b) || b.Day != state.Day) state.Bought[thing] = b = new CalendarBought { Day = state.Day };
             b.Count++;
+            MarkFresh(state, set);
             return true;
+        }
+
+        /// <summary>Before a set's code in <see cref="CalendarState.Bought"/>: "calendarbought &lt;day&gt; &lt;n&gt; tpack:&lt;code&gt;".</summary>
+        public const string FreshPrefix = "tpack:";
+
+        /// <summary>
+        /// Marks a Tournament Pack of <paramref name="set"/> bought today, apart from the product's own count. The set is saved because
+        /// the counter's (<see cref="For"/>) follows the shop's year, which a level-up can move the same day.
+        /// </summary>
+        public static void MarkFresh(CalendarState state, PackSet set)
+        {
+            var thing = FreshPrefix + set.Info.Code;
+            if (!state.Bought.TryGetValue(thing, out var b) || b.Day != state.Day) state.Bought[thing] = b = new CalendarBought { Day = state.Day };
+            b.Count++;
+        }
+
+        /// <summary>
+        /// "tpack": for one set marked today (<see cref="MarkFresh"/>), you own a copy printed in it and its card, in any art, is in
+        /// <paramref name="deck"/> (base codes: the main and Extra Deck).
+        /// </summary>
+        public static bool FreshToday(Profile profile, IReadOnlyList<uint> deck, Func<uint, uint> baseCode)
+        {
+            var state = profile.Calendar;
+            var sets = new HashSet<string>(state.Bought.Where(b => b.Value.Day == state.Day && b.Value.Count > 0 && b.Key.StartsWith(FreshPrefix, StringComparison.Ordinal))
+                .Select(b => b.Key.Substring(FreshPrefix.Length)), StringComparer.Ordinal);
+            // Almost every duel ends here: the collection is long, and only a Saturday's buyer needs it read.
+            if (sets.Count == 0 || deck.Count == 0) return false;
+            var played = new HashSet<uint>(deck.Select(baseCode));
+            return profile.Collection.All.Any(c => c.Set.Length > 0 && sets.Contains(PrintingIndex.SetPrefix(c.Set)) && played.Contains(baseCode(c.Code)));
         }
     }
 }

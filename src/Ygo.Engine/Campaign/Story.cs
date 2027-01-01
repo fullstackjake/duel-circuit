@@ -380,14 +380,14 @@ namespace Ygo.Engine.Campaign
         public static List<string> GuestEvents(Guest guest, bool tag, int winner, DuelReward reward) =>
             winner == 0 && !tag && reward.FirstWin ? new List<string> { GuestBeatEvent(guest.Character.Id) } : new List<string>();
 
-        /// <summary>The events a circuit result raises: circuits cleared, Tag Cups opened, levels reached.</summary>
+        /// <summary>The events a circuit result raises: circuits cleared, Tag Cups opened (a hidden one never says so), levels reached.</summary>
         public static List<string> Events(Circuits circuits, int circuit, DuelReward reward)
         {
             var events = new List<string>();
             if (reward.ClearedCircuit != null)
             {
                 events.Add("clear:" + reward.ClearedCircuit.Name);
-                events.AddRange(circuits.TagCups.Where(t => t.After == circuit).Select(t => "open:" + t.Name));
+                events.AddRange(circuits.TagCups.Where(t => t.After == circuit && !t.Hidden).Select(t => "open:" + t.Name));
             }
             events.AddRange(reward.LevelUps.Select(u => "level:" + u.Level));
             return events;

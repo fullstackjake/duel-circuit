@@ -156,7 +156,7 @@ The poster is built in (`Camp/Posters.cs`), hidden in the Locker until `gus-old-
 | 1 | Six recipe rows named after the cup, for every save | 104, 110 rows | `RecipeBook.All` (`Camp/RecipeBook.cs:109`); `Wins` (`:152`); `JustUnlockedTag` (`:189`) returns none |
 | 2 | Recipe pack prices, and house packs at half of them | `kozmo`, `radiant-typhoon` 1,500 to 1,000; `k9-vanquish-soul`, `kashtira`, `chaos-ritual`, `eldlich` 2,500 to 1,000 | the same `All`: a price comes from a deck's earliest place |
 | 3 | Ines as your partner in a champion lap | `goat-control` becomes `chaos-ritual` | `ChampionDeckOf` (`Camp/Profile.cs:2214`); the `Seated` set (`:2125`); `Partners` (`:2667`) |
-| 4 | Recipes given on load to a save from before the Champion's Circuit that is already in New Game+ | 64, 69 kept (70 if Ines was beaten); stamps 16, 21 | the same `All`, which `MigrateChampion` (`:2307`) reads |
+| 4 | Recipes given on load to a save from before the Champion's Circuit that is already in New Game+ | 64, 69 marks kept (70 if Ines was beaten); of them 16, 21 are numbered recipes | the same `All`, which `MigrateChampion` (`:2307`) reads |
 
 Two more places that read every cup get the same skip: `CardUnlocks` (`Camp/CardUnlocks.cs:290`, `:349`, signature decks and where someone is met) and `Story.Events` (`Camp/Story.cs:390`, the "open:" event).
 
@@ -187,7 +187,7 @@ The three secrets pay 0 DP and 0 tokens. Leak 2 would have made the cup worth DP
 | Save | What happens |
 |---|---|
 | From before the Champion's Circuit, first lap | Migrates as today: nothing kept that wasn't before |
-| From before it, in New Game+ | Keeps the same 64 recipes as today, not 69 |
+| From before it, in New Game+ | Keeps the same 64 marks as today (16 of them numbered recipes), not 69 (corrected 2026-12-30: the 64 is every mark the load adds, not recipes alone) |
 | Migrated already, any lap | Nothing changes. Ines still brings `goat-control` in a champion lap |
 | All four stories already found | `old-timers` is found at the next **real win** (tag or one-on-one), not on load, not by a loss or a concession |
 | Found, Golden Age not cleared in this lap (New Game+ too) | The cup shows on the map, locked, until that circuit is cleared |
@@ -468,6 +468,12 @@ Two facts to keep: the clear scene plays in any part of a Sunday, and a player w
 | `CalendarCheck.cs:112` at 11 events; `ScorebookScreen.Career.cs` "Guests beaten" beside "Tag Cups cleared" | in progress | |
 | `UI/DuelController.cs`, `CampaignScreen.cs`, `ShopScreen.cs` committed before D1 and D2 start | in progress | **start D only after R3's Unity commit** |
 
+### Added after the review (2026-12-30)
+
+- **A bad `hidden:` line fails closed only after the check has run.** `Circuits.HiddenCupProblems(data)` remembers the cups it names, and `IsTagCupListed` refuses them whatever the save has earned. Whoever loads both files must call it once, before a save is read. In the app that is `BindSecrets` in `CampaignState.Secrets.cs`: call `Circuits.HiddenCupProblems(Career)` and log each line, **above** the early `if (ReferenceEquals(Career, Accomplishments.Empty)) return;` (below it, a mod with no `accomplishments.txt` would skip the check). `-secretscheck` needs a row, with a mutant that removes the call, showing a cup behind `hidden: secret:trapsmith` staying off the map on a save that earned everything.
+- **`all-week` counts a day won by the alley's turn cap.** `week.windays` is shipped and feeds the weekly challenges, so it is left as it is: seven cap-won days alone find nothing, and one real win in that week then finds the secret. Owner decision D5 below.
+- **`kozmo` has a hand-written scouting entry** (`campaign/scouting.txt`), which also shows for Captain Mae's circuit match.
+
 ## 8. Verify
 
 ```bash
@@ -561,6 +567,8 @@ The same as the design's three figures.
 
   A lost match is played again and matches won stay won, so 5% is the chance of a clean sweep, not of ever winning. The cup is optional and never closes. The easier roster is `kozmo + six-samurai`, `radiant-typhoon + magistus-fairy-tail`, `chaos-ritual + zombies`: it drops the decks of Brask, Hollis and Gus.
   Opening it after Fall Format (`after: Expert Series: Fall Format`) makes a player who has the secret wait six circuits, and raises the first clear from 7,100 to 10,475 DP (calculated), so section 2.6 and X5 would change with it.
+
+- **D5. A day won by the alley's turn cap counts for All Week Long.** Recommended: **yes, as built** (the day counter is shipped and shared with the weekly challenges; the finding duel itself must still be a real win). Alternative: only days with a real win count, which needs a second counter beside `week.windays`.
 
 **Decided (owner, 2026-12-29).** Fresh Off the Counter is for a Weekend Cup Saturday; four stages, of which this is the last.
 

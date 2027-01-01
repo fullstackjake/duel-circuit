@@ -1225,6 +1225,8 @@ namespace YgoCampaign.Game
         /// <summary>Story batches queued or taken and not played yet (for checks: the queue is empty after a results screen's story).</summary>
         public int StoryWaiting => _storyQueue.Count + _storyInHand.Count;
 
+        /// <summary>A name that starts with whose it is ("Old Timers' Night"): it takes no "the".</summary>
+        private static readonly System.Text.RegularExpressions.Regex OwnedName = new System.Text.RegularExpressions.Regex(@"^[^.]*\w(?:'s|s') ");
         private static readonly System.Text.RegularExpressions.Regex LevelLineRx =
             new System.Text.RegularExpressions.Regex(@"^Level (\d+)!(?: \((\d+) levels up\))?(?: \+(\d+) Card Tokens?)?");
         private static readonly System.Text.RegularExpressions.Regex ClearedRx =
@@ -1403,7 +1405,7 @@ namespace YgoCampaign.Game
                 var cup = cupLine.Substring("New Tag Cup: ".Length);
                 int dot = cup.IndexOf(". ", StringComparison.Ordinal);
                 if (dot >= 0) cup = cup.Substring(0, dot);
-                if (circuitCard != null) { circuitCard.Lines.Add($"Also open: the {cup}. Team up with a duelist you've beaten."); circuitCard.Sources.Add(cupLine); r.NewsOf[cupLine] = "fold:Circuit"; }
+                if (circuitCard != null) { circuitCard.Lines.Add($"Also open: {(OwnedName.IsMatch(cup) && !SecretsMutant("cupthe") ? "" : "the ")}{cup}. Team up with a duelist you've beaten."); circuitCard.Sources.Add(cupLine); r.NewsOf[cupLine] = "fold:Circuit"; }
                 else
                 {
                     cards.Add(new UnlockCard { Kind = UnlockKind.Place, Chip = "NEW PLACE", Title = cup, Plaque = cup, Lines = { "Team up with a duelist you've beaten." }, Sources = { cupLine } });

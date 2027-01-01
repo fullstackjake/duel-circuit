@@ -368,6 +368,19 @@ namespace YgoCampaign.Game
             if (Calendar?.Running == true && IsPick(set)) _state.RaiseSecret("pickbought");
         }
 
+        /// <summary>Gus's hint for Fresh Off the Counter, on the Tournament Pack's page (docs/dev/SECRETS-R4-WORDS-2026-12-30.md 5).</summary>
+        public const string FreshNote = "Gus: Most folks take these home. A few can't wait, and sit down with a card still warm.";
+
+        /// <summary>
+        /// Whether the counter's pack page says <see cref="FreshNote"/>: the secret is still to be found, and the Weekend Cup is open to
+        /// this save (before that it can't be acted on). None left today doesn't matter: the packs may be in your hands.
+        /// </summary>
+        private bool FreshNoteDue()
+        {
+            if (CampaignState.SecretsMutant("freshnote") || _state.Profile == null || _state.Career.Find("counter-fresh") is not AccDef { Hidden: true } d) return false;
+            return CampaignState.SecretsMutant("freshgate") || !Secrets.Found(_state.Profile, d.Id) && _state.CupOpen;
+        }
+
         /// <summary>The counter product's set today (the Tournament Pack).</summary>
         private bool IsProduct(PackSet set) => _productSet != null && ReferenceEquals(set, _productSet);
 
@@ -1279,6 +1292,7 @@ namespace YgoCampaign.Game
             }
             if (product && _product != null)
                 why.Add($"<color={T.GoldSoftHex}>At the counter today only:</color> {_product.Limit} a customer · {ProductLeft()} left today");
+            if (product && FreshNoteDue()) why.Add($"<color={T.TextDimHex}>{FreshNote}</color>");
             if (featured && _shelfLine != null) why.Add(Say(_shelfLine));
             if (featured && row.Section == ShelfSection.Featured && row.Why.Length > 0) why.Add($"<color={T.TextSoftHex}>Up front for: {row.Why}</color>");
             why.AddRange(WhyLines(set));

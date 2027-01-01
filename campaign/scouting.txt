@@ -214,3 +214,9 @@ plan: Martyr of the Sacred Beasts places a Sacred Beast Field Spell or Continuou
 keys: Martyr of the Sacred Beasts; Sacred Beasts Released; Fallen Paradise of the Sacred Beasts; Infinity of the Sacred Beasts - Raviel, Lord of Phantasms; The Chaotic Phantasmal Sacred Beasts
 beats it: Ash Blossom on Sacred Beasts Released's search. Cosmic Cyclone or Harpie's Feather Duster on Fallen Paradise before it runs. Destroying the Chaotic Phantasmal Sacred Beasts fails: banish or negate it instead (Infinite Impermanence, Effect Veiler).
 build: Ash Blossom & Joyous Spring; Cosmic Cyclone; Harpie's Feather Duster; Infinite Impermanence; Nibiru, the Primal Being
+
+deck: kozmo
+plan: Small pilots swap themselves out on either turn for bigger Kozmo ships from the hand. Dark Destroyer and Sliprider destroy a card as they land, and a destroyed ship brings a smaller Kozmo from the Deck.
+keys: Kozmo Dark Destroyer; Kozmo Farmgirl; Kozmo Sliprider; Kozmotown
+beats it: Destroying a ship only launches the next one: Macro Cosmos or Dimensional Fissure stops that, and a Kaiju Tributes away even the ships you can't target. Ash Blossom on Emergency Teleport; Cosmic Cyclone on Kozmotown, which searches if an effect destroys it.
+build: Macro Cosmos; Dimensional Fissure; Gameciel, the Sea Turtle Kaiju; Ash Blossom & Joyous Spring; Cosmic Cyclone

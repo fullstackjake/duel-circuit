@@ -68,9 +68,9 @@ public static class CampaignTest
         var deckNames = Directory.GetFiles(Path.Combine(root, "decks"), "*.ydk", SearchOption.AllDirectories).Select(Path.GetFileNameWithoutExtension).ToHashSet();
         Check("every match's deck exists", circuits.All.All(c => c.Matches.All(m => deckNames.Contains(m.Deck))));
         // JAK-208: a character plays only decks its profile's decks: line lists, in the circuits and the Tag Cups. Not `was:` lines (a swap's
-        // past) nor `ngplus:` ones (the Champion's Circuit hands out its own decks).
+        // past) nor `ngplus:` ones (the Champion's Circuit hands out its own decks), nor a hidden Tag Cup's (Old Timers' Night: decks from home).
         var circuitSeats = circuits.All.SelectMany(c => c.Matches.Select((m, i) => (where: $"{c.Name} {i + 1}", m)))
-            .Concat(circuits.TagCups.SelectMany(t => t.Matches.SelectMany((m, i) => new[] { (where: $"{t.Name} {i + 1}", m: m.lead), (where: $"{t.Name} {i + 1}", m: m.partner) }))).ToList();
+            .Concat(circuits.TagCups.Where(t => !t.Hidden).SelectMany(t => t.Matches.SelectMany((m, i) => new[] { (where: $"{t.Name} {i + 1}", m: m.lead), (where: $"{t.Name} {i + 1}", m: m.partner) }))).ToList();
         var unlisted = circuitSeats.Where(x => !x.m.Character.Decks.Contains(x.m.Deck))
             .Select(x => $"{x.where}: {x.m.Character.Id} plays {x.m.Deck} but lists {string.Join(", ", x.m.Character.Decks)}").ToList();
         Check($"every circuit and Tag Cup deck is on its character's decks: line ({circuitSeats.Count} seats; unlisted: {(unlisted.Count == 0 ? "none" : string.Join("; ", unlisted))})",
@@ -83,7 +83,7 @@ public static class CampaignTest
         Check($"every was: line names a match and a pairing it no longer plays ({circuits.All.Sum(c => c.Former.Count)} lines; bad: {(badWas.Count == 0 ? "none" : string.Join(", ", badWas))})",
             badWas.Count == 0);
         Check($"{circuits.TagCups.Count} Tag Cups, each with 3 tag matches, opening after a circuit, decks that exist",
-            circuits.TagCups.Count == 7 && circuits.TagCups.All(t => t.Matches.Count == 3 && t.After >= 0
+            circuits.TagCups.Count == 8 && circuits.TagCups.All(t => t.Matches.Count == 3 && t.After >= 0
                 && t.Matches.All(m => deckNames.Contains(m.lead.Deck) && deckNames.Contains(m.partner.Deck))));
         var eraLists = Ygo.Engine.DeckBuilding.Banlist.LoadFolders(new[] { Path.Combine(root, "lflists") });
         Check($"every circuit after Beginner names an installed era ban list ({string.Join(", ", circuits.All.Select(c => c.Banlist).Where(b => b.Length > 0).Distinct())})",
@@ -205,8 +205,8 @@ public static class CampaignTest
         var posterLibrary = Library.Load(Path.Combine(root, "campaign", Library.CupsFile), roster, circuits);
         Posters.Library = posterLibrary;
         foreach (var r in Enumerable.Range(0, posterLibrary.Rounds.Count)) everything.LibraryWins[posterLibrary.FinalKey(r)] = 1;
-        // (and the Back Alley's: found, a card lost to the rail, Orvel's Table, the held card home, both alley titles)
-        foreach (var scene in new[] { "alley-kit", "orvel-first-loss", BackAlley.HeldHomeScene }) everything.Seen.Add(scene);
+        // (and the Back Alley's: found, a card lost to the rail, Orvel's Table, the held card home, both alley titles; and Old Timers' Night won)
+        foreach (var scene in new[] { "alley-kit", "orvel-first-loss", BackAlley.HeldHomeScene, "old-timers-clear" }) everything.Seen.Add(scene);
         everything.AlleyTables["orvels-table"] = new AlleyTableState { Cleared = true };
         everything.AlleyTables["no-limits"] = new AlleyTableState { Cleared = true }; // the-wall (NO-LIMITS-SPEC section 11)
         foreach (var kind in new[] { "brawl", "midnight", "invitational" }) everything.AlleyBrackets[kind] = new LocalsRecord { Entries = 1, Titles = 1 };
@@ -218,11 +218,11 @@ public static class CampaignTest
         foreach (var p in Posters.All.Where(p => p.Id.StartsWith(Posters.BreakerPrefix))) everything.Headliners[p.Id.Substring(Posters.BreakerPrefix.Length)] = new HeadlinerState { Breaker = 1 };
         Check($"posters: {Posters.Unlocked(circuits, player).Count} at the start ({Posters.Current(circuits, player)?.Title}), "
               + $"{Posters.Unlocked(circuits, everything).Count} of {Posters.All.Count} with every band, the Novice Tag Cup, the Every Era final, the alley's and the Road's Log cleared, "
-              + $"every one framing a real card but the Road's {Posters.All.Count(p => p.Card == 0)} ink-only Log posters (ROAD-BUILD-SPEC 3: Card = 0)",
+              + $"every one framing a real card but the {Posters.All.Count(p => p.Card == 0)} ink-only ones, the Road's 4 Log posters (ROAD-BUILD-SPEC 3) and Old Timers' Night (SECRETS-R4-SPEC 3.2)",
             Posters.Unlocked(circuits, player).Count == 1 && Posters.Current(circuits, player)?.Id == "shop-bell" && Posters.New(circuits, player).Count == 0
             && Posters.Unlocked(circuits, everything).Count == Posters.All.Count && Posters.New(circuits, everything).Count == Posters.All.Count - 1
-            && Posters.All.All(p => cards.Get(p.Card) != null || p.Card == 0 && p.Id.StartsWith("road-log-", StringComparison.Ordinal))
-            && Posters.All.Where(p => p.Card == 0).Select(p => p.Id).OrderBy(x => x, StringComparer.Ordinal).SequenceEqual(new[] { "road-log-10", "road-log-25", "road-log-50", "road-log-all" }));
+            && Posters.All.All(p => cards.Get(p.Card) != null || p.Card == 0 && (p.Id == "old-timers" || p.Id.StartsWith("road-log-", StringComparison.Ordinal)))
+            && Posters.All.Where(p => p.Card == 0).Select(p => p.Id).OrderBy(x => x, StringComparer.Ordinal).SequenceEqual(new[] { "old-timers", "road-log-10", "road-log-25", "road-log-50", "road-log-all" }));
         // The Every Era poster asks the Library: a final renamed with one round fewer is earned by its own keys (and not by
         // the old ones), one round short isn't, and no Library loaded yet leaves it unearned.
         var everyEra = Posters.Find("every-era")!;

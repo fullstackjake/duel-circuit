@@ -13,6 +13,7 @@ namespace Ygo.Harness;
 /// <list type="bullet">
 /// <item>the Ladder's visitors bring the list deck their No Limits build was cut from (its `base:`; CHAMPIONS-LADDER-SPEC);</item>
 /// <item>an alley seat or bracket field may play a house deck (decks/alley), but only its owner (<see cref="HouseOwners"/>);</item>
+/// <item>a hidden Tag Cup (`hidden:`; Old Timers' Night) hands its seats decks that aren't their own (SECRETS-R4-SPEC 2.4);</item>
 /// <item>the Champion's Circuit (`ngplus:`) and a swap's past (`was:`) name decks that aren't the character's own;</item>
 /// <item>the Road's wall-only decks and Kit's stop: Kit plays whatever is lent.</item>
 /// </list>
@@ -88,10 +89,13 @@ public static class SeatDecksTest
 
         // ---- Circuits, Tag Cups, the Champion's Circuit ----
         Kind("circuits", "Circuits", circuits.All.SelectMany(Cup), Lines("circuits.txt", "match|champion|local"));
+        // A hidden Tag Cup (Old Timers' Night) is a night out: its seats bring decks that aren't their own, and no recipe or scouting counts them.
+        var hiddenCups = circuits.TagCups.Where(t => t.Hidden).Select(t => t.Name).ToList();
+        string? HiddenCup(Seat s) => hiddenCups.Any(n => s.Where.StartsWith(n + " ", StringComparison.Ordinal)) ? "a hidden Tag Cup hands out its own decks (hidden:)" : null;
         Kind("tagcups", "Tag Cups", circuits.TagCups.SelectMany(t => t.Matches.SelectMany((m, i) => new[]
         {
             new Seat($"{t.Name} {i + 1} lead", m.lead.Character, m.lead.Deck), new Seat($"{t.Name} {i + 1} partner", m.partner.Character, m.partner.Deck),
-        })), 2 * Lines("circuits.txt", "tag"));
+        })), 2 * Lines("circuits.txt", "tag"), HiddenCup);
         // The lap hands out its own decks, so only the pilot a No Limits upgrade names is held to their profile.
         var lap = circuits.All.SelectMany(c => c.Matches).Concat(circuits.TagCups.SelectMany(t => t.Matches).SelectMany(m => new[] { m.lead, m.partner })).ToList();
         Kind("pilots", "The Champion's Circuit's No Limits pilots", lap.Where(m => byId.ContainsKey(m.NgPlusNoLimitsPilot))

@@ -1941,7 +1941,9 @@ namespace YgoCampaign.Game
                 r.Next = $"Next: Tag match {nextTag + 1} against {c.Matches[nextTag].lead.Character.Name} & {c.Matches[nextTag].partner.Character.Name}";
             var (into, needed) = Leveling.Progress(profile.Exp);
             r.Exp = (reward.Exp, profile.Level, into, needed);
-            r.Record = $"Tag Cups cleared: {Enumerable.Range(0, circuits.TagCups.Count).Count(t => circuits.IsTagCupCleared(t, profile))} of {circuits.TagCups.Count}";
+            // (A hidden cup still to be found is in neither number.)
+            var known = CampaignState.SecretsMutant("cupcount") ? Enumerable.Range(0, circuits.TagCups.Count).ToList() : circuits.ListedTagCups(profile);
+            r.Record = $"Tag Cups cleared: {known.Count(t => circuits.IsTagCupCleared(t, profile))} of {known.Count}";
             foreach (var up in reward.LevelUps)
                 r.Unlocks.Add($"Level {up.Level}!" + (up.Tokens > 0 ? $" +{up.Tokens} Card Token{(up.Tokens > 1 ? "s" : "")}" : ""));
             if (reward.Summary.Contains("cleared"))
@@ -7754,8 +7756,10 @@ namespace YgoCampaign.Game
                 r.Unlocks.Add(reward.Champion
                     ? $"{c.Name} cleared again!" + (reward.Tokens > 0 ? $" +{reward.Tokens} Card Token{(reward.Tokens > 1 ? "s" : "")}" : "") + " (prize paid on your first lap)"
                     : $"{c.Name} cleared!" + (reward.Tokens > 0 ? $" +{reward.Tokens} Card Token{(reward.Tokens > 1 ? "s" : "")}: trade for any card at the Card Trader" : ""));
-                foreach (var cup in circuits.TagCups.Where(t => t.After == circuit))
-                    r.Unlocks.Add($"New Tag Cup: {cup.Name}. Team up with a duelist you've beaten");
+                // (A hidden cup only once its secret is found; found by this duel or after it, the secret's own card names it.)
+                foreach (int t in Enumerable.Range(0, circuits.TagCups.Count).Where(t => circuits.TagCups[t].After == circuit && (circuits.IsTagCupListed(t, profile) || CampaignState.SecretsMutant("cupleak"))
+                             && !(circuits.TagCups[t].Hidden && CampaignState.SecretsMutant("cupnews")) && !_campaign.FoundWith(circuits.TagCups[t], reward)))
+                    r.Unlocks.Add($"New Tag Cup: {circuits.TagCups[t].Name}. Team up with a duelist you've beaten");
             }
             if (reward.UnlockedCircuit != null)
             {

@@ -115,6 +115,14 @@ namespace Ygo.Engine.Campaign
         /// <summary>A week set's size (0 when none).</summary>
         public int WeekSetSize(string set) => WeekSets.TryGetValue(set, out var v) ? v.Count : 0;
 
+        /// <summary>
+        /// The weekdays of <paramref name="week"/> you've won on (0 = Monday), in order: "careerweekset &lt;week&gt; windays". Empty for any
+        /// week but the one the records belong to: they are only dropped when the next duel is counted, so until then they are last week's.
+        /// </summary>
+        public IReadOnlyList<int> WonDays(int week) =>
+            week >= 0 && ChallengeWeek == week && WeekSets.TryGetValue(WinDays, out var won)
+                ? won.Select(d => int.Parse(d, CultureInfo.InvariantCulture)).OrderBy(d => d).ToList() : new List<int>();
+
         internal bool WeekSetHas(string set, string value) => WeekSets.TryGetValue(set, out var v) && v.Contains(value);
 
         internal void WeekSetAdd(string set, string value)

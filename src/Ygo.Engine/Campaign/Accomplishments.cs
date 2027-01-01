@@ -194,9 +194,9 @@ namespace Ygo.Engine.Campaign
 
         private static readonly string[] Weekdays = { "mon", "tue", "wed", "thu", "fri", "sat", "sun" };
         private static readonly string[] Modes = Enum.GetNames(typeof(CareerMode)).Select(n => n.ToLowerInvariant()).ToArray();
-        private static readonly string[] Flags = { "won", "second", "tag", "own", "newdeck", "revenge", "bigevent", "boss", "boxdeck", "starterdeck", "gemfinish", "ngplus", "firsttry", "scouted" };
+        private static readonly string[] Flags = { "won", "second", "tag", "own", "newdeck", "revenge", "bigevent", "boss", "boxdeck", "starterdeck", "gemfinish", "ngplus", "firsttry", "scouted", "tpack" };
         /// <summary>The <see cref="Flags"/> only secrets read.</summary>
-        private static readonly string[] SecretFlags = { "boss", "boxdeck", "starterdeck", "gemfinish", "ngplus", "firsttry", "scouted" };
+        private static readonly string[] SecretFlags = { "boss", "boxdeck", "starterdeck", "gemfinish", "ngplus", "firsttry", "scouted", "tpack" };
         private static readonly string[] RewardKinds = { "dp", "tokens", "title", "poster", "album", "scene", "keepsake", "back", "tint", "recipe" };
         private static readonly string[] FindWords = { "most", "curious", "few" };
         /// <summary>Per-duel keys <see cref="Met"/> reads itself, not <see cref="DuelStats.Value"/> (the <see cref="DuelContext"/>'s, <see cref="DuelTally.FinisherTheirs"/>, the save's deck run and partner table, and the deck's age and signatures from the <see cref="Facts"/>), for secrets only.</summary>
@@ -1271,6 +1271,8 @@ namespace Ygo.Engine.Campaign
                     // A rematch isn't a first win; the Road and the Time Capsule have no reward to say so.
                     case "firsttry": if (context.LostRun != 0 || context.Reward?.FirstWin != true) return false; continue;
                     case "scouted": if (!context.Scouted) return false; continue;
+                    // A Tournament Pack's set bought today, with a copy of yours from it played (TournamentShelf.FreshToday).
+                    case "tpack": if (context.Loaner || !TournamentShelf.FreshToday(profile, context.MainDeck.Concat(context.ExtraDeck).ToList(), Facts.BaseCode)) return false; continue;
                 }
                 if (IsCardCheck(check))
                 {

@@ -644,3 +644,22 @@ hint: ryos-night
 day: fri
 after: tag-night
 old-gus: Ryo's been practicing a winning pose for Fridays. Somebody else always ends it first.
+
+# More of any time, so stage R4's two hints below stay at 1 hint line to 4 plain ones.
+pool: footer
+old-gus: The plant by the door is plastic. Tink waters it anyway. Says it's looking better.
+old-gus: Brask inspects every chair before he sits. Table four has never passed.
+old-gus: Sorted the bulk bin by color once. Took all winter. Lasted till lunch.
+old-gus: Broom leans left. So does the floor. Between the two of them, I sweep a straight line.
+
+# Hints for stage R4's secrets (docs/dev/SECRETS-R4-WORDS-2026-12-30.md 3).
+pool: footer
+hint: all-week
+day: mon
+old-gus: Everybody wins on a Monday. Then the rest of the week turns up.
+
+pool: footer
+hint: old-timers
+found: first-page
+found: four-hours
+old-gus: Ines says I'm out of stories. I'm not. The good ones just take some earning.
