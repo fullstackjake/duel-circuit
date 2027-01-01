@@ -132,3 +132,45 @@ option: 15 | deck=yours | partner=eldlich | partnerdeck=eldlich | first=12 | sec
 option: 12 | deck=light-and-darkness | partner=old-gus | partnerdeck=zombies | first=0 | second=25 | games=32
 option: 3 | deck=yours | partner=old-gus | partnerdeck=zombies | first=6 | second=0 | games=32
 option: 0 | deck=eldlich | partner=old-gus | partnerdeck=zombies | first=0 | second=0 | games=32
+
+wall: tag7.0
+option: 50 | deck=six-samurai | partner=kit | partnerdeck=dragon-ruler | first=50 | second=50 | games=40
+option: 45 | deck=six-samurai | partner=dragon-ruler | partnerdeck=dragon-ruler | first=45 | second=45 | games=40
+option: 40 | deck=six-samurai | partner=six-samurai | partnerdeck=six-samurai | first=50 | second=30 | games=40
+option: 37 | deck=dragon-ruler | partner=dragon-ruler | partnerdeck=dragon-ruler | first=30 | second=45 | games=40
+option: 35 | deck=dragon-ruler | partner=kit | partnerdeck=six-samurai | first=20 | second=50 | games=40
+option: 32 | deck=yours | partner=old-gus | partnerdeck=zombies | first=30 | second=35 | games=40
+option: 32 | deck=dragon-ruler | partner=six-samurai | partnerdeck=six-samurai | first=25 | second=40 | games=40
+option: 30 | deck=yours | partner=six-samurai | partnerdeck=six-samurai | first=25 | second=35 | games=40
+option: 27 | deck=yours | partner=dragon-ruler | partnerdeck=dragon-ruler | first=15 | second=40 | games=40
+option: 27 | deck=yours | partner=kit | partnerdeck=dragon-ruler | first=15 | second=40 | games=40
+option: 25 | deck=six-samurai | partner=old-gus | partnerdeck=zombies | first=20 | second=30 | games=40
+option: 7 | deck=dragon-ruler | partner=old-gus | partnerdeck=zombies | first=0 | second=15 | games=40
+
+wall: tag7.1
+option: 25 | deck=yours | partner=dragon-ruler | partnerdeck=dragon-ruler | first=30 | second=20 | games=40
+option: 25 | deck=yours | partner=six-samurai | partnerdeck=six-samurai | first=25 | second=25 | games=40
+option: 25 | deck=dragon-ruler | partner=dragon-ruler | partnerdeck=dragon-ruler | first=5 | second=45 | games=40
+option: 25 | deck=six-samurai | partner=six-samurai | partnerdeck=six-samurai | first=35 | second=15 | games=40
+option: 20 | deck=yours | partner=old-gus | partnerdeck=zombies | first=25 | second=15 | games=40
+option: 20 | deck=yours | partner=kit | partnerdeck=dragon-ruler | first=20 | second=20 | games=40
+option: 20 | deck=dragon-ruler | partner=six-samurai | partnerdeck=six-samurai | first=10 | second=30 | games=40
+option: 20 | deck=dragon-ruler | partner=kit | partnerdeck=six-samurai | first=5 | second=35 | games=40
+option: 17 | deck=six-samurai | partner=dragon-ruler | partnerdeck=dragon-ruler | first=10 | second=25 | games=40
+option: 15 | deck=six-samurai | partner=kit | partnerdeck=dragon-ruler | first=15 | second=15 | games=40
+option: 10 | deck=dragon-ruler | partner=old-gus | partnerdeck=zombies | first=0 | second=20 | games=40
+option: 7 | deck=six-samurai | partner=old-gus | partnerdeck=zombies | first=10 | second=5 | games=40
+
+wall: tag7.2
+option: 42 | deck=yours | partner=dragon-ruler | partnerdeck=dragon-ruler | first=50 | second=35 | games=40
+option: 30 | deck=yours | partner=kit | partnerdeck=dragon-ruler | first=25 | second=35 | games=40
+option: 25 | deck=yours | partner=old-gus | partnerdeck=zombies | first=25 | second=25 | games=40
+option: 25 | deck=yours | partner=six-samurai | partnerdeck=six-samurai | first=30 | second=20 | games=40
+option: 22 | deck=dragon-ruler | partner=dragon-ruler | partnerdeck=dragon-ruler | first=20 | second=25 | games=40
+option: 22 | deck=six-samurai | partner=dragon-ruler | partnerdeck=dragon-ruler | first=30 | second=15 | games=40
+option: 20 | deck=six-samurai | partner=six-samurai | partnerdeck=six-samurai | first=20 | second=20 | games=40
+option: 17 | deck=six-samurai | partner=kit | partnerdeck=dragon-ruler | first=20 | second=15 | games=40
+option: 12 | deck=six-samurai | partner=old-gus | partnerdeck=zombies | first=15 | second=10 | games=40
+option: 10 | deck=dragon-ruler | partner=kit | partnerdeck=six-samurai | first=5 | second=15 | games=40
+option: 7 | deck=dragon-ruler | partner=six-samurai | partnerdeck=six-samurai | first=5 | second=10 | games=40
+option: 0 | deck=dragon-ruler | partner=old-gus | partnerdeck=zombies | first=0 | second=0 | games=40
