@@ -417,7 +417,7 @@ namespace YgoCampaign.Game
             foreach (var circuit in circuits.All)
                 foreach (var m in circuit.Matches)
                     if (m.Deck.Length > 0) metNow.Add(RecipeBook.Key(m.Character.Id, m.Deck));
-            foreach (var cup in circuits.TagCups)
+            foreach (var cup in circuits.TagCups.Where(t => !t.Hidden)) // (a hidden cup is never a source of recipes: RecipeBook.All)
                 foreach (var (lead, partner) in cup.Matches)
                     foreach (var m in new[] { lead, partner })
                         if (m.Deck.Length > 0) metNow.Add(RecipeBook.Key(m.Character.Id, m.Deck));

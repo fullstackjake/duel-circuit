@@ -32,6 +32,8 @@ public static class CalendarTest
         "waits", "knockout", "maxday", "guard",
         // Stage 2 (spec 9.5): 17-21.
         "daily", "minimums", "cap", "buckets", "results",
+        // Secrets R4's fix round: 2 an event on a Tag Cup the circuits don't have.
+        "nocup",
     };
 
     public const string TagNight = "Card Shop Tag Night";
@@ -282,7 +284,6 @@ public static class CalendarTest
         var fixtures = new (string what, string text, IEnumerable<string>? needed)[]
         {
             ("an unknown target kind", "event: x | season:spring | 2", null),
-            ("a missing Tag Cup", "event: x | tagcup:No Such Tag Cup | 2", null),
             ("a missing Library cup", "event: x | library:No Such Library Cup | 3", null),
             ("cost 0", "event: x | locals | 0", null),
             ("cost 5", "event: x | locals | 5", null),
@@ -302,6 +303,24 @@ public static class CalendarTest
             clean == 0 && counts.All(c => c.n == want));
         int ungated = Problems($"event: x | tagcup:{tag1} | 2 | fri", Array.Empty<string>());
         Check($"the same gate on a Tag Cup nothing needs is no problem ({ungated})", ungated == 0);
+        {
+            // The shipped calendar over the shipped circuits without Old Timers' Night (a mod's, or an older circuits.txt): that event goes,
+            // it is told once, and everything else stays. A real problem beside it is still one. The broken rule: the missing cup is a problem.
+            var older = Circuits.Parse(SecretsTest.WithoutCup(SecretsTest.CircuitsText(env.Root)), env.Roster);
+            var week = CalendarSchedule.Parse(env.ScheduleText);
+            var before = week.Events.Select(e => e.Id).ToList();
+            var problems = week.Problems.Concat(week.Check(older, env.Library)).ToList();
+            int again = week.Check(older, env.Library).Count;
+            var left = week.Events.Select(e => e.Id).ToList();
+            var notes = week.WithOverlays(null, new[] { new CalendarEvent { Id = "extra", Target = "extra" } }).Notes;
+            int wantProblems = Br("nocup") ? 1 : 0;
+            Check($"the shipped week without {SecretsTest.OldTimersCup} in circuits.txt: {problems.Count} problem(s) (want {wantProblems}), {again} when checked again; "
+                  + $"dropped {string.Join(", ", before.Except(left).DefaultIfEmpty("nothing"))}, {left.Count} of {before.Count} events left; told: {string.Join(" | ", notes.DefaultIfEmpty("nothing"))}",
+                problems.Count == wantProblems && again == 0 && !week.IsEmpty && before.Contains("old-timers") && left.SequenceEqual(before.Where(id => id != "old-timers"))
+                && notes.Count == 1 && notes[0].Contains("old-timers") && notes[0].Contains(SecretsTest.OldTimersCup));
+            int beside = Problems("event: x | tagcup:No Such Tag Cup | 2\nevent: y | library:No Such Library Cup | 3");
+            Check($"a missing Tag Cup beside a missing Library cup: {beside} problem (the Library cup's, still fatal)", beside == 1);
+        }
         var s = env.Schedule;
         var named = s.EventFor("tagcup:" + TagNight)?.Id;
         var star = s.EventFor("tagcup:" + tag1)?.Id;

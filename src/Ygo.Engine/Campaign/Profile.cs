@@ -2722,7 +2722,8 @@ namespace Ygo.Engine.Campaign
         /// Records a tag match (winner 0 your team, 1 theirs, 2 draw): pays like a match of the cup's circuit, with the
         /// cup's prize the first time it is cleared, and EXP. A rematch (a win in a tag match already won) pays
         /// <see cref="RepeatWinDp"/>, and any result there pays its level-ups in Card Tokens only. A win with your
-        /// <paramref name="loaner"/> deck pays half the duel's DP (the prize in full).
+        /// <paramref name="loaner"/> deck pays half the duel's DP (the prize in full). A hidden cup is never where you meet someone
+        /// (SECRETS-R4-SPEC 2.5): a win there counts only against a duelist you've already beaten elsewhere.
         /// </summary>
         public DuelReward RecordTag(Profile profile, int cup, int match, int winner, bool loaner = false, bool conceded = false)
         {
@@ -2744,7 +2745,7 @@ namespace Ygo.Engine.Campaign
                 if (loaner) reward.Dp = (int)Math.Round(reward.Dp * Loaners.DpShare);
                 profile.MatchWins[key] = (profile.MatchWins.TryGetValue(key, out var n) ? n : 0) + 1;
                 foreach (var who in new[] { c.Matches[match].lead.Character, c.Matches[match].partner.Character })
-                    profile.AddWin(who.Id, reward);
+                    if (!c.Hidden || profile.HasBeaten(who.Id)) profile.AddWin(who.Id, reward);
                 var parts = new List<string> { WinPart(reward.Dp, reward.FirstWin, reward.Repeat, loaner, reward.Champion && IsChampionLap(profile), reward.Champion && !IsChampionLap(profile)) };
                 if (!wasCleared && IsTagCupCleared(cup, profile))
                 {

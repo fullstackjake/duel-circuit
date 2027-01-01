@@ -3865,6 +3865,33 @@ public static class SecretsTest
             Check($"the cup won and nothing else{(champion ? ", in a champion lap" : "")}: {open.Count} recipes unlocked, {just.Count} told, {p.RecipeSeq} numbered (want 0; {elsewhere.Count} of its pairs are met elsewhere{Short(elsewhere)}){Short(open.Concat(just).ToList())}",
                 with.IsTagCupCleared(cup, p) && Circuits.IsChampionLap(p) == champion && open.Count == 0 && just.Count == 0 && p.RecipeSeq == 0);
         }
+        // ... nor a meeting: nobody new is beaten there (the app's guest partners, "Guests beaten"), while the cup pays and clears as an
+        // ordinary one does; those beaten elsewhere still count their wins (TagPartners' bonds).
+        {
+            var ordinary = Circuits.Parse(CupLine(text), roster);
+            var seats = with.TagCups[cup].Matches.SelectMany(m => new[] { m.lead.Character.Id, m.partner.Character.Id }).ToList();
+            (Profile p, int dp, List<string> added) Won(Circuits c, string beaten)
+            {
+                var p = CareerTest.Fresh();
+                MarkFound(p, "old-timers");
+                c.Migrate(p);
+                if (beaten.Length > 0) p.AddWin(beaten, new DuelReward());
+                int dp = p.Dp;
+                var added = new List<string>();
+                for (int m = 0; m < 3; m++) added.AddRange(c.RecordTag(p, cup, m, 0).WinsAdded.Select(w => $"{w.id} {w.wins}"));
+                return (p, p.Dp - dp, added);
+            }
+            var (p, dp, added) = Won(with, "");
+            var (q, paid, all) = Won(ordinary, "");
+            var guests = env.Camp.Guests.All.Where(g => p.HasBeaten(g.Character.Id)).Select(g => g.Character.Id).ToList();
+            Check($"the cup won by a save that had beaten nobody: beaten {string.Join(", ", seats.Where(p.HasBeaten).DefaultIfEmpty("nobody"))}, guests beaten {guests.Count}, {added.Count} wins told (want nobody, 0, 0; {all.Count} in the same cup unhidden); "
+                  + $"cleared {with.IsTagCupCleared(cup, p)}, {dp:N0} DP and {p.Tokens} token(s) ({paid:N0} and {q.Tokens} unhidden), prize still due {with.TagPrizeDue(p, cup)}",
+                seats.Count == 6 && !seats.Any(p.HasBeaten) && guests.Count == 0 && added.Count == 0 && all.Count == 6 && seats.All(q.HasBeaten)
+                && with.IsTagCupCleared(cup, p) && dp == paid && p.Tokens == q.Tokens && p.Exp == q.Exp && !with.TagPrizeDue(p, cup));
+            var (r, _, told) = Won(with, "tink");
+            Check($"the same with Tink beaten elsewhere first: told {string.Join(", ", told)}, Brask beside him {(r.HasBeaten("brask") ? "beaten" : "not beaten")} (want tink 2 alone)",
+                told.SequenceEqual(new[] { "tink 2" }) && r.WinsAgainst("tink") == 2 && !r.HasBeaten("brask"));
+        }
         // ... a made-up cup where one of the pairs is a circuit's too (none of the shipped six is) ...
         {
             const string Pair = "tag: tink kozmo + brask k9-vanquish-soul";

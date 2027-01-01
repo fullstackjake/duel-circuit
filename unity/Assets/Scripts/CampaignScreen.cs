@@ -1781,13 +1781,16 @@ namespace YgoCampaign.Game
 
             // Tag Cups: a smaller node branching off the circuit that opens them.
             _rowTops.Clear();
-            for (int t = 0; t < circuits.TagCups.Count; t++)
+            // A hidden cup shows once its secret is found.
+            var cups = CampaignState.SecretsMutant("cupleak") ? Enumerable.Range(0, circuits.TagCups.Count).ToList() : circuits.ListedTagCups(profile);
+            foreach (int t in cups)
             {
                 var cup = circuits.TagCups[t];
                 if (cup.After < 0 || cup.After >= n) continue;
                 var from = centers[cup.After];
-                // Level with its circuit, on the open side (away from the path's swing).
-                var at = new Vector2(from.x > MapWidth / 2 ? from.x - 210 : from.x + 210, from.y + 6);
+                // Level with its circuit, on the open side (away from the path's swing); a second cup of that circuit on the other.
+                bool second = cups.Any(o => o < t && circuits.TagCups[o].After == cup.After) && !CampaignState.SecretsMutant("cupside");
+                var at = new Vector2(from.x > MapWidth / 2 != second ? from.x - 210 : from.x + 210, from.y + 6);
                 bool cupOpen = circuits.IsTagCupOpen(t, profile), cupCleared = circuits.IsTagCupCleared(t, profile);
                 Segment(from, at, cupOpen ? T.GoldSoft : T.Text.WithAlpha(0.15f), 3);
                 int cupIndex = t;
@@ -3415,6 +3418,10 @@ namespace YgoCampaign.Game
             var slot = c.Slot;
             if (c.FirstDay) body.Add($"The first day runs through the {(_state.Schedule.FirstDayUntil.Length > 0 ? _state.Schedule.FirstDayUntil : "Beginner Circuit")}");
             else body.Add(slot != null ? $"{slot.Name} · {c.TimeLeft} of {c.DayTime} time left today" : $"{c.TimeLeft} of {c.DayTime} time left today");
+            // The days of this week already won (All Week Long's clue, for everyone); how many are missing is never said. A day keeps its tick on its line.
+            var wonDays = profile!.Career.WonDays(CampaignState.SecretsMutant("wonstale") ? profile.Career.ChallengeWeek : c.Week);
+            if (wonDays.Count > 0 && !CampaignState.SecretsMutant("wondays")) body.Add($"Won this week: {string.Join(" · ", wonDays.Select(d => GameCalendar.DayName(d).Substring(0, 3) + "\u00A0✓"))}");
+            if (wonDays.Count == 7 && CampaignState.SecretsMutant("tiplong")) body.AddRange(Enumerable.Repeat("Won this week", 60));
             if (holding != null) body.Add($"{holding} is on: the day waits until it's done");
             // Stage D2 (13.1, 5.2): Late's Last call, and why Overtime isn't offered while it's Overtime's part of the day.
             if (_state.LastCallShown() is LastCallOffer lastCall && !lastCall.Bought) body.Add("Late: Gus's last call is on");
@@ -3424,10 +3431,13 @@ namespace YgoCampaign.Game
             // The short Friday (owner decision 7): a weekday-only event on today and not started yet.
             foreach (var e in _state.Schedule.Events.Where(e => e.Days.Count > 0 && e.Days.Contains(c.Weekday) && !e.Target.EndsWith(":*", StringComparison.Ordinal)))
             {
-                if (c.State.Events.ContainsKey(e.Target) || !CalendarEvents.InProgress(profile!, _state.Circuits, _state.Library, e.Target)) continue;
                 int cup = _state.Circuits.TagCups.ToList().FindIndex(t => CalendarEvents.TagCup(t) == e.Target);
-                if (cup >= 0 && !_state.Circuits.IsTagCupOpen(cup, profile!)) continue;
-                body.Add($"{c.Today.Name} is tonight: start {c.EventName(e.Target)} before your time runs out");
+                bool leak = cup >= 0 && _state.Circuits.TagCups[cup].Hidden && CampaignState.SecretsMutant("cupleak");
+                if (c.State.Events.ContainsKey(e.Target) || !leak && !CalendarEvents.InProgress(profile!, _state.Circuits, _state.Library, e.Target)) continue;
+                if (cup >= 0 && !leak && !_state.Circuits.IsTagCupOpen(cup, profile!)) continue;
+                // (A hidden cup's day isn't named after it, and it isn't only "tonight".)
+                body.Add(cup >= 0 && _state.Circuits.TagCups[cup].Hidden ? $"{_state.Circuits.TagCups[cup].Name} is on all day: start it before your time runs out"
+                    : $"{c.Today.Name} is tonight: start {c.EventName(e.Target)} before your time runs out");
             }
             // The Weekend Cup (WEEKEND-CUP-UI 1.2, 8.2): Friday's "Tomorrow: ...", a too-early Saturday's "opens after you clear ...".
             if (WeekendScreen.ChipLine(_state) is string cupLine) body.Add(cupLine);

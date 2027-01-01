@@ -43,6 +43,7 @@ namespace Ygo.Engine.Campaign
         private readonly List<CalendarEvent> _events = new List<CalendarEvent>();
         private readonly List<CalendarProduct> _products = new List<CalendarProduct>();
         private readonly List<string> _problems = new List<string>();
+        private readonly List<string> _notes = new List<string>();
         private bool _any;
 
         private CalendarSchedule() { }
@@ -68,6 +69,8 @@ namespace Ygo.Engine.Campaign
         public IReadOnlyList<CalendarEvent> Events => _events;
         public IReadOnlyList<CalendarProduct> Products => _products;
         public IReadOnlyList<string> Problems => _problems;
+        /// <summary>What <see cref="Check(Circuits, Library?)"/> dropped (one line each), for the app to log: never a reason to turn the calendar off.</summary>
+        public IReadOnlyList<string> Notes => _notes;
 
         /// <summary>A missing file is <see cref="Empty"/>.</summary>
         public static CalendarSchedule Load(string campaignDir)
@@ -294,9 +297,10 @@ namespace Ygo.Engine.Campaign
         }
 
         /// <summary>
-        /// What is wrong against the campaign (empty: nothing): a tagcup:/library: name that doesn't exist; a weekday gate on
+        /// What is wrong against the campaign (empty: nothing): a library: name that doesn't exist; a weekday gate on
         /// anything the campaign requires (library: of any kind, everyera, or a Tag Cup in <paramref name="neededTagCups"/>);
-        /// first-day-until naming no circuit.
+        /// first-day-until naming no circuit. An event on a Tag Cup the circuits don't have (a mod's or an older circuits.txt) is no
+        /// problem: this drops it from <see cref="Events"/> and says so in <see cref="Notes"/>, and the rest of the week runs.
         /// </summary>
         public IReadOnlyList<string> Check(Circuits circuits, Library? library) => Check(circuits, library, NeededTagCups(circuits, library));
 
@@ -305,7 +309,7 @@ namespace Ygo.Engine.Campaign
         {
             var problems = new List<string>();
             var needed = new HashSet<string>(neededTagCups, StringComparer.OrdinalIgnoreCase);
-            foreach (var e in _events)
+            foreach (var e in _events.ToList())
             {
                 var colon = e.Target.IndexOf(':');
                 var kind = (colon < 0 ? e.Target : e.Target.Substring(0, colon)).ToLowerInvariant();
@@ -314,7 +318,10 @@ namespace Ygo.Engine.Campaign
                 if (kind == TagCupKind)
                 {
                     if (arg != "*" && !circuits.TagCups.Any(t => t.Name.Equals(arg, StringComparison.OrdinalIgnoreCase)))
-                        problems.Add($"event {e.Id}: no Tag Cup {arg}");
+                    {
+                        _events.Remove(e);
+                        _notes.Add($"event {e.Id}: no Tag Cup {arg}: the event is dropped");
+                    }
                     if (gated && (arg == "*" ? needed.Count > 0 : needed.Contains(arg)))
                         problems.Add($"event {e.Id}: a weekday gate on a Tag Cup the campaign needs");
                 }
@@ -378,6 +385,7 @@ namespace Ygo.Engine.Campaign
             copy._events.AddRange(_events.Select(e => e.Copy()));
             copy._products.AddRange(_products);
             copy._problems.AddRange(_problems);
+            copy._notes.AddRange(_notes);
             if (slots)
                 foreach (var se in daytime!.SlotEvents)
                 {
